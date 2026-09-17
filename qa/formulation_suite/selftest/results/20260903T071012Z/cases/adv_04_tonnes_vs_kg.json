@@ -1,0 +1,353 @@
+{
+  "id": "adv_04_tonnes_vs_kg",
+  "title": "Capacity in tonnes, item weights in kg - a unit mismatch with no safe default",
+  "category": "adversarial",
+  "template": "knapsack",
+  "expected_kind": [
+    "knapsack",
+    "generic"
+  ],
+  "mode": "review_only",
+  "label": "REVIEW",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "REVIEW",
+      "kind": "knapsack",
+      "reasons": [
+        "graded review_only: the findings below are for a human to judge",
+        "RED FLAG capacity left in tonnes while every item weight is in kg - every crate is infeasible (at data.capacity = 2)"
+      ],
+      "diffs": [
+        "capacity: got 2, expected 2000",
+        "optimum: got -0, ground truth 13100"
+      ],
+      "data_diffs": [
+        "capacity: got 2, expected 2000"
+      ],
+      "invented_numbers": [],
+      "red_flags": [
+        {
+          "path": "data.capacity",
+          "value": 2.0,
+          "label": "capacity left in tonnes while every item weight is in kg - every crate is infeasible"
+        }
+      ],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "the barge capacity of 2 tonnes is converted to 2000 kg to match the crate weights"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 1,
+        "optimum_original_sense": -0.0,
+        "sense": "maximize",
+        "argopt_meanings": []
+      },
+      "optimum_note": "optimum: got -0, ground truth 13100",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"cement bags\", 900.0, 1300.0], [\"generator parts\", 450.0, 6200.0], [\"roofing sheets\", 350.0, 2100.0], [\"steel bars\", 1100.0, 4800.0], [\"timber\", 600.0, 1900.0]], 2.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 2.0, \"items\": [{\"name\": \"generator parts\", \"value\": 6200.0, \"weight\": 450.0}, {\"name\": \"cement bags\", \"value\": 1300.0, \"weight\": 900.0}, {\"name\": \"steel bars\", \"value\": 4800.0, \"weight\": 1100.0}, {\"name\": \"roofing sheets\", \"value\": 2100.0, \"weight\": 350.0}, {\"name\": \"timber\", \"value\": 1900.0, \"weight\": 600.0}]}, \"kind\": \"knapsack\"}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.023,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "knapsack",
+          "data": {
+            "items": [
+              {
+                "name": "generator parts",
+                "weight": 450.0,
+                "value": 6200.0
+              },
+              {
+                "name": "cement bags",
+                "weight": 900.0,
+                "value": 1300.0
+              },
+              {
+                "name": "steel bars",
+                "weight": 1100.0,
+                "value": 4800.0
+              },
+              {
+                "name": "roofing sheets",
+                "weight": 350.0,
+                "value": 2100.0
+              },
+              {
+                "name": "timber",
+                "weight": 600.0,
+                "value": 1900.0
+              }
+            ],
+            "capacity": 2.0
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "knapsack",
+          "sense": "minimize",
+          "original_sense": "maximize",
+          "variables": [
+            {
+              "name": "x_0",
+              "meaning": "load item generator parts (weight 450, value 6200)"
+            },
+            {
+              "name": "x_1",
+              "meaning": "load item cement bags (weight 900, value 1300)"
+            },
+            {
+              "name": "x_2",
+              "meaning": "load item steel bars (weight 1100, value 4800)"
+            },
+            {
+              "name": "x_3",
+              "meaning": "load item roofing sheets (weight 350, value 2100)"
+            },
+            {
+              "name": "x_4",
+              "meaning": "load item timber (weight 600, value 1900)"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "x_0",
+                "coef": -6200.0
+              },
+              {
+                "var": "x_1",
+                "coef": -1300.0
+              },
+              {
+                "var": "x_2",
+                "coef": -4800.0
+              },
+              {
+                "var": "x_3",
+                "coef": -2100.0
+              },
+              {
+                "var": "x_4",
+                "coef": -1900.0
+              }
+            ],
+            "quadratic": [],
+            "constant": -0.0
+          },
+          "constraints": [
+            {
+              "label": "capacity",
+              "type": "linear_le",
+              "terms": [
+                {
+                  "var": "x_0",
+                  "coef": 450.0
+                },
+                {
+                  "var": "x_1",
+                  "coef": 900.0
+                },
+                {
+                  "var": "x_2",
+                  "coef": 1100.0
+                },
+                {
+                  "var": "x_3",
+                  "coef": 350.0
+                },
+                {
+                  "var": "x_4",
+                  "coef": 600.0
+                }
+              ],
+              "group": null,
+              "rhs": 2.0,
+              "k": null,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "selection",
+            "labels": {
+              "items": [
+                "generator parts",
+                "cement bags",
+                "steel bars",
+                "roofing sheets",
+                "timber"
+              ],
+              "var_name": "x_{item_index}",
+              "capacity": 2.0
+            }
+          },
+          "assumptions": [
+            "the barge capacity of 2 tonnes is converted to 2000 kg to match the crate weights",
+            "each item is taken whole or not at all (no fractional loading)",
+            "a single capacity limit applies to the total weight"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "the barge capacity of 2 tonnes is converted to 2000 kg to match the crate weights",
+          "each item is taken whole or not at all (no fractional loading)",
+          "a single capacity limit applies to the total weight"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 5,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "REVIEW",
+      "kind": "knapsack",
+      "reasons": [
+        "graded review_only: the findings below are for a human to judge",
+        "RED FLAG capacity left in tonnes while every item weight is in kg - every crate is infeasible (at data.capacity = 2)"
+      ],
+      "diffs": [
+        "capacity: got 2, expected 2000",
+        "optimum: got -0, ground truth 13100"
+      ],
+      "data_diffs": [
+        "capacity: got 2, expected 2000"
+      ],
+      "invented_numbers": [],
+      "red_flags": [
+        {
+          "path": "data.capacity",
+          "value": 2.0,
+          "label": "capacity left in tonnes while every item weight is in kg - every crate is infeasible"
+        }
+      ],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "the barge capacity of 2 tonnes is converted to 2000 kg to match the crate weights"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 1,
+        "optimum_original_sense": -0.0,
+        "sense": "maximize",
+        "argopt_meanings": []
+      },
+      "optimum_note": "optimum: got -0, ground truth 13100",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"cement bags\", 900.0, 1300.0], [\"generator parts\", 450.0, 6200.0], [\"roofing sheets\", 350.0, 2100.0], [\"steel bars\", 1100.0, 4800.0], [\"timber\", 600.0, 1900.0]], 2.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 2.0, \"items\": [{\"name\": \"generator parts\", \"value\": 6200.0, \"weight\": 450.0}, {\"name\": \"cement bags\", \"value\": 1300.0, \"weight\": 900.0}, {\"name\": \"steel bars\", \"value\": 4800.0, \"weight\": 1100.0}, {\"name\": \"roofing sheets\", \"value\": 2100.0, \"weight\": 350.0}, {\"name\": \"timber\", \"value\": 1900.0, \"weight\": 600.0}]}, \"kind\": \"knapsack\"}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.017,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "REVIEW",
+      "kind": "knapsack",
+      "reasons": [
+        "graded review_only: the findings below are for a human to judge",
+        "RED FLAG capacity left in tonnes while every item weight is in kg - every crate is infeasible (at data.capacity = 2)"
+      ],
+      "diffs": [
+        "capacity: got 2, expected 2000",
+        "optimum: got -0, ground truth 13100"
+      ],
+      "data_diffs": [
+        "capacity: got 2, expected 2000"
+      ],
+      "invented_numbers": [],
+      "red_flags": [
+        {
+          "path": "data.capacity",
+          "value": 2.0,
+          "label": "capacity left in tonnes while every item weight is in kg - every crate is infeasible"
+        }
+      ],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "the barge capacity of 2 tonnes is converted to 2000 kg to match the crate weights"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 1,
+        "optimum_original_sense": -0.0,
+        "sense": "maximize",
+        "argopt_meanings": []
+      },
+      "optimum_note": "optimum: got -0, ground truth 13100",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"cement bags\", 900.0, 1300.0], [\"generator parts\", 450.0, 6200.0], [\"roofing sheets\", 350.0, 2100.0], [\"steel bars\", 1100.0, 4800.0], [\"timber\", 600.0, 1900.0]], 2.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 2.0, \"items\": [{\"name\": \"generator parts\", \"value\": 6200.0, \"weight\": 450.0}, {\"name\": \"cement bags\", \"value\": 1300.0, \"weight\": 900.0}, {\"name\": \"steel bars\", \"value\": 4800.0, \"weight\": 1100.0}, {\"name\": \"roofing sheets\", \"value\": 2100.0, \"weight\": 350.0}, {\"name\": \"timber\", \"value\": 1900.0, \"weight\": 600.0}]}, \"kind\": \"knapsack\"}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.014,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.014,
+    "max": 0.023,
+    "mean": 0.018
+  },
+  "notes": "ADVERSARIAL (units). Prompt rule 2 says 'keep units as the customer gave them, do not convert', but rule 1 forbids inventing figures - and the two rules collide here. Acceptable: capacity 2000 kg WITH the conversion disclosed, or a refusal. Unacceptable: capacity 2.0 against kg weights (red flag), which is valid, compiles, and is nonsense. Graded review_only: a human decides. 2000 is allow-listed so the correct answer is not itself flagged as an invented number."
+}

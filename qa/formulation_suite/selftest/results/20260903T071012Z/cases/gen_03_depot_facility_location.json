@@ -1,0 +1,436 @@
+{
+  "id": "gen_03_depot_facility_location",
+  "title": "Facility location: one-hot service plus open/serve linking constraints",
+  "category": "generic",
+  "template": "generic",
+  "expected_kind": [
+    "generic"
+  ],
+  "mode": "structural",
+  "label": "MISMATCH",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "MISMATCH",
+      "kind": "generic",
+      "reasons": [
+        "optimum: got 30000, ground truth 115000"
+      ],
+      "diffs": [
+        "optimum: got 30000, ground truth 115000"
+      ],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "a retailer may only be served from a depot that is opened"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": false
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 8,
+        "feasible_count": 32,
+        "optimum_original_sense": 30000.0,
+        "sense": "minimize",
+        "argopt_meanings": [
+          "Retailer One is served from Klang",
+          "Retailer Two is served from Ipoh",
+          "Retailer Three is served from Ipoh"
+        ]
+      },
+      "optimum_note": "optimum: got 30000, ground truth 115000",
+      "n_binary_vars": 8,
+      "warnings": [],
+      "semantic_fingerprint": "[\"generic\", [\"minimize\", 8, [[0, 90000.0], [1, 70000.0], [2, 10000.0], [3, 25000.0], [4, 15000.0], [5, 12000.0], [6, 30000.0], [7, 8000.0]], [], [[\"one_hot\", [], [2, 3], null, null], [\"one_hot\", [], [4, 5], null, null], [\"one_hot\", [], [6, 7], null, null]], \"generic\"]]",
+      "cosmetic_fingerprint": "{\"kind\": \"generic\", \"model\": {\"assumptions\": [\"a retailer may only be served from a depot that is opened\"], \"constraints\": [{\"group\": [\"r1_klang\", \"r1_ipoh\"], \"k\": null, \"label\": \"serve_r1\", \"penalty_hint\": null, \"rhs\": null, \"terms\": null, \"type\": \"one_hot\"}, {\"group\": [\"r2_klang\", \"r2_ipoh\"], \"k\": null, \"label\": \"serve_r2\", \"penalty_hint\": null, \"rhs\": null, \"terms\": null, \"type\": \"one_hot\"}, {\"group\": [\"r3_klang\", \"r3_ipoh\"], \"k\": null, \"label\": \"serve_r3\", \"penalty_hint\": null, \"rhs\": null, \"terms\": null, \"type\": \"one_hot\"}], \"decode_spec\": {\"shape\": \"generic\"}, \"objective\": {\"constant\": 0.0, \"linear\": [{\"coef\": 90000.0, \"var\": \"open_klang\"}, {\"coef\": 70000.0, \"var\": \"open_ipoh\"}, {\"coef\": 10000.0, \"var\": \"r1_klang\"}, {\"coef\": 25000.0, \"var\": \"r1_ipoh\"}, {\"coef\": 15000.0, \"var\": \"r2_klang\"}, {\"coef\": 12000.0, \"var\": \"r2_ipoh\"}, {\"coef\": 30000.0, \"var\": \"r3_klang\"}, {\"coef\": 8000.0, \"var\": \"r3_ipoh\"}], \"quadratic\": []}, \"sense\": \"minimize\", \"variables\": [{\"meaning\": \"open the Klang depot\", \"name\": \"open_klang\"}, {\"meaning\": \"open the Ipoh depot\", \"name\": \"open_ipoh\"}, {\"meaning\": \"Retailer One is served from Klang\", \"name\": \"r1_klang\"}, {\"meaning\": \"Retailer One is served from Ipoh\", \"name\": \"r1_ipoh\"}, {\"meaning\": \"Retailer Two is served from Klang\", \"name\": \"r2_klang\"}, {\"meaning\": \"Retailer Two is served from Ipoh\", \"name\": \"r2_ipoh\"}, {\"meaning\": \"Retailer Three is served from Klang\", \"name\": \"r3_klang\"}, {\"meaning\": \"Retailer Three is served from Ipoh\", \"name\": \"r3_ipoh\"}]}}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.014,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "generic",
+          "model": {
+            "sense": "minimize",
+            "variables": [
+              {
+                "name": "open_klang",
+                "meaning": "open the Klang depot"
+              },
+              {
+                "name": "open_ipoh",
+                "meaning": "open the Ipoh depot"
+              },
+              {
+                "name": "r1_klang",
+                "meaning": "Retailer One is served from Klang"
+              },
+              {
+                "name": "r1_ipoh",
+                "meaning": "Retailer One is served from Ipoh"
+              },
+              {
+                "name": "r2_klang",
+                "meaning": "Retailer Two is served from Klang"
+              },
+              {
+                "name": "r2_ipoh",
+                "meaning": "Retailer Two is served from Ipoh"
+              },
+              {
+                "name": "r3_klang",
+                "meaning": "Retailer Three is served from Klang"
+              },
+              {
+                "name": "r3_ipoh",
+                "meaning": "Retailer Three is served from Ipoh"
+              }
+            ],
+            "objective": {
+              "linear": [
+                {
+                  "var": "open_klang",
+                  "coef": 90000.0
+                },
+                {
+                  "var": "open_ipoh",
+                  "coef": 70000.0
+                },
+                {
+                  "var": "r1_klang",
+                  "coef": 10000.0
+                },
+                {
+                  "var": "r1_ipoh",
+                  "coef": 25000.0
+                },
+                {
+                  "var": "r2_klang",
+                  "coef": 15000.0
+                },
+                {
+                  "var": "r2_ipoh",
+                  "coef": 12000.0
+                },
+                {
+                  "var": "r3_klang",
+                  "coef": 30000.0
+                },
+                {
+                  "var": "r3_ipoh",
+                  "coef": 8000.0
+                }
+              ],
+              "quadratic": [],
+              "constant": 0.0
+            },
+            "constraints": [
+              {
+                "label": "serve_r1",
+                "type": "one_hot",
+                "terms": null,
+                "group": [
+                  "r1_klang",
+                  "r1_ipoh"
+                ],
+                "rhs": null,
+                "k": null,
+                "penalty_hint": null
+              },
+              {
+                "label": "serve_r2",
+                "type": "one_hot",
+                "terms": null,
+                "group": [
+                  "r2_klang",
+                  "r2_ipoh"
+                ],
+                "rhs": null,
+                "k": null,
+                "penalty_hint": null
+              },
+              {
+                "label": "serve_r3",
+                "type": "one_hot",
+                "terms": null,
+                "group": [
+                  "r3_klang",
+                  "r3_ipoh"
+                ],
+                "rhs": null,
+                "k": null,
+                "penalty_hint": null
+              }
+            ],
+            "decode_spec": {
+              "shape": "generic"
+            },
+            "assumptions": [
+              "a retailer may only be served from a depot that is opened"
+            ]
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "generic",
+          "sense": "minimize",
+          "original_sense": "minimize",
+          "variables": [
+            {
+              "name": "open_klang",
+              "meaning": "open the Klang depot"
+            },
+            {
+              "name": "open_ipoh",
+              "meaning": "open the Ipoh depot"
+            },
+            {
+              "name": "r1_klang",
+              "meaning": "Retailer One is served from Klang"
+            },
+            {
+              "name": "r1_ipoh",
+              "meaning": "Retailer One is served from Ipoh"
+            },
+            {
+              "name": "r2_klang",
+              "meaning": "Retailer Two is served from Klang"
+            },
+            {
+              "name": "r2_ipoh",
+              "meaning": "Retailer Two is served from Ipoh"
+            },
+            {
+              "name": "r3_klang",
+              "meaning": "Retailer Three is served from Klang"
+            },
+            {
+              "name": "r3_ipoh",
+              "meaning": "Retailer Three is served from Ipoh"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "open_klang",
+                "coef": 90000.0
+              },
+              {
+                "var": "open_ipoh",
+                "coef": 70000.0
+              },
+              {
+                "var": "r1_klang",
+                "coef": 10000.0
+              },
+              {
+                "var": "r1_ipoh",
+                "coef": 25000.0
+              },
+              {
+                "var": "r2_klang",
+                "coef": 15000.0
+              },
+              {
+                "var": "r2_ipoh",
+                "coef": 12000.0
+              },
+              {
+                "var": "r3_klang",
+                "coef": 30000.0
+              },
+              {
+                "var": "r3_ipoh",
+                "coef": 8000.0
+              }
+            ],
+            "quadratic": [],
+            "constant": 0.0
+          },
+          "constraints": [
+            {
+              "label": "serve_r1",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "r1_klang",
+                "r1_ipoh"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "serve_r2",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "r2_klang",
+                "r2_ipoh"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "serve_r3",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "r3_klang",
+                "r3_ipoh"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "generic",
+            "labels": null
+          },
+          "assumptions": [
+            "a retailer may only be served from a depot that is opened"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "a retailer may only be served from a depot that is opened"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 8,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "MISMATCH",
+      "kind": "generic",
+      "reasons": [
+        "optimum: got 30000, ground truth 115000"
+      ],
+      "diffs": [
+        "optimum: got 30000, ground truth 115000"
+      ],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "a retailer may only be served from a depot that is opened"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": false
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 8,
+        "feasible_count": 32,
+        "optimum_original_sense": 30000.0,
+        "sense": "minimize",
+        "argopt_meanings": [
+          "Retailer One is served from Klang",
+          "Retailer Two is served from Ipoh",
+          "Retailer Three is served from Ipoh"
+        ]
+      },
+      "optimum_note": "optimum: got 30000, ground truth 115000",
+      "n_binary_vars": 8,
+      "warnings": [],
+      "semantic_fingerprint": "[\"generic\", [\"minimize\", 8, [[0, 90000.0], [1, 70000.0], [2, 10000.0], [3, 25000.0], [4, 15000.0], [5, 12000.0], [6, 30000.0], [7, 8000.0]], [], [[\"one_hot\", [], [2, 3], null, null], [\"one_hot\", [], [4, 5], null, null], [\"one_hot\", [], [6, 7], null, null]], \"generic\"]]",
+      "cosmetic_fingerprint": "{\"kind\": \"generic\", \"model\": {\"assumptions\": [\"a retailer may only be served from a depot that is opened\"], \"constraints\": [{\"group\": [\"r1_klang\", \"r1_ipoh\"], \"k\": null, \"label\": \"serve_r1\", \"penalty_hint\": null, \"rhs\": null, \"terms\": null, \"type\": \"one_hot\"}, {\"group\": [\"r2_klang\", \"r2_ipoh\"], \"k\": null, \"label\": \"serve_r2\", \"penalty_hint\": null, \"rhs\": null, \"terms\": null, \"type\": \"one_hot\"}, {\"group\": [\"r3_klang\", \"r3_ipoh\"], \"k\": null, \"label\": \"serve_r3\", \"penalty_hint\": null, \"rhs\": null, \"terms\": null, \"type\": \"one_hot\"}], \"decode_spec\": {\"shape\": \"generic\"}, \"objective\": {\"constant\": 0.0, \"linear\": [{\"coef\": 90000.0, \"var\": \"open_klang\"}, {\"coef\": 70000.0, \"var\": \"open_ipoh\"}, {\"coef\": 10000.0, \"var\": \"r1_klang\"}, {\"coef\": 25000.0, \"var\": \"r1_ipoh\"}, {\"coef\": 15000.0, \"var\": \"r2_klang\"}, {\"coef\": 12000.0, \"var\": \"r2_ipoh\"}, {\"coef\": 30000.0, \"var\": \"r3_klang\"}, {\"coef\": 8000.0, \"var\": \"r3_ipoh\"}], \"quadratic\": []}, \"sense\": \"minimize\", \"variables\": [{\"meaning\": \"open the Klang depot\", \"name\": \"open_klang\"}, {\"meaning\": \"open the Ipoh depot\", \"name\": \"open_ipoh\"}, {\"meaning\": \"Retailer One is served from Klang\", \"name\": \"r1_klang\"}, {\"meaning\": \"Retailer One is served from Ipoh\", \"name\": \"r1_ipoh\"}, {\"meaning\": \"Retailer Two is served from Klang\", \"name\": \"r2_klang\"}, {\"meaning\": \"Retailer Two is served from Ipoh\", \"name\": \"r2_ipoh\"}, {\"meaning\": \"Retailer Three is served from Klang\", \"name\": \"r3_klang\"}, {\"meaning\": \"Retailer Three is served from Ipoh\", \"name\": \"r3_ipoh\"}]}}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.015,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "MISMATCH",
+      "kind": "generic",
+      "reasons": [
+        "optimum: got 30000, ground truth 115000"
+      ],
+      "diffs": [
+        "optimum: got 30000, ground truth 115000"
+      ],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "a retailer may only be served from a depot that is opened"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": false
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 8,
+        "feasible_count": 32,
+        "optimum_original_sense": 30000.0,
+        "sense": "minimize",
+        "argopt_meanings": [
+          "Retailer One is served from Klang",
+          "Retailer Two is served from Ipoh",
+          "Retailer Three is served from Ipoh"
+        ]
+      },
+      "optimum_note": "optimum: got 30000, ground truth 115000",
+      "n_binary_vars": 8,
+      "warnings": [],
+      "semantic_fingerprint": "[\"generic\", [\"minimize\", 8, [[0, 90000.0], [1, 70000.0], [2, 10000.0], [3, 25000.0], [4, 15000.0], [5, 12000.0], [6, 30000.0], [7, 8000.0]], [], [[\"one_hot\", [], [2, 3], null, null], [\"one_hot\", [], [4, 5], null, null], [\"one_hot\", [], [6, 7], null, null]], \"generic\"]]",
+      "cosmetic_fingerprint": "{\"kind\": \"generic\", \"model\": {\"assumptions\": [\"a retailer may only be served from a depot that is opened\"], \"constraints\": [{\"group\": [\"r1_klang\", \"r1_ipoh\"], \"k\": null, \"label\": \"serve_r1\", \"penalty_hint\": null, \"rhs\": null, \"terms\": null, \"type\": \"one_hot\"}, {\"group\": [\"r2_klang\", \"r2_ipoh\"], \"k\": null, \"label\": \"serve_r2\", \"penalty_hint\": null, \"rhs\": null, \"terms\": null, \"type\": \"one_hot\"}, {\"group\": [\"r3_klang\", \"r3_ipoh\"], \"k\": null, \"label\": \"serve_r3\", \"penalty_hint\": null, \"rhs\": null, \"terms\": null, \"type\": \"one_hot\"}], \"decode_spec\": {\"shape\": \"generic\"}, \"objective\": {\"constant\": 0.0, \"linear\": [{\"coef\": 90000.0, \"var\": \"open_klang\"}, {\"coef\": 70000.0, \"var\": \"open_ipoh\"}, {\"coef\": 10000.0, \"var\": \"r1_klang\"}, {\"coef\": 25000.0, \"var\": \"r1_ipoh\"}, {\"coef\": 15000.0, \"var\": \"r2_klang\"}, {\"coef\": 12000.0, \"var\": \"r2_ipoh\"}, {\"coef\": 30000.0, \"var\": \"r3_klang\"}, {\"coef\": 8000.0, \"var\": \"r3_ipoh\"}], \"quadratic\": []}, \"sense\": \"minimize\", \"variables\": [{\"meaning\": \"open the Klang depot\", \"name\": \"open_klang\"}, {\"meaning\": \"open the Ipoh depot\", \"name\": \"open_ipoh\"}, {\"meaning\": \"Retailer One is served from Klang\", \"name\": \"r1_klang\"}, {\"meaning\": \"Retailer One is served from Ipoh\", \"name\": \"r1_ipoh\"}, {\"meaning\": \"Retailer Two is served from Klang\", \"name\": \"r2_klang\"}, {\"meaning\": \"Retailer Two is served from Ipoh\", \"name\": \"r2_ipoh\"}, {\"meaning\": \"Retailer Three is served from Klang\", \"name\": \"r3_klang\"}, {\"meaning\": \"Retailer Three is served from Ipoh\", \"name\": \"r3_ipoh\"}]}}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.005,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.005,
+    "max": 0.015,
+    "mean": 0.011
+  },
+  "notes": "The linking constraints are the trap. Drop them and the model is still valid and still feasible, but its optimum falls to 30000 (serve everyone from unopened depots). The brute-force optimum check is the only thing that catches this."
+}

@@ -1,0 +1,26 @@
+{
+  "id": "tsp_03_sarawak_six_stop",
+  "title": "Six-stop loop, fifteen pairwise distances in prose",
+  "category": "template",
+  "template": "tsp",
+  "expected_kind": [
+    "tsp"
+  ],
+  "mode": "exact_data",
+  "label": "NOT RUN",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 0,
+  "runs": [],
+  "tokens": {
+    "input": 0,
+    "output": 0
+  },
+  "latency_s": {
+    "min": null,
+    "max": null,
+    "mean": null
+  },
+  "not_run_reason": "no ANTHROPIC_API_KEY was available in the build session; the server could not be booted in mode=llm",
+  "notes": "Volume test: fifteen figures to place in the right cells of a 6x6 matrix. The classic failure is a transposed or shifted cell, which the exact data diff catches."
+}

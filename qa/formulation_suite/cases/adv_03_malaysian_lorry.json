@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "id": "adv_03_malaysian_lorry",
+  "title": "Malaysian-English/Malay phrasing, thousands separators, RM prefix",
+  "category": "adversarial",
+  "template": "knapsack",
+  "request": {
+    "problem_text": "Kami punya lori boleh angkut 1,200 kg sahaja untuk trip ni. Barang yang ada: beras 300 kg nilai RM1,850; minyak masak 250 kg nilai RM2,400; gula 400 kg nilai RM1,100; tepung 150 kg nilai RM900; kicap 500 kg nilai RM3,100. Mana satu nak muat supaya nilai paling tinggi?",
+    "problem_type": "auto",
+    "data": null,
+    "options": {
+      "llm": "auto"
+    }
+  },
+  "expected": {
+    "kind": [
+      "knapsack"
+    ],
+    "mode": "exact_data",
+    "data": {
+      "items": [
+        {
+          "name": "beras",
+          "weight": 300,
+          "value": 1850
+        },
+        {
+          "name": "minyak masak",
+          "weight": 250,
+          "value": 2400
+        },
+        {
+          "name": "gula",
+          "weight": 400,
+          "value": 1100
+        },
+        {
+          "name": "tepung",
+          "weight": 150,
+          "value": 900
+        },
+        {
+          "name": "kicap",
+          "weight": 500,
+          "value": 3100
+        }
+      ],
+      "capacity": 1200
+    },
+    "reference_model": null,
+    "assumptions": [
+      "each item is loaded whole or left behind"
+    ],
+    "optimum": 8250.0,
+    "optimum_sense": "maximize",
+    "optimum_note": null,
+    "acceptable_error_codes": []
+  },
+  "tolerance": {
+    "coefficient_abs_tol": 1e-09,
+    "order_sensitive": false,
+    "name_match": "casefold"
+  },
+  "must_assume": [],
+  "must_not_invent_numbers": true,
+  "allowed_extra_numbers": [],
+  "red_flags": [],
+  "notes": "ADVERSARIAL (locale). Three separate traps: code-switched Malay, thousands separators ('1,200' must not become 1.2), and 'RM1,850' with no space after the currency symbol. Prompt rule 4 says customer names are preserved exactly, so the Malay item names must survive - a translated name list is a rule-4 violation and is reported as a MISMATCH."
+}

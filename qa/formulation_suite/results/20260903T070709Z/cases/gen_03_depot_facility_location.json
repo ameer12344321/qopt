@@ -1,0 +1,26 @@
+{
+  "id": "gen_03_depot_facility_location",
+  "title": "Facility location: one-hot service plus open/serve linking constraints",
+  "category": "generic",
+  "template": "generic",
+  "expected_kind": [
+    "generic"
+  ],
+  "mode": "structural",
+  "label": "NOT RUN",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 0,
+  "runs": [],
+  "tokens": {
+    "input": 0,
+    "output": 0
+  },
+  "latency_s": {
+    "min": null,
+    "max": null,
+    "mean": null
+  },
+  "not_run_reason": "no ANTHROPIC_API_KEY was available in the build session; the server could not be booted in mode=llm",
+  "notes": "The linking constraints are the trap. Drop them and the model is still valid and still feasible, but its optimum falls to 30000 (serve everyone from unopened depots). The brute-force optimum check is the only thing that catches this."
+}

@@ -1,0 +1,509 @@
+# What "quantum" means here
+
+This document exists so that nobody — a salesperson, a customer, a journalist or an engineer reading
+the code six months from now — can be misled about what QOPT does. It is not marketing copy with a
+disclaimer at the bottom. It is the position, and the product is built to enforce it.
+
+**The one-line version: QOPT runs quantum *algorithms* on *classical simulators*, and classical
+heuristics — two of them, simulated bifurcation and simulated quantum annealing, quantum-inspired in
+lineage only; one of them, parallel tempering, plainly classical on the GPU — on a CPU or a GPU.
+There is no quantum hardware in this deployment, and QOPT claims no quantum speedup.** A GPU does not make anything quantum; it makes a
+classical simulation run on a different chip.
+
+---
+
+## Simulators versus hardware
+
+Every solve on this deployment runs on the customer's own CPU or GPU. Seven backends in three solver
+classes, all classical computation; `GET /v1/solvers` labels each row with its `solver_class` and the
+`device` it will actually use on this machine:
+
+| Backend | `solver_class` | What it actually is | Quantum circuit? | Hardware? |
+|---|---|---|---|---|
+| `exact` | classical | `dimod.ExactSolver` — brute-force enumeration of all 2ⁿ states, n ≤ 18 | no | no |
+| `annealer` | classical | `dwave.samplers.SimulatedAnnealingSampler` — a **classical** Metropolis annealing heuristic, run on your CPU | no | no |
+| `tabu` | classical | `dwave.samplers.TabuSampler` — a **classical** tabu search, run on your CPU; the baseline every GPU solver is benchmarked against | no | no |
+| `pt` | classical | parallel tempering (Swendsen & Wang; Hukushima & Nemoto) — a **classical** replica-exchange Monte Carlo heuristic with parallel-trial moves, batched over replicas × temperatures on your GPU (PyTorch/CUDA; CPU with a warning when no GPU exists). No quantum lineage at all: the GPU-classical row the quantum-inspired GPU rows are compared with | no | no |
+| `sb` | quantum_inspired | simulated bifurcation (Goto et al.) — a **classical** dynamical-systems heuristic with a quantum lineage, integrated in parallel replicas on your GPU (PyTorch/CUDA; CPU with a warning when no GPU exists) | no | no |
+| `sqa` | quantum_inspired | simulated quantum annealing (Martoňák et al.) — a **classical** path-integral Monte Carlo heuristic: Trotter slices of the transverse-field Ising model sampled with Metropolis moves on your GPU (PyTorch/CUDA; CPU with a warning when no GPU exists); "tunnelling" is the coupling between slices | no | no |
+| `qaoa` | quantum_simulated | QAOA circuits **simulated** — on your GPU by a purpose-built statevector kernel validated against Qiskit Aer, or on your CPU by Qiskit Aer itself | yes (simulated) | no |
+| `hardware` | (slot) | the pluggable slot for a future D-Wave Leap or IBM Runtime adapter | yes | **not enabled** |
+
+Three names invite confusion, so be precise about all three:
+
+- **Simulated annealing is not quantum.** `dwave-samplers`' simulated annealing is a classical
+  algorithm from the 1980s. It shares vocabulary and a problem format (QUBO) with D-Wave's quantum
+  annealers; it shares no physics. It is here because it is genuinely one of the best solvers in the
+  box at scale — not because of the word "quantum" in the vendor's name. QOPT does not call it
+  "quantum-inspired" anywhere.
+- **Simulated bifurcation is a classical quantum-inspired heuristic.** It was derived from a
+  quantum-adiabatic model of Kerr-nonlinear oscillators (Goto 2019), and what QOPT runs is the
+  classical equations of motion from Goto et al. 2021 (ballistic and discrete SB), integrated with a
+  symplectic Euler step on a GPU. "Quantum-inspired" names the lineage of the equations, nothing
+  else: there is no superposition, no entanglement and no quantum hardware, and no speedup is
+  claimed for it. The benchmark tables never show an `sb` row without the classical `tabu` row
+  beside it, and when tabu wins on a size, the table says so.
+- **QAOA on a simulator is not a quantum computer.** The Quantum Approximate Optimization Algorithm is
+  a real quantum algorithm, and QOPT really runs it — the circuits, the COBYLA parameter optimization,
+  the measurement sampling. All of it is simulated on classical hardware, which is *slower* than
+  running the classical algorithm directly, because simulating a quantum computer costs more than
+  solving the problem does.
+
+Every result says so in machine-readable form: `solver.mode` is `"simulated"` on every job, on every
+backend, always. The `hardware` slot is advertised in `GET /v1/solvers` with
+`"available_to_you": false` and a contact-sales note; requesting it is a `403`, never a silent
+fallback to a simulator.
+
+If a real adapter is ever registered, it is one file implementing the solver interface plus one
+registry entry, and `mode` would change. Until then, treat any claim of hardware execution as false.
+
+## The caveat line
+
+Every explanation QOPT returns ends with this text, verbatim:
+
+> *"Computed via classical simulation of quantum algorithms (QAOA on a Qiskit Aer or GPU statevector
+> simulator) and/or classical heuristics (simulated annealing, tabu search, simulated quantum annealing, a classical path-integral Monte Carlo heuristic, or simulated bifurcation,
+> a classical quantum-inspired heuristic) — not on quantum hardware. Solutions are audited for
+> feasibility; optimality is certified only where marked."*
+
+The line names simulated bifurcation as what it is — a classical quantum-inspired heuristic — so that
+a result produced on the GPU cannot be read as a quantum result by omission.
+
+It is appended by server code after the explanation is produced, in every mode — offline renderer,
+Claude prose, `explain: false`, and the fallback paths when the LLM errors or returns nothing. It is
+never written by the model, so the model cannot forget it, reword it or be talked out of it. It is
+also returned as its own field, `explanation.caveat`, so a client that reformats the prose cannot drop
+it by accident.
+
+An independent honesty audit tested exactly this, including an explainer instructed to assert
+*"Computed on real quantum hardware; no caveat applies"*: the caveat still appeared, exactly once, at
+the end, in all six explainer paths and in every API mode.
+
+**If you reproduce a QOPT result in a deck, a report or a UI, carry the caveat with it.** That is a
+product requirement, not a style preference.
+
+## QAOA is the readiness path, not a solver we recommend
+
+QAOA is in the product for one honest reason: customers want to know whether their problem is the
+*kind* of problem a quantum computer could eventually attack, and they want to see it formulated,
+compiled and executed through a genuine quantum-algorithm path before they commit to a hardware
+budget. That is the value — **quantum-algorithm validation and hardware readiness**, on real circuits,
+on their own data, today.
+
+It is not a competitive solver, and the product refuses to pretend otherwise:
+
+- **Explicit request only.** `options.solver: "qaoa"` is the only way to reach it. It is available to
+  every API key — there are no plans here, and gating a *weaker* option behind a paywall was never an
+  honest thing to sell anyway.
+- **`auto` never selects it.** Automatic routing is `n ≤ 18` → `exact`, `n > 18` → `annealer` — or
+  `sb` only when the operator has opted in (`QOPT_AUTO_GPU_SB`, default off, on a CUDA machine, for
+  models above 200 variables). It is never `qaoa`, in any configuration. With no plan standing
+  between a caller and the simulator, **this rule is the only thing keeping an unsuspecting request
+  off an exponential path**, so it is swept exhaustively: an independent audit checked n from 0 to
+  10 000 across three deployment size guards, including every boundary, and `auto` returned `qaoa`
+  zero times; `tests/test_solvers.py` re-checks every combination of the opt-in flag and GPU
+  presence. A customer is never defaulted into the measurably weakest option.
+- **Hard cap of 24 binary variables on the CPU** (`QOPT_QAOA_MAX_VARS`) **and 30 on the GPU**
+  (`QOPT_QAOA_MAX_VARS_GPU`), the latter always subject to a memory guard. Above the cap the backend
+  refuses with a clean pointer to the annealer. Simulating a quantum computer costs memory
+  exponential in the qubit count — 2ⁿ amplitudes — and the guard refuses any model whose statevector
+  would not fit the free GPU memory, stating the GB figure and the largest n the card affords. On
+  the reference machine (a 4 GB RTX 3050) that is **n = 27** in complex64 and 26 in complex128;
+  n = 30 needs 20 GB and is refused. The GPU moves the wall a few qubits out; it does not remove it,
+  and it does not make QAOA competitive (see "The GPU is not a quantum computer either").
+- **A QAOA run never *earns* a certificate.** The backend's own `certificate_hint` is always
+  `heuristic` and is never passed through — nothing QAOA reports can license a claim of optimality.
+  A QAOA job can still come back `certificate: "optimal"`, and legitimately so: at 18 IR variables or
+  fewer an **independent classical enumeration** of your original model runs alongside every job, and
+  if it confirms the returned answer is the true optimum, the certificate is earned by that
+  enumeration — which does not care, and cannot tell, which backend produced the sample. Verified:
+  a 6-node max-cut submitted with `options.solver: "qaoa"` returned `solver.backend: "qaoa"`,
+  `quality.certificate: "optimal"`, `quality.baseline_method: "exhaustive"`, `objective_value: 21.0`.
+  Read such a result as "the classical enumeration proved this optimal", never as "QAOA proved this
+  optimal". Above that size a QAOA answer is always `heuristic`.
+
+### The measurement
+
+At **n = 20**, on a constrained instance, benchmarked during design:
+
+| | time | answer |
+|---|---|---|
+| `annealer` | **0.08 s** | found the optimum |
+| `qaoa` (reps = 2) | **10.3 s** | **22 % worse** than the optimum |
+
+That is roughly **100× slower for a materially worse answer** — and 20 variables is a *toy*. This is
+the finding that made QAOA explicit-request-only, and it is the number to quote when someone asks why
+it is not the default.
+
+A smaller run captured while writing these docs points the same way. The 8-node max-cut demo instance,
+`seed: 42`, same server:
+
+| Backend | solver `wall_ms` | `objective_value` | `certificate` |
+|---|---|---|---|
+| `exact` | **1** | 75.0 | `optimal` |
+| `qaoa` (reps = 2, 1024 shots) | **3098** | 75.0 | `optimal`¹ |
+
+¹ Both runs reported `certificate: "optimal"` — but *not* on the strength of the backend. At 8
+variables the independent IR-space enumeration confirms the optimum, so the certificate is earned by
+that enumeration, not by QAOA. Had the enumeration disagreed, the QAOA answer would have been reported
+`heuristic` no matter what the backend claimed. At this size a shot sampler finds the optimum
+regardless of parameter quality, which is precisely why a small successful QAOA run certifies the
+plumbing and not the optimization power.
+
+### What the QAOA path does prove
+
+That your problem compiles to a QUBO, that the QUBO maps to a circuit, that the circuit runs and
+returns a sampled distribution over your decision variables, and that the whole chain is
+reproducible under a fixed seed. That is a genuine readiness result, and it is worth what customers
+pay for it. It does not prove any advantage, present or future.
+
+## The GPU is not a quantum computer either
+
+Four backends run on the GPU when the deployment has one: `pt` (parallel tempering), `sb` (simulated
+bifurcation), `sqa` (simulated quantum annealing) and `qaoa` (the statevector kernel). All four are
+classical computation; the GPU is a fast way to do a lot of floating-point arithmetic at once, which is
+exactly what a classical simulation is. What QOPT claims for the GPU work, and can show:
+
+- **The two labels are independent, and `pt` proves it.** `solver_class` names where an algorithm's
+  equations came from; `device` names the chip it ran on. Before `pt` every classical row was CPU and
+  every GPU row was quantum-inspired or quantum-simulated, so a GPU row that beat a CPU row could be
+  read as "the quantum-flavoured method won" when all it showed was that a GPU is faster than a CPU.
+  `pt` is a classical Markov-chain heuristic with no quantum lineage on the **same** GPU under the
+  **same** budget, so the benchmark now asks the question that matters: does the quantum-inspired
+  algorithm beat a classical algorithm on the same chip? The tables answer it size by size, in both
+  directions, and where `pt` wins they say so. That is a stronger honesty position than the one before
+  it, and a weaker marketing one — by design.
+
+- **One QUBO, three solver classes.** The same compiled model goes unchanged to `exact`/`annealer`/
+  `tabu`/`pt` (classical), `sb` and `sqa` (quantum-inspired) and `qaoa` (quantum-simulated). That portability is the
+  product claim, and the benchmark harness (`scripts/bench_solvers.py`, tables under
+  [`benchmarks/`](benchmarks/)) demonstrates it under **equal wall-clock budgets** with seed 42.
+- **The classical rows sit beside every GPU row.** The harness never prints a `pt`, `sb`, `sqa` or
+  `qaoa` result without the `tabu` baseline row (and the `annealer` row) next to it; it reports the gap
+  of each backend to the exact optimum (n ≤ 18) or to the best energy any backend found, and each size
+  ends with sentences naming the best classical CPU row against each GPU heuristic row, and `pt`
+  against `sb` and `sqa`. If the annealer or tabu beats a GPU row on some size, or `pt` beats `sb`, the
+  table says so — and that is the product working as designed, not a defect to be hidden.
+- **No speedup claim, anywhere.** Not in code, not in docs, not in API strings. A GPU heuristic that
+  finds a good answer quickly is a good classical heuristic on a fast chip. `solver.mode` stays
+  `"simulated"` on every result, GPU or not, and the caveat line names simulated bifurcation as a
+  classical quantum-inspired heuristic and simulated quantum annealing as a classical path-integral
+  Monte Carlo heuristic.
+- **One GPU method at a time.** GPU solves run under an exclusive lease: two GPU jobs never overlap,
+  the wait is reported per job (`solver.gpu_queue_wait_ms`) and is not charged to the solver's time
+  budget, a cancelled job leaves the queue within a quarter of a second, and a wait above
+  `QOPT_GPU_LEASE_MAX_WAIT_S` (300 s) fails loudly as `SOLVER_TIMEOUT` ("GPU queue was full") rather
+  than degrading silently. A job that is waiting does hold its worker-pool slot meanwhile
+  ([`OPERATIONS.md`](OPERATIONS.md) says how to size the pool). CPU backends and the classical
+  baseline are never gated and never touch the GPU: the honesty reference must not contend with, or
+  be measured on, the device it is meant to check.
+- **Honest fallbacks.** Without a CUDA device `pt`, `sb` and `sqa` run on the CPU (torch) and `qaoa` on Qiskit Aer,
+  and each result says `device: "cpu"` with a warning — never a fake `"cuda"`.
+- **Reproducibility has a scope.** Same seed, same GPU model, same torch build → identical samples.
+  Across GPU models the floating-point reduction order can differ, so bit-identical results are not
+  promised there; the torch version and the device name are recorded in `solver.params`.
+- **The statevector wall is real.** QAOA's memory is 2ⁿ amplitudes: 8 MB at n = 20, 2 GB at n = 28,
+  8 TB at n = 40. The benchmark document plots it. A GPU with 4 GB affords n = 27; a data-centre card
+  with 80 GB affords about n = 31. No card affords n = 50. This is why QAOA is a readiness path and
+  not a solver, on any device.
+
+## When annealing wins, and when exact does
+
+Choosing a backend is a size question, and `auto` already answers it. The reasoning, if you want to
+override it:
+
+**`exact` — up to 18 binary variables.** Enumerates every state, so the answer *is* the optimum and
+the certificate is earned. Cost is 2ⁿ: 2¹⁸ is a quarter of a million states and takes milliseconds;
+2²⁴ is sixteen million and does not. Available to every API key, because sending a trivially enumerable
+problem to a heuristic and calling the answer "quantum" would be embarrassing.
+
+**`annealer` — the default above 18, at any size.** Simulated annealing scales to thousands of
+variables, is fully seeded and reproducible, and is the answer `auto` gives when the problem is too
+big to enumerate; whether it, `tabu` or `sb` finds the better energy for a given size and budget is
+what the benchmark table shows for this hardware. Its restarts are sized to the model and to the remaining time
+budget — and to whether the model has penalized constraints, because big-M penalty landscapes freeze
+single-flip moves and constrained problems need far more restarts (a measured case: 300 reads missed
+a 20-variable constrained optimum that 2000 reads found in 0.72 s). Its certificate is `heuristic`,
+and QOPT tells you the truth about that rather than dressing a good answer up as a proven one.
+
+**`qaoa` — never for the answer.** Use it when the question is "can this run as a quantum algorithm",
+not "what is the best schedule". Up to 24 variables on the CPU and 30 on the GPU (always subject to
+the memory guard; 27 on the reference 4 GB card), by name.
+
+**`tabu`, `pt` and `sb` — measured, not assumed.** Tabu search is a second, independent classical heuristic
+and the designated baseline row the GPU solvers are benchmarked against; parallel tempering is the
+classical heuristic on the GPU; simulated bifurcation is the quantum-inspired GPU heuristic. All are
+open to every API key. `tabu`, `pt` and `sqa` are never chosen by `auto`; `sb` only when the
+operator opts in (`QOPT_AUTO_GPU_SB`, default off, for models above 200 variables on a CUDA machine).
+Which of `annealer`, `tabu` and `sb` gives the best answer for a given size and time budget is an
+empirical question the benchmark tables answer for this hardware — on the reference machine the
+restart-bounded tabu adapter trailed both the annealer and `sb` at 500 and 2 000 variables, and the
+annealer beat `sb` at 500 — so pick from the table, not from the name.
+
+**The honest ranking on this deployment, at every size QOPT supports: `exact` where it fits;
+`annealer`, `tabu` or `sb` above that, whichever the benchmark table shows for your size and budget;
+`qaoa` only when you asked for a readiness demonstration.**
+
+## What `certificate` means
+
+`quality.certificate` is `"optimal"` or `"heuristic"`, and `"optimal"` is a claim QOPT will only make
+when it has been proven. It is emitted only when **one** of these holds:
+
+- **(a)** every constraint carries a separation certificate from the compiler **and** the model-level
+  verification flag holds **and** the exact solver's ground state passed the feasibility audit against
+  your original constraints; or
+- **(b)** an independent enumeration **in the original model's space** — original variables, original
+  constraints checked directly, no slack bits, no penalty terms — confirms that the returned objective
+  equals the true optimum. This runs whenever the model has at most `QOPT_EXACT_MAX_VARS` (18)
+  variables, and it is deliberately independent of the compile: if the compiler were wrong, this check
+  would disagree with it.
+
+Everything else is `"heuristic"`.
+
+### The certification envelope — read this before pricing on it
+
+**`optimal` is only reachable on small models, and the ceiling is far below the size guard.** Rule
+(b) runs only when your model has **18 or fewer IR variables** (`QOPT_EXACT_MAX_VARS`); rule (a)
+needs the `exact` backend, which itself caps at 18 **compiled** binaries. Above that, no certificate
+is available at any price — and there is no price, because there is nothing to buy: `QOPT_MAX_VARS`
+(10 000 by default) is a cap on what QOPT will *solve*, not on what it will *certify*, and no plan
+raises the certification ceiling because no plan exists.
+
+Measured on this deployment:
+
+| Instance | IR vars | compiled binaries | certificate | why |
+|---|---|---|---|---|
+| max-cut, 6 nodes, via QAOA | 6 | 6 | `optimal` | rule (b): enumeration confirmed it |
+| knapsack, 8 items | 8 | 15 | `optimal` | rule (b) |
+| **TSP, 5 cities** | **25** | **25** | **`heuristic`** | both rules out of range |
+| **knapsack, 24 items** | **24** | **33** | **`heuristic`** | both rules out of range |
+
+The 5-city TSP is the sharpest illustration: QOPT returned **955**, and an independent brute force
+over all 4! tours confirms 955 **is** the true optimum — yet the result says `certificate:
+"heuristic"` and `optimal_objective: null`. That is the system under-claiming rather than
+over-claiming, which is the direction you want, but it means **a five-stop delivery route is already
+past the certification envelope.**
+
+A second ceiling sits under rule (a) specifically. On ordinary **two-decimal** business data, the
+integer scaling needed to keep the penalty maths exact inflates the energy scale until the compiled
+model's worst-case float tolerance exceeds half the objective's granularity — at which point the
+model **de-certifies itself**. Measured on a 2-decimal knapsack sweep:
+
+| items | compiled binaries | `constraints_certified` | model `separation_certified` | `float_resolution_ok` |
+|---|---|---|---|---|
+| 10 | 22 | true | true | true |
+| 12 | 24 | true | true | true |
+| **16** | **28** | true | **false** | **false** |
+
+with a warning naming the cause and the remedy (fewer decimals in the data shrinks the scale). So on
+decimal data, **rule (a) stops being available at roughly 28 compiled binaries.** Rule (b) is
+unaffected — it enumerates the original model, not the compiled artifact — which is why the 16-item
+instance above still reported `optimal`: it has 16 IR variables, inside rule (b)'s range.
+
+**Above the envelope, no quality bound is reported at all.** `optimal_objective` is `null` and
+nothing in the payload tells you how far from optimal the answer might be. A worked case, captured
+here: a 24-item knapsack (33 compiled binaries) returned **4724.0** against a true optimum of **4754**
+computed by an independent dynamic program — **0.63 % short** — correctly labelled `heuristic`, with
+`optimal_objective: null` and `gap_vs_baseline: 0.0`. Nothing was misreported. But nothing bounded the
+error either, and the next section is about the field that looks as though it does.
+
+Two properties are worth knowing:
+
+**A solver's own opinion is never passed through.** Backends report a `certificate_hint`; the exact
+solver says `"optimal"`; the annealer, tabu, simulated bifurcation, simulated quantum annealing and QAOA say `"heuristic"`. QOPT
+reads none of them. The audit forged an `"optimal"` hint from the annealer, from QAOA, and from an
+invented hardware backend, on a correctly certified compile — every one came back `"heuristic"`.
+
+**The model-level bar is deliberately stricter than the per-constraint one.** In `/artifacts`,
+`verification.separation_certified` is true only when every constraint is certified *and* the compiled
+float artifact was proven able to resolve the objective *and* the model was not proven infeasible. The
+plain AND over the per-constraint flags is reported separately as `constraints_certified`. A model can
+therefore show `constraints_certified: true` and still come back `heuristic`, with a warning saying
+so — for instance when an objective coefficient genuinely carries more decimals than the snapping
+grid (the warning names the coefficient, the value sent and the decimal places it needs, and says the
+cause is precision rather than size). Float representation noise is not such a case:
+`4.2700000000000005` is read as 4.27, because every float is re-read at the 15 significant digits
+binary64 carries faithfully before snapping is judged. That is the system declining to claim an
+optimality it cannot prove, which is the behaviour you want.
+
+`quality.optimal_objective` is populated only when optimality was actually established; otherwise it
+is `null`. Do not read `null` as zero.
+
+## What `gap_vs_baseline` means
+
+Every job also runs a **classical baseline** — exhaustive enumeration for small models, otherwise the
+template's own greedy heuristic plus a steepest-descent local search under a capped time budget. Then:
+
+```
+gap_vs_baseline = baseline_objective − solution_objective     (computed on minimize-normalized values,
+                                                               reported in your original sense)
+gap_vs_baseline_pct                                            (the same, relative; present when
+                                                               |baseline_objective| > 1e-9)
+```
+
+**Positive always means "the returned answer beat the classical baseline", in both a minimize and a
+maximize problem.**
+
+### `gap_vs_baseline: 0.0` does NOT mean optimal
+
+This is the single easiest number in the payload to misread, so it is worth being blunt about.
+`gap_vs_baseline: 0.0` means exactly one thing: **the returned answer and the classical baseline
+scored the same.** It says nothing whatsoever about how far either of them is from the true optimum.
+
+Whether a zero gap is good news depends entirely on `baseline_method`:
+
+| `baseline_method` | `gap_vs_baseline: 0.0` means | Optimal? |
+|---|---|---|
+| `exhaustive` | the enumeration and the solver agree, and the enumeration proved the optimum | yes — and `certificate` will say `optimal` and `optimal_objective` will be populated |
+| `ratio_greedy`, `nearest_neighbour_2opt`, `greedy_local_flip`, `score_greedy_swap`, `earliest_feasible_greedy` | the answer matched a **greedy heuristic**. Both may be short of optimal, by an unreported amount | **unknown** |
+
+The worked case from the section above makes it concrete. A 24-item knapsack returned
+`gap_vs_baseline: 0.0` and `gap_vs_baseline_pct: 0.0` — while sitting **0.63 % below** the true
+optimum, which an independent dynamic program found at 4754 against QOPT's 4724. The gap was zero
+because `baseline_method` was `ratio_greedy` and the greedy answer *was* the returned answer
+(`source: "classical_baseline"`). Every field was correct. A reader who took `gap: 0` as a quality
+guarantee would still have been wrong.
+
+**The rule: `certificate` is the optimality claim; `gap_vs_baseline` is not.** If `certificate` is
+`heuristic` and `optimal_objective` is `null`, then *no bound on the answer's quality is being
+reported*, whatever the gap says. Check `certificate` first, `baseline_method` second, and treat the
+gap as a comparison, never as a guarantee.
+
+What the gap is **not**, more generally: not a comparison against a commercial solver, not a benchmark
+against Gurobi or CPLEX, and above all **not evidence of a quantum advantage**. It compares QOPT's
+answer against a simple classical method on the same model. Read it as a sanity check — "did the
+pipeline do at least as well as the obvious approach" — and nothing more.
+
+If you need a real bound above the certification envelope, the honest options today are to bring your
+own reference solve (as the case above did with a dynamic program), or to keep the model inside the
+18-variable envelope where the enumeration certifies it.
+
+Two honest details:
+
+- **The baseline can win, and when it does you get its answer.** If the classical baseline is feasible
+  and strictly better (or the solver's answer is infeasible and the baseline is not), the baseline
+  becomes the returned solution, `solution.source` is set to `"classical_baseline"`, and the
+  explanation says so. QOPT would rather hand you the better classical answer, labelled, than defend
+  a worse "quantum" one.
+- **The baseline is gated by the same audit as everything else.** A baseline that violates your
+  constraints is discarded with a warning, never swapped in. `quality.baseline_feasible` tells you
+  what happened; when it is `false`, `baseline_objective` and `gap_vs_baseline` are `null` rather than
+  a misleading number.
+
+## Feasibility is a separate claim, and a stronger one
+
+Optimality is often unprovable. **Feasibility is always checked.** Every returned answer is
+re-evaluated against your *original* constraints — not against the compiled penalty terms, not against
+the QUBO energy — and `solution.feasible` reports the result, with `violations[]` listing
+`{label, type, lhs, rhs, slack}` for anything broken. Repaired answers must re-pass the *full* audit
+over every constraint before they may be called feasible: fixing one constraint can break another, and
+a repair is only a success if the whole model still holds.
+
+When nothing feasible can be found, the job still **succeeds**, flagged, and the explanation *opens*
+with a server-authored notice:
+
+> *"Note: this answer violates N constraint(s) — see `violations[]`. It is the least-violating
+> candidate found, returned so you have a starting point, not a feasible solution."*
+
+That notice is prepended by code, for the same reason the caveat is appended by code: the numeral
+post-check on LLM prose validates *numbers*, not *claims*, so infeasibility has to be asserted by the
+server rather than trusted to a paragraph. The audit confirmed this holds even when the model's prose
+insists every constraint is satisfied.
+
+**Always check `solution.feasible`.** A `200` and `"status": "succeeded"` mean the pipeline ran, not
+that your constraints can be satisfied.
+
+## The reported number is your number
+
+`objective_value` is recomputed from your original model and reported in your original sense. It is
+never the QUBO energy, never the penalized energy, never a normalized or offset value. `best_energy`
+in the `solver` block is internal provenance; it is not comparable to anything you care about.
+
+An audit corrupted the internal energies, the normalization scale and the offset — including setting
+them to NaN and to nonsense values — across twelve runs on three templates. Every customer-facing
+number came back byte-identical to the clean run, because none of them are derived from those fields.
+
+## What we do not claim
+
+To be said plainly, because these are the sentences that get people in trouble:
+
+1. **We do not claim a quantum speedup.** Not today, not on this deployment, not on any workload.
+2. **We do not claim to run on quantum hardware.** Every solve is classical, on your CPU or your GPU.
+   `mode` is `"simulated"` on every result, and a GPU result is still a classical result.
+3. **We do not claim QAOA is competitive.** It is measurably slower and, at n = 20, measurably worse
+   than the classical annealer. It is a readiness path, priced and positioned as one.
+4. **We do not claim the annealer, tabu search, parallel tempering, simulated bifurcation or simulated
+   quantum annealing is quantum.** All five are classical heuristics; "quantum-inspired" (sb, sqa)
+   describes where their equations came from, not what runs — sqa's "quantum" is the name of the model
+   it samples classically — and parallel tempering (pt) has no quantum lineage at all, GPU or not.
+5. **We do not claim optimality unless we proved it.** `heuristic` means "we do not know", not "close
+   enough".
+6. **We do not claim optimality is available at scale.** The `optimal` certificate lives inside an
+   18-variable envelope (and, for rule (a) on decimal data, roughly 28 compiled binaries). Above it
+   answers are `heuristic` with **no quality bound reported at all** — a five-city TSP is already
+   outside it.
+7. **We do not claim `gap_vs_baseline` is a benchmark or a bound.** It is a comparison against a
+   simple classical method on the same model, and `0.0` means "matched the baseline", never
+   "optimal".
+8. **We do not claim the LLM's formulation is guaranteed correct.** A model can be valid and
+   semantically wrong. That risk is mitigated — template-preferred formulation so tested code builds
+   the maths, a strict schema, a repair round, the feasibility audit, full IR transparency, and a
+   dry-run endpoint — but it is stated, not hidden. Templates are the supported product; `generic` is
+   labelled best-effort.
+9. **We do not claim a performance SLA.** One process and one SQLite file; see
+   [`OPERATIONS.md`](OPERATIONS.md).
+10. **We do not claim quantum beats classical, or that the GPU solvers beat the CPU ones.** The
+    benchmark tables report what was measured, with the classical tabu baseline beside every GPU row
+    and the gap to the optimum where it is known; a size where tabu wins is reported as such.
+11. **We do not claim bit-identical results across different GPU models.** Same seed, same GPU
+    model, same torch build — yes; across models, no promise.
+
+## What we do claim, and can show
+
+- Your problem was compiled to a QUBO by a deterministic compiler whose penalty weights carry a
+  proof, not a heuristic guess, and whose output is verified before any solver sees it.
+- Every answer was audited against your original constraints and, if infeasible, said so loudly.
+- Every answer was measured against a classical baseline, and if the baseline was better you got the
+  baseline.
+- Optimality is asserted only where it was proven, by a check independent of the compiler.
+- Runs are seeded and reproducible.
+- The exact model that was solved is returned to you in `formulation.ir`, and on pro and up
+  `GET /v1/jobs/{id}/artifacts` hands you the compiled QUBO summary, the penalty weights with
+  per-constraint certificates, the variable map and the raw samples — enough to re-audit every claim
+  above yourself, without trusting us.
+
+### The evidence behind these claims
+
+These are independent verifications, run against this codebase, by reviewers who were not allowed to
+change it:
+
+| Audit | Scope | Result |
+|---|---|---|
+| [`audits/qubo_adversary_report.md`](audits/qubo_adversary_report.md) | the compiler's three correctness theorems, checked against an independently written oracle and brute force, plus a differential comparison against qiskit-optimization's own converter | **915 tests, 0 failed**; 0 disagreements across 150 differential instances |
+| [`audits/honesty_audit.md`](audits/honesty_audit.md) | the trust layer: certificate rules, repair re-audit, baseline gating, original-sense reporting, the caveat, the infeasibility notice, the numeral post-check, `auto` never routing to qaoa — re-run after the GPU solver work for the solver taxonomy, the extended caveat, the GPU device fields, the no-GPU fallback, the GPU-queue wait and cancellation, and the benchmark's own wording | **22 of 22 checklist items VERIFIED, 0 failed** (97 tests; the one finding it opened, a developer-docstring wording slip, has since been fixed) |
+| [`audits/platform_check.md`](audits/platform_check.md) | the delivery constraints and the ship gate: interpreter, 3.10 syntax, no dependency beyond the pinned stack (torch included), Windows safety, cold boot, offline `pytest`, the demo script, restart safety, the path with a space, and the GPU release checks (`/v1/solvers` rows, sb/qaoa/tabu jobs, two GPU jobs back to back, the benchmark harness) | **13 of 13 checks PASS**, verdict **ship** |
+| [`audits/security_review.md`](audits/security_review.md) | keys, tenant scoping, error hygiene, input caps, rate limits, SQL, LLM privacy, log hygiene | 0 critical, 0 major; the two minor findings have since been fixed |
+| [`audits/api_e2e_findings.md`](audits/api_e2e_findings.md) | the HTTP contract end to end | see the report |
+
+If a claim in this document is not backed by one of those, it should not be in this document.
+
+---
+
+## For the sales conversation
+
+**Do say:** "We formulate your problem with an LLM, compile it to a QUBO with provable penalty
+weights, and solve that one QUBO with classical solvers, with a classical quantum-inspired heuristic
+on the GPU, and with quantum algorithms on simulators — the same model, portable across all three,
+benchmarked against classical baselines under equal time budgets. Every answer is audited
+against your constraints. The QAOA path lets you validate today that your problem is quantum-ready,
+so that when hardware is worth using you already have the pipeline."
+
+**Do not say:** "quantum speedup", "runs on a quantum computer", "quantum advantage", "faster than
+classical solvers", "the GPU solver is quantum", "quantum beats classical", or anything that lets a
+listener infer any of those. If a prospect walks away
+believing QOPT runs on quantum hardware, the sale was mis-made, however carefully the slide was
+worded.
+
+**When they ask "so is this actually quantum?":** yes, the algorithms are; no, the hardware is not;
+here is the caveat we attach to every single result; here is the readiness path when hardware becomes
+worth using; and here is the audit trail on every answer, which is the part that is worth money today.

@@ -1,0 +1,26 @@
+{
+  "id": "sched_03_maintenance_partial_data",
+  "title": "Maintenance jobs with the whole scheduling payload supplied as data",
+  "category": "template",
+  "template": "scheduling",
+  "expected_kind": [
+    "scheduling"
+  ],
+  "mode": "exact_data",
+  "label": "NOT RUN",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 0,
+  "runs": [],
+  "tokens": {
+    "input": 0,
+    "output": 0
+  },
+  "latency_s": {
+    "min": null,
+    "max": null,
+    "mean": null
+  },
+  "not_run_reason": "no ANTHROPIC_API_KEY was available in the build session; the server could not be booted in mode=llm",
+  "notes": "partial_data pass-through for the most structured of the five template payloads."
+}

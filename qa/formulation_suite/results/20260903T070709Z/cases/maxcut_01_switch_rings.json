@@ -1,0 +1,26 @@
+{
+  "id": "maxcut_01_switch_rings",
+  "title": "Six switches into two rings, weighted links",
+  "category": "template",
+  "template": "maxcut",
+  "expected_kind": [
+    "maxcut"
+  ],
+  "mode": "exact_data",
+  "label": "NOT RUN",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 0,
+  "runs": [],
+  "tokens": {
+    "input": 0,
+    "output": 0
+  },
+  "latency_s": {
+    "min": null,
+    "max": null,
+    "mean": null
+  },
+  "not_run_reason": "no ANTHROPIC_API_KEY was available in the build session; the server could not be booted in mode=llm",
+  "notes": "Nine weighted edges, one odd cycle (Setapak-Puchong-Kepong) so the instance is not bipartite and the optimum is a real cut value rather than the total edge weight."
+}

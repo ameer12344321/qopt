@@ -1,0 +1,26 @@
+{
+  "id": "port_01_foundation_mandate",
+  "title": "Pick exactly 2 of 4, variances and covariances spelled out",
+  "category": "template",
+  "template": "portfolio",
+  "expected_kind": [
+    "portfolio"
+  ],
+  "mode": "exact_data",
+  "label": "NOT RUN",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 0,
+  "runs": [],
+  "tokens": {
+    "input": 0,
+    "output": 0
+  },
+  "latency_s": {
+    "min": null,
+    "max": null,
+    "mean": null
+  },
+  "not_run_reason": "no ANTHROPIC_API_KEY was available in the build session; the server could not be booted in mode=llm",
+  "notes": "The variance list must land on the covariance DIAGONAL and each covariance in both off-diagonal cells. Assets are referred to by short name in the covariance sentence ('Growth-Income'), so the model has to resolve them back to the full asset names."
+}

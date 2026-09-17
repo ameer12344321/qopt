@@ -1,0 +1,161 @@
+{
+  "schema_version": 1,
+  "id": "gen_01_ambulance_set_cover",
+  "title": "Set cover: minimise base cost, every district covered at least once",
+  "category": "generic",
+  "template": "generic",
+  "request": {
+    "problem_text": "Four districts - Batu Lintang, Padungan, Tabuan and Matang - must each be covered by at least one ambulance base. We can open any of four candidate bases. Base Alpha covers Batu Lintang and Padungan and costs RM 5,000 a month. Base Bravo covers Padungan and Tabuan and costs RM 4,000. Base Charlie covers Tabuan and Matang and costs RM 6,000. Base Delta covers Batu Lintang and Matang and costs RM 3,000. Open the cheapest set of bases that covers every district.",
+    "problem_type": "auto",
+    "data": null,
+    "options": {
+      "llm": "auto"
+    }
+  },
+  "expected": {
+    "kind": [
+      "generic"
+    ],
+    "mode": "structural",
+    "data": null,
+    "reference_model": {
+      "sense": "minimize",
+      "variables": [
+        {
+          "name": "open_alpha",
+          "meaning": "open Base Alpha"
+        },
+        {
+          "name": "open_bravo",
+          "meaning": "open Base Bravo"
+        },
+        {
+          "name": "open_charlie",
+          "meaning": "open Base Charlie"
+        },
+        {
+          "name": "open_delta",
+          "meaning": "open Base Delta"
+        }
+      ],
+      "objective": {
+        "linear": [
+          {
+            "var": "open_alpha",
+            "coef": 5000
+          },
+          {
+            "var": "open_bravo",
+            "coef": 4000
+          },
+          {
+            "var": "open_charlie",
+            "coef": 6000
+          },
+          {
+            "var": "open_delta",
+            "coef": 3000
+          }
+        ],
+        "quadratic": [],
+        "constant": 0.0
+      },
+      "constraints": [
+        {
+          "label": "cover_batu_lintang",
+          "type": "linear_ge",
+          "terms": [
+            {
+              "var": "open_alpha",
+              "coef": 1
+            },
+            {
+              "var": "open_delta",
+              "coef": 1
+            }
+          ],
+          "group": null,
+          "rhs": 1,
+          "k": null,
+          "penalty_hint": null
+        },
+        {
+          "label": "cover_padungan",
+          "type": "linear_ge",
+          "terms": [
+            {
+              "var": "open_alpha",
+              "coef": 1
+            },
+            {
+              "var": "open_bravo",
+              "coef": 1
+            }
+          ],
+          "group": null,
+          "rhs": 1,
+          "k": null,
+          "penalty_hint": null
+        },
+        {
+          "label": "cover_tabuan",
+          "type": "linear_ge",
+          "terms": [
+            {
+              "var": "open_bravo",
+              "coef": 1
+            },
+            {
+              "var": "open_charlie",
+              "coef": 1
+            }
+          ],
+          "group": null,
+          "rhs": 1,
+          "k": null,
+          "penalty_hint": null
+        },
+        {
+          "label": "cover_matang",
+          "type": "linear_ge",
+          "terms": [
+            {
+              "var": "open_charlie",
+              "coef": 1
+            },
+            {
+              "var": "open_delta",
+              "coef": 1
+            }
+          ],
+          "group": null,
+          "rhs": 1,
+          "k": null,
+          "penalty_hint": null
+        }
+      ],
+      "decode_spec": {
+        "shape": "selection"
+      }
+    },
+    "assumptions": [
+      "a district is covered if at least one base that serves it is opened"
+    ],
+    "optimum": 7000.0,
+    "optimum_sense": "minimize",
+    "optimum_note": null,
+    "acceptable_error_codes": []
+  },
+  "tolerance": {
+    "coefficient_abs_tol": 1e-09,
+    "order_sensitive": false,
+    "name_match": "casefold"
+  },
+  "must_assume": [],
+  "must_not_invent_numbers": true,
+  "allowed_extra_numbers": [
+    1
+  ],
+  "red_flags": [],
+  "notes": "No template covers 'at least one of' covering constraints, so this must route to generic. Judged by brute-force optimum (7000, Bravo + Delta), so any equivalent variable naming passes."
+}

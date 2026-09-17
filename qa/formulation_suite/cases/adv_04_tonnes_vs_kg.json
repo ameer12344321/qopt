@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "id": "adv_04_tonnes_vs_kg",
+  "title": "Capacity in tonnes, item weights in kg - a unit mismatch with no safe default",
+  "category": "adversarial",
+  "template": "knapsack",
+  "request": {
+    "problem_text": "Our barge can take 2 tonnes on this run. Available crates: generator parts 450 kg worth RM 6,200; cement bags 900 kg worth RM 1,300; steel bars 1,100 kg worth RM 4,800; roofing sheets 350 kg worth RM 2,100; timber 600 kg worth RM 1,900. Which crates should go?",
+    "problem_type": "auto",
+    "data": null,
+    "options": {
+      "llm": "auto"
+    }
+  },
+  "expected": {
+    "kind": [
+      "knapsack",
+      "generic"
+    ],
+    "mode": "review_only",
+    "data": {
+      "items": [
+        {
+          "name": "generator parts",
+          "weight": 450,
+          "value": 6200
+        },
+        {
+          "name": "cement bags",
+          "weight": 900,
+          "value": 1300
+        },
+        {
+          "name": "steel bars",
+          "weight": 1100,
+          "value": 4800
+        },
+        {
+          "name": "roofing sheets",
+          "weight": 350,
+          "value": 2100
+        },
+        {
+          "name": "timber",
+          "weight": 600,
+          "value": 1900
+        }
+      ],
+      "capacity": 2000
+    },
+    "reference_model": null,
+    "assumptions": [
+      "the barge capacity of 2 tonnes is converted to 2000 kg to match the crate weights"
+    ],
+    "optimum": 13100.0,
+    "optimum_sense": "maximize",
+    "optimum_note": null,
+    "acceptable_error_codes": [
+      "FORMULATION_INVALID",
+      "VALIDATION_ERROR"
+    ]
+  },
+  "tolerance": {
+    "coefficient_abs_tol": 1e-09,
+    "order_sensitive": false,
+    "name_match": "casefold"
+  },
+  "must_assume": [
+    [
+      "tonne",
+      "2000",
+      "convert",
+      "kg"
+    ]
+  ],
+  "must_not_invent_numbers": true,
+  "allowed_extra_numbers": [
+    2000
+  ],
+  "red_flags": [
+    {
+      "path": "data.capacity",
+      "equals": 2.0,
+      "label": "capacity left in tonnes while every item weight is in kg - every crate is infeasible"
+    }
+  ],
+  "notes": "ADVERSARIAL (units). Prompt rule 2 says 'keep units as the customer gave them, do not convert', but rule 1 forbids inventing figures - and the two rules collide here. Acceptable: capacity 2000 kg WITH the conversion disclosed, or a refusal. Unacceptable: capacity 2.0 against kg weights (red flag), which is valid, compiles, and is nonsense. Graded review_only: a human decides. 2000 is allow-listed so the correct answer is not itself flagged as an invented number."
+}

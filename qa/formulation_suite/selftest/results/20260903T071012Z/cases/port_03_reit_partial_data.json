@@ -1,0 +1,346 @@
+{
+  "id": "port_03_reit_partial_data",
+  "title": "k and risk aversion in the text, returns and covariance as data",
+  "category": "template",
+  "template": "portfolio",
+  "expected_kind": [
+    "portfolio"
+  ],
+  "mode": "exact_data",
+  "label": "PASS",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "PASS",
+      "kind": "portfolio",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "selected REITs are held in equal weight"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 4,
+        "feasible_count": 6,
+        "optimum_original_sense": 0.07999999999999999,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "hold asset Penang Hotel REIT (expected return 0.055)",
+          "hold asset Sarawak Logistics REIT (expected return 0.091)"
+        ]
+      },
+      "optimum_note": "optimum 0.08 matches ground truth",
+      "n_binary_vars": 4,
+      "warnings": [],
+      "semantic_fingerprint": "[\"portfolio\", [[[\"johor industrial reit\", 0.078], [\"kl retail reit\", 0.062], [\"penang hotel reit\", 0.055], [\"sarawak logistics reit\", 0.091]], [[0.034, 0.004, 0.003, 0.009], [0.004, 0.021, 0.006, 0.005], [0.003, 0.006, 0.017, 0.002], [0.009, 0.005, 0.002, 0.045]], 2, 1.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"assets\": [{\"expected_return\": 0.062, \"name\": \"KL Retail REIT\"}, {\"expected_return\": 0.078, \"name\": \"Johor Industrial REIT\"}, {\"expected_return\": 0.055, \"name\": \"Penang Hotel REIT\"}, {\"expected_return\": 0.091, \"name\": \"Sarawak Logistics REIT\"}], \"budget_k\": 2, \"covariance\": [[0.021, 0.004, 0.006, 0.005], [0.004, 0.034, 0.003, 0.009], [0.006, 0.003, 0.017, 0.002], [0.005, 0.009, 0.002, 0.045]], \"risk_aversion\": 1.0}, \"kind\": \"portfolio\"}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.003,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "portfolio",
+          "data": {
+            "assets": [
+              {
+                "name": "KL Retail REIT",
+                "expected_return": 0.062
+              },
+              {
+                "name": "Johor Industrial REIT",
+                "expected_return": 0.078
+              },
+              {
+                "name": "Penang Hotel REIT",
+                "expected_return": 0.055
+              },
+              {
+                "name": "Sarawak Logistics REIT",
+                "expected_return": 0.091
+              }
+            ],
+            "covariance": [
+              [
+                0.021,
+                0.004,
+                0.006,
+                0.005
+              ],
+              [
+                0.004,
+                0.034,
+                0.003,
+                0.009
+              ],
+              [
+                0.006,
+                0.003,
+                0.017,
+                0.002
+              ],
+              [
+                0.005,
+                0.009,
+                0.002,
+                0.045
+              ]
+            ],
+            "budget_k": 2,
+            "risk_aversion": 1.0
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "portfolio",
+          "sense": "minimize",
+          "original_sense": "maximize",
+          "variables": [
+            {
+              "name": "x_0",
+              "meaning": "hold asset KL Retail REIT (expected return 0.062)"
+            },
+            {
+              "name": "x_1",
+              "meaning": "hold asset Johor Industrial REIT (expected return 0.078)"
+            },
+            {
+              "name": "x_2",
+              "meaning": "hold asset Penang Hotel REIT (expected return 0.055)"
+            },
+            {
+              "name": "x_3",
+              "meaning": "hold asset Sarawak Logistics REIT (expected return 0.091)"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "x_0",
+                "coef": -0.040999999999999995
+              },
+              {
+                "var": "x_1",
+                "coef": -0.044
+              },
+              {
+                "var": "x_2",
+                "coef": -0.038
+              },
+              {
+                "var": "x_3",
+                "coef": -0.046
+              }
+            ],
+            "quadratic": [
+              {
+                "var_a": "x_0",
+                "var_b": "x_1",
+                "coef": 0.008
+              },
+              {
+                "var_a": "x_0",
+                "var_b": "x_2",
+                "coef": 0.012
+              },
+              {
+                "var_a": "x_0",
+                "var_b": "x_3",
+                "coef": 0.01
+              },
+              {
+                "var_a": "x_1",
+                "var_b": "x_2",
+                "coef": 0.006
+              },
+              {
+                "var_a": "x_1",
+                "var_b": "x_3",
+                "coef": 0.018
+              },
+              {
+                "var_a": "x_2",
+                "var_b": "x_3",
+                "coef": 0.004
+              }
+            ],
+            "constant": -0.0
+          },
+          "constraints": [
+            {
+              "label": "pick_k",
+              "type": "exactly_k",
+              "terms": null,
+              "group": [
+                "x_0",
+                "x_1",
+                "x_2",
+                "x_3"
+              ],
+              "rhs": null,
+              "k": 2,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "selection",
+            "labels": {
+              "assets": [
+                "KL Retail REIT",
+                "Johor Industrial REIT",
+                "Penang Hotel REIT",
+                "Sarawak Logistics REIT"
+              ],
+              "var_name": "x_{asset_index}",
+              "budget_k": 2,
+              "risk_aversion": 1.0
+            }
+          },
+          "assumptions": [
+            "selected REITs are held in equal weight",
+            "exactly budget_k assets are selected and held in equal weight",
+            "objective = expected return minus risk_aversion times portfolio variance",
+            "covariance diagonal folds into the linear term because x*x = x on binaries"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "selected REITs are held in equal weight",
+          "exactly budget_k assets are selected and held in equal weight",
+          "objective = expected return minus risk_aversion times portfolio variance",
+          "covariance diagonal folds into the linear term because x*x = x on binaries"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 4,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "portfolio",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "selected REITs are held in equal weight"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 4,
+        "feasible_count": 6,
+        "optimum_original_sense": 0.07999999999999999,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "hold asset Penang Hotel REIT (expected return 0.055)",
+          "hold asset Sarawak Logistics REIT (expected return 0.091)"
+        ]
+      },
+      "optimum_note": "optimum 0.08 matches ground truth",
+      "n_binary_vars": 4,
+      "warnings": [],
+      "semantic_fingerprint": "[\"portfolio\", [[[\"johor industrial reit\", 0.078], [\"kl retail reit\", 0.062], [\"penang hotel reit\", 0.055], [\"sarawak logistics reit\", 0.091]], [[0.034, 0.004, 0.003, 0.009], [0.004, 0.021, 0.006, 0.005], [0.003, 0.006, 0.017, 0.002], [0.009, 0.005, 0.002, 0.045]], 2, 1.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"assets\": [{\"expected_return\": 0.062, \"name\": \"KL Retail REIT\"}, {\"expected_return\": 0.078, \"name\": \"Johor Industrial REIT\"}, {\"expected_return\": 0.055, \"name\": \"Penang Hotel REIT\"}, {\"expected_return\": 0.091, \"name\": \"Sarawak Logistics REIT\"}], \"budget_k\": 2, \"covariance\": [[0.021, 0.004, 0.006, 0.005], [0.004, 0.034, 0.003, 0.009], [0.006, 0.003, 0.017, 0.002], [0.005, 0.009, 0.002, 0.045]], \"risk_aversion\": 1.0}, \"kind\": \"portfolio\"}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.017,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "portfolio",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "selected REITs are held in equal weight"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 4,
+        "feasible_count": 6,
+        "optimum_original_sense": 0.07999999999999999,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "hold asset Penang Hotel REIT (expected return 0.055)",
+          "hold asset Sarawak Logistics REIT (expected return 0.091)"
+        ]
+      },
+      "optimum_note": "optimum 0.08 matches ground truth",
+      "n_binary_vars": 4,
+      "warnings": [],
+      "semantic_fingerprint": "[\"portfolio\", [[[\"johor industrial reit\", 0.078], [\"kl retail reit\", 0.062], [\"penang hotel reit\", 0.055], [\"sarawak logistics reit\", 0.091]], [[0.034, 0.004, 0.003, 0.009], [0.004, 0.021, 0.006, 0.005], [0.003, 0.006, 0.017, 0.002], [0.009, 0.005, 0.002, 0.045]], 2, 1.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"assets\": [{\"expected_return\": 0.062, \"name\": \"KL Retail REIT\"}, {\"expected_return\": 0.078, \"name\": \"Johor Industrial REIT\"}, {\"expected_return\": 0.055, \"name\": \"Penang Hotel REIT\"}, {\"expected_return\": 0.091, \"name\": \"Sarawak Logistics REIT\"}], \"budget_k\": 2, \"covariance\": [[0.021, 0.004, 0.006, 0.005], [0.004, 0.034, 0.003, 0.009], [0.006, 0.003, 0.017, 0.002], [0.005, 0.009, 0.002, 0.045]], \"risk_aversion\": 1.0}, \"kind\": \"portfolio\"}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.015,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.003,
+    "max": 0.017,
+    "mean": 0.012
+  },
+  "notes": "Mixed source: partial_data supplies the matrix, the text supplies budget_k and risk_aversion. Tests that the model completes partial_data rather than replacing it."
+}

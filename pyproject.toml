@@ -1,0 +1,23 @@
+[project]
+name = "qopt"
+version = "1.0.0"
+description = "QOPT - LLM formulation -> QUBO compile -> quantum-simulator solve backend"
+requires-python = ">=3.10,<3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+norecursedirs = ["qa", "docs", ".claude", "scripts"]
+timeout = 600
+markers = [
+    "service_limits(**kwargs): tighten a deployment-wide service limit for this test (rate_per_minute, jobs_per_day, max_vars, max_time_limit_s)",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore::PendingDeprecationWarning",
+]
+
+[project.optional-dependencies]
+# Runtime pins live in requirements.txt (derived from pip freeze); listed here for tooling.
+dev = ["pytest==9.1.1", "pytest-timeout==2.4.0"]
+

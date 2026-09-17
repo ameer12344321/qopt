@@ -1,0 +1,26 @@
+{
+  "id": "tsp_01_ipoh_parcel_run",
+  "title": "Four-stop parcel round trip, all distances in the text",
+  "category": "template",
+  "template": "tsp",
+  "expected_kind": [
+    "tsp"
+  ],
+  "mode": "exact_data",
+  "label": "NOT RUN",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 0,
+  "runs": [],
+  "tokens": {
+    "input": 0,
+    "output": 0
+  },
+  "latency_s": {
+    "min": null,
+    "max": null,
+    "mean": null
+  },
+  "not_run_reason": "no ANTHROPIC_API_KEY was available in the build session; the server could not be booted in mode=llm",
+  "notes": "Baseline extraction test: one figure per pair, symmetric matrix, zero diagonal. Zero on the diagonal is a structural constant, not an extracted number, so 0 is on the global allowlist of the invented-number check."
+}

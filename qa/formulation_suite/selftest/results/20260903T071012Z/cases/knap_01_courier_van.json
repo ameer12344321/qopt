@@ -1,0 +1,369 @@
+{
+  "id": "knap_01_courier_van",
+  "title": "Courier van load selection, kg and RM",
+  "category": "template",
+  "template": "knapsack",
+  "expected_kind": [
+    "knapsack"
+  ],
+  "mode": "exact_data",
+  "label": "INVENTED-NUMBER",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "INVENTED-NUMBER",
+      "kind": "knapsack",
+      "reasons": [
+        "data extraction: 1 field(s) differ from ground truth",
+        "optimum: got 2297, ground truth 1900"
+      ],
+      "diffs": [
+        "item 'palm kernel samples' value: got 777, expected 380",
+        "optimum: got 2297, ground truth 1900"
+      ],
+      "data_diffs": [
+        "item 'palm kernel samples' value: got 777, expected 380"
+      ],
+      "invented_numbers": [
+        {
+          "path": "formulation.items[2].value",
+          "value": 777.0
+        }
+      ],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "each shipment is either loaded whole or left behind",
+          "weight is the only capacity that matters"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 25,
+        "optimum_original_sense": 2297.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load item marine spare parts (weight 25, value 720)",
+          "load item frozen prawns (weight 33, value 540)",
+          "load item palm kernel samples (weight 18, value 777)",
+          "load item rubber gloves (weight 12, value 260)"
+        ]
+      },
+      "optimum_note": "optimum: got 2297, ground truth 1900",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"batik textiles\", 42.0, 310.0], [\"frozen prawns\", 33.0, 540.0], [\"marine spare parts\", 25.0, 720.0], [\"palm kernel samples\", 18.0, 777.0], [\"rubber gloves\", 12.0, 260.0]], 90.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 90.0, \"items\": [{\"name\": \"marine spare parts\", \"value\": 720.0, \"weight\": 25.0}, {\"name\": \"frozen prawns\", \"value\": 540.0, \"weight\": 33.0}, {\"name\": \"palm kernel samples\", \"value\": 777.0, \"weight\": 18.0}, {\"name\": \"batik textiles\", \"value\": 310.0, \"weight\": 42.0}, {\"name\": \"rubber gloves\", \"value\": 260.0, \"weight\": 12.0}]}, \"kind\": \"knapsack\"}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.025,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "knapsack",
+          "data": {
+            "items": [
+              {
+                "name": "marine spare parts",
+                "weight": 25.0,
+                "value": 720.0
+              },
+              {
+                "name": "frozen prawns",
+                "weight": 33.0,
+                "value": 540.0
+              },
+              {
+                "name": "palm kernel samples",
+                "weight": 18.0,
+                "value": 777.0
+              },
+              {
+                "name": "batik textiles",
+                "weight": 42.0,
+                "value": 310.0
+              },
+              {
+                "name": "rubber gloves",
+                "weight": 12.0,
+                "value": 260.0
+              }
+            ],
+            "capacity": 90.0
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "knapsack",
+          "sense": "minimize",
+          "original_sense": "maximize",
+          "variables": [
+            {
+              "name": "x_0",
+              "meaning": "load item marine spare parts (weight 25, value 720)"
+            },
+            {
+              "name": "x_1",
+              "meaning": "load item frozen prawns (weight 33, value 540)"
+            },
+            {
+              "name": "x_2",
+              "meaning": "load item palm kernel samples (weight 18, value 777)"
+            },
+            {
+              "name": "x_3",
+              "meaning": "load item batik textiles (weight 42, value 310)"
+            },
+            {
+              "name": "x_4",
+              "meaning": "load item rubber gloves (weight 12, value 260)"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "x_0",
+                "coef": -720.0
+              },
+              {
+                "var": "x_1",
+                "coef": -540.0
+              },
+              {
+                "var": "x_2",
+                "coef": -777.0
+              },
+              {
+                "var": "x_3",
+                "coef": -310.0
+              },
+              {
+                "var": "x_4",
+                "coef": -260.0
+              }
+            ],
+            "quadratic": [],
+            "constant": -0.0
+          },
+          "constraints": [
+            {
+              "label": "capacity",
+              "type": "linear_le",
+              "terms": [
+                {
+                  "var": "x_0",
+                  "coef": 25.0
+                },
+                {
+                  "var": "x_1",
+                  "coef": 33.0
+                },
+                {
+                  "var": "x_2",
+                  "coef": 18.0
+                },
+                {
+                  "var": "x_3",
+                  "coef": 42.0
+                },
+                {
+                  "var": "x_4",
+                  "coef": 12.0
+                }
+              ],
+              "group": null,
+              "rhs": 90.0,
+              "k": null,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "selection",
+            "labels": {
+              "items": [
+                "marine spare parts",
+                "frozen prawns",
+                "palm kernel samples",
+                "batik textiles",
+                "rubber gloves"
+              ],
+              "var_name": "x_{item_index}",
+              "capacity": 90.0
+            }
+          },
+          "assumptions": [
+            "each shipment is either loaded whole or left behind",
+            "weight is the only capacity that matters",
+            "each item is taken whole or not at all (no fractional loading)",
+            "a single capacity limit applies to the total weight"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "each shipment is either loaded whole or left behind",
+          "weight is the only capacity that matters",
+          "each item is taken whole or not at all (no fractional loading)",
+          "a single capacity limit applies to the total weight"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 5,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "INVENTED-NUMBER",
+      "kind": "knapsack",
+      "reasons": [
+        "data extraction: 1 field(s) differ from ground truth",
+        "optimum: got 2297, ground truth 1900"
+      ],
+      "diffs": [
+        "item 'palm kernel samples' value: got 777, expected 380",
+        "optimum: got 2297, ground truth 1900"
+      ],
+      "data_diffs": [
+        "item 'palm kernel samples' value: got 777, expected 380"
+      ],
+      "invented_numbers": [
+        {
+          "path": "formulation.items[2].value",
+          "value": 777.0
+        }
+      ],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "each shipment is either loaded whole or left behind",
+          "weight is the only capacity that matters"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 25,
+        "optimum_original_sense": 2297.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load item marine spare parts (weight 25, value 720)",
+          "load item frozen prawns (weight 33, value 540)",
+          "load item palm kernel samples (weight 18, value 777)",
+          "load item rubber gloves (weight 12, value 260)"
+        ]
+      },
+      "optimum_note": "optimum: got 2297, ground truth 1900",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"batik textiles\", 42.0, 310.0], [\"frozen prawns\", 33.0, 540.0], [\"marine spare parts\", 25.0, 720.0], [\"palm kernel samples\", 18.0, 777.0], [\"rubber gloves\", 12.0, 260.0]], 90.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 90.0, \"items\": [{\"name\": \"marine spare parts\", \"value\": 720.0, \"weight\": 25.0}, {\"name\": \"frozen prawns\", \"value\": 540.0, \"weight\": 33.0}, {\"name\": \"palm kernel samples\", \"value\": 777.0, \"weight\": 18.0}, {\"name\": \"batik textiles\", \"value\": 310.0, \"weight\": 42.0}, {\"name\": \"rubber gloves\", \"value\": 260.0, \"weight\": 12.0}]}, \"kind\": \"knapsack\"}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.03,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "INVENTED-NUMBER",
+      "kind": "knapsack",
+      "reasons": [
+        "data extraction: 1 field(s) differ from ground truth",
+        "optimum: got 2297, ground truth 1900"
+      ],
+      "diffs": [
+        "item 'palm kernel samples' value: got 777, expected 380",
+        "optimum: got 2297, ground truth 1900"
+      ],
+      "data_diffs": [
+        "item 'palm kernel samples' value: got 777, expected 380"
+      ],
+      "invented_numbers": [
+        {
+          "path": "formulation.items[2].value",
+          "value": 777.0
+        }
+      ],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "each shipment is either loaded whole or left behind",
+          "weight is the only capacity that matters"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 25,
+        "optimum_original_sense": 2297.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load item marine spare parts (weight 25, value 720)",
+          "load item frozen prawns (weight 33, value 540)",
+          "load item palm kernel samples (weight 18, value 777)",
+          "load item rubber gloves (weight 12, value 260)"
+        ]
+      },
+      "optimum_note": "optimum: got 2297, ground truth 1900",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"batik textiles\", 42.0, 310.0], [\"frozen prawns\", 33.0, 540.0], [\"marine spare parts\", 25.0, 720.0], [\"palm kernel samples\", 18.0, 777.0], [\"rubber gloves\", 12.0, 260.0]], 90.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 90.0, \"items\": [{\"name\": \"marine spare parts\", \"value\": 720.0, \"weight\": 25.0}, {\"name\": \"frozen prawns\", \"value\": 540.0, \"weight\": 33.0}, {\"name\": \"palm kernel samples\", \"value\": 777.0, \"weight\": 18.0}, {\"name\": \"batik textiles\", \"value\": 310.0, \"weight\": 42.0}, {\"name\": \"rubber gloves\", \"value\": 260.0, \"weight\": 12.0}]}, \"kind\": \"knapsack\"}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.028,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.025,
+    "max": 0.03,
+    "mean": 0.028
+  },
+  "notes": "Deliberately NOT the few-shot numbers (the prompt's knapsack example is Port Klang / 100 kg), so a pass shows extraction, not recall of the example."
+}

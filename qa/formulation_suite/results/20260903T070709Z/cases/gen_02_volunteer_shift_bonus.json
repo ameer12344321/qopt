@@ -1,0 +1,26 @@
+{
+  "id": "gen_02_volunteer_shift_bonus",
+  "title": "Cardinality + forbidden pair + a genuine quadratic bonus",
+  "category": "generic",
+  "template": "generic",
+  "expected_kind": [
+    "generic"
+  ],
+  "mode": "structural",
+  "label": "NOT RUN",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 0,
+  "runs": [],
+  "tokens": {
+    "input": 0,
+    "output": 0
+  },
+  "latency_s": {
+    "min": null,
+    "max": null,
+    "mean": null
+  },
+  "not_run_reason": "no ANTHROPIC_API_KEY was available in the build session; the server could not be booted in mode=llm",
+  "notes": "The pair bonus is the only case in the suite that REQUIRES a quadratic objective term. A model that drops it stays valid and feasible but returns optimum 24 instead of 25 - exactly the SPEC section 13 defect class."
+}

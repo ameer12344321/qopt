@@ -1,0 +1,110 @@
+{
+  "id": "sched_02_interview_times",
+  "title": "Named clock times must become slot indices, with the mapping declared",
+  "category": "template",
+  "template": "scheduling",
+  "expected_kind": [
+    "scheduling"
+  ],
+  "mode": "exact_data",
+  "label": "ERROR",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 0,
+  "runs": [
+    {
+      "run": 1,
+      "status": "ERROR",
+      "http_status": 422,
+      "latency_s": 0.02,
+      "reasons": [
+        "HTTP 422 FORMULATION_INVALID: selftest: simulated repair-loop exhaustion"
+      ],
+      "usage": {},
+      "diffs": [],
+      "invented_numbers": [],
+      "error_body": {
+        "type": "https://qopt.dev/errors/FORMULATION_INVALID",
+        "title": "Formulation failed validation",
+        "status": 422,
+        "detail": "selftest: simulated repair-loop exhaustion",
+        "error_code": "FORMULATION_INVALID",
+        "stage": "formulating",
+        "request_id": "selftest-0000",
+        "errors": [
+          {
+            "code": "SCHEMA_ERROR",
+            "path": "data.tasks[0].allowed_slots[0]",
+            "message": "allowed_slot 9 outside [0, 3)"
+          }
+        ]
+      }
+    },
+    {
+      "run": 2,
+      "status": "ERROR",
+      "http_status": 422,
+      "latency_s": 0.015,
+      "reasons": [
+        "HTTP 422 FORMULATION_INVALID: selftest: simulated repair-loop exhaustion"
+      ],
+      "usage": {},
+      "diffs": [],
+      "invented_numbers": [],
+      "error_body": {
+        "type": "https://qopt.dev/errors/FORMULATION_INVALID",
+        "title": "Formulation failed validation",
+        "status": 422,
+        "detail": "selftest: simulated repair-loop exhaustion",
+        "error_code": "FORMULATION_INVALID",
+        "stage": "formulating",
+        "request_id": "selftest-0000",
+        "errors": [
+          {
+            "code": "SCHEMA_ERROR",
+            "path": "data.tasks[0].allowed_slots[0]",
+            "message": "allowed_slot 9 outside [0, 3)"
+          }
+        ]
+      }
+    },
+    {
+      "run": 3,
+      "status": "ERROR",
+      "http_status": 422,
+      "latency_s": 0.016,
+      "reasons": [
+        "HTTP 422 FORMULATION_INVALID: selftest: simulated repair-loop exhaustion"
+      ],
+      "usage": {},
+      "diffs": [],
+      "invented_numbers": [],
+      "error_body": {
+        "type": "https://qopt.dev/errors/FORMULATION_INVALID",
+        "title": "Formulation failed validation",
+        "status": 422,
+        "detail": "selftest: simulated repair-loop exhaustion",
+        "error_code": "FORMULATION_INVALID",
+        "stage": "formulating",
+        "request_id": "selftest-0000",
+        "errors": [
+          {
+            "code": "SCHEMA_ERROR",
+            "path": "data.tasks[0].allowed_slots[0]",
+            "message": "allowed_slot 9 outside [0, 3)"
+          }
+        ]
+      }
+    }
+  ],
+  "tokens": {
+    "input": 0,
+    "output": 0
+  },
+  "latency_s": {
+    "min": 0.015,
+    "max": 0.02,
+    "mean": 0.017
+  },
+  "notes": "The clock times 9, 10 and 11 appear in the text but must NOT appear as slot indices. A model that writes allowed_slots [9, 10] is both wrong and, for n_slots=3, invalid, so this case also exercises the repair round."
+}

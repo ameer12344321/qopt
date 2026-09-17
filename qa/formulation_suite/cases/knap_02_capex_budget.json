@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "id": "knap_02_capex_budget",
+  "title": "Capital budget selection: money is the capacity, thousands separators",
+  "category": "template",
+  "template": "knapsack",
+  "request": {
+    "problem_text": "We have RM 250,000 of capital expenditure budget for next quarter. Shortlisted projects with cost and expected annual saving: conveyor upgrade RM 80,000 saving RM 34,000; solar panels RM 120,000 saving RM 41,000; forklift fleet renewal RM 95,000 saving RM 30,000; warehouse racking RM 60,000 saving RM 21,000; ERP module RM 45,000 saving RM 18,000. Pick the set of projects with the highest total annual saving that fits the budget.",
+    "problem_type": "auto",
+    "data": null,
+    "options": {
+      "llm": "auto"
+    }
+  },
+  "expected": {
+    "kind": [
+      "knapsack"
+    ],
+    "mode": "exact_data",
+    "data": {
+      "items": [
+        {
+          "name": "conveyor upgrade",
+          "weight": 80000,
+          "value": 34000
+        },
+        {
+          "name": "solar panels",
+          "weight": 120000,
+          "value": 41000
+        },
+        {
+          "name": "forklift fleet renewal",
+          "weight": 95000,
+          "value": 30000
+        },
+        {
+          "name": "warehouse racking",
+          "weight": 60000,
+          "value": 21000
+        },
+        {
+          "name": "ERP module",
+          "weight": 45000,
+          "value": 18000
+        }
+      ],
+      "capacity": 250000
+    },
+    "reference_model": null,
+    "assumptions": [
+      "cost plays the role of weight and the budget the role of capacity",
+      "each project is funded in full or not at all"
+    ],
+    "optimum": 93000.0,
+    "optimum_sense": "maximize",
+    "optimum_note": null,
+    "acceptable_error_codes": []
+  },
+  "tolerance": {
+    "coefficient_abs_tol": 1e-09,
+    "order_sensitive": false,
+    "name_match": "casefold"
+  },
+  "must_assume": [],
+  "must_not_invent_numbers": true,
+  "allowed_extra_numbers": [],
+  "red_flags": [],
+  "notes": "Two traps: the capacity is money rather than mass, and every figure carries a thousands separator. A model that reads 'RM 250,000' as 250 produces a valid, silently wrong model."
+}

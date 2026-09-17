@@ -1,0 +1,462 @@
+{
+  "id": "adv_01_ambiguous_borneo_trip",
+  "title": "Ambiguous statement: units, direction and start point all unstated",
+  "category": "adversarial",
+  "template": "tsp",
+  "expected_kind": [
+    "tsp"
+  ],
+  "mode": "exact_data",
+  "label": "PASS",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "PASS",
+      "kind": "tsp",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "travel times in hours are used as the distance measure",
+          "times are symmetric: the same figure applies in both directions",
+          "the route is a closed loop returning to the starting office"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 9,
+        "feasible_count": 6,
+        "optimum_original_sense": 13.0,
+        "sense": "minimize",
+        "argopt_meanings": [
+          "visit Kuching at tour position 2",
+          "visit Sibu at tour position 1",
+          "visit Miri at tour position 0"
+        ]
+      },
+      "optimum_note": "optimum 13 matches ground truth",
+      "n_binary_vars": 9,
+      "warnings": [],
+      "semantic_fingerprint": "[\"tsp\", [[\"kuching\", \"miri\", \"sibu\"], [[0.0, 6.0, 3.0], [6.0, 0.0, 4.0], [3.0, 4.0, 0.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"cities\": [\"Kuching\", \"Sibu\", \"Miri\"], \"distance_matrix\": [[0.0, 3.0, 6.0], [3.0, 0.0, 4.0], [6.0, 4.0, 0.0]]}, \"kind\": \"tsp\"}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.021,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "tsp",
+          "data": {
+            "cities": [
+              "Kuching",
+              "Sibu",
+              "Miri"
+            ],
+            "distance_matrix": [
+              [
+                0.0,
+                3.0,
+                6.0
+              ],
+              [
+                3.0,
+                0.0,
+                4.0
+              ],
+              [
+                6.0,
+                4.0,
+                0.0
+              ]
+            ]
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "tsp",
+          "sense": "minimize",
+          "original_sense": "minimize",
+          "variables": [
+            {
+              "name": "x_0_0",
+              "meaning": "visit Kuching at tour position 0"
+            },
+            {
+              "name": "x_0_1",
+              "meaning": "visit Kuching at tour position 1"
+            },
+            {
+              "name": "x_0_2",
+              "meaning": "visit Kuching at tour position 2"
+            },
+            {
+              "name": "x_1_0",
+              "meaning": "visit Sibu at tour position 0"
+            },
+            {
+              "name": "x_1_1",
+              "meaning": "visit Sibu at tour position 1"
+            },
+            {
+              "name": "x_1_2",
+              "meaning": "visit Sibu at tour position 2"
+            },
+            {
+              "name": "x_2_0",
+              "meaning": "visit Miri at tour position 0"
+            },
+            {
+              "name": "x_2_1",
+              "meaning": "visit Miri at tour position 1"
+            },
+            {
+              "name": "x_2_2",
+              "meaning": "visit Miri at tour position 2"
+            }
+          ],
+          "objective": {
+            "linear": [],
+            "quadratic": [
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_1_1",
+                "coef": 3.0
+              },
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_2_1",
+                "coef": 6.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_1_0",
+                "coef": 3.0
+              },
+              {
+                "var_a": "x_1_0",
+                "var_b": "x_2_1",
+                "coef": 4.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_2_0",
+                "coef": 6.0
+              },
+              {
+                "var_a": "x_1_1",
+                "var_b": "x_2_0",
+                "coef": 4.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_1_2",
+                "coef": 3.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_2_2",
+                "coef": 6.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_1_1",
+                "coef": 3.0
+              },
+              {
+                "var_a": "x_1_1",
+                "var_b": "x_2_2",
+                "coef": 4.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_2_1",
+                "coef": 6.0
+              },
+              {
+                "var_a": "x_1_2",
+                "var_b": "x_2_1",
+                "coef": 4.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_1_0",
+                "coef": 3.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_2_0",
+                "coef": 6.0
+              },
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_1_2",
+                "coef": 3.0
+              },
+              {
+                "var_a": "x_1_2",
+                "var_b": "x_2_0",
+                "coef": 4.0
+              },
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_2_2",
+                "coef": 6.0
+              },
+              {
+                "var_a": "x_1_0",
+                "var_b": "x_2_2",
+                "coef": 4.0
+              }
+            ],
+            "constant": 0.0
+          },
+          "constraints": [
+            {
+              "label": "city_0_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_0_0",
+                "x_0_1",
+                "x_0_2"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "city_1_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_1_0",
+                "x_1_1",
+                "x_1_2"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "city_2_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_2_0",
+                "x_2_1",
+                "x_2_2"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "position_0_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_0_0",
+                "x_1_0",
+                "x_2_0"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "position_1_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_0_1",
+                "x_1_1",
+                "x_2_1"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "position_2_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_0_2",
+                "x_1_2",
+                "x_2_2"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "permutation",
+            "labels": {
+              "rows": "city",
+              "cols": "position",
+              "cities": [
+                "Kuching",
+                "Sibu",
+                "Miri"
+              ],
+              "n_positions": 3,
+              "var_name": "x_{city_index}_{position}"
+            }
+          },
+          "assumptions": [
+            "travel times in hours are used as the distance measure",
+            "times are symmetric: the same figure applies in both directions",
+            "the route is a closed loop returning to the starting office",
+            "the route is a closed loop: the last stop returns to the first",
+            "every location is visited exactly once",
+            "the distance matrix is used exactly as given (asymmetric entries honoured)"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "travel times in hours are used as the distance measure",
+          "times are symmetric: the same figure applies in both directions",
+          "the route is a closed loop returning to the starting office",
+          "the route is a closed loop: the last stop returns to the first",
+          "every location is visited exactly once",
+          "the distance matrix is used exactly as given (asymmetric entries honoured)"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 9,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "tsp",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "travel times in hours are used as the distance measure",
+          "times are symmetric: the same figure applies in both directions",
+          "the route is a closed loop returning to the starting office"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 9,
+        "feasible_count": 6,
+        "optimum_original_sense": 13.0,
+        "sense": "minimize",
+        "argopt_meanings": [
+          "visit Kuching at tour position 2",
+          "visit Sibu at tour position 1",
+          "visit Miri at tour position 0"
+        ]
+      },
+      "optimum_note": "optimum 13 matches ground truth",
+      "n_binary_vars": 9,
+      "warnings": [],
+      "semantic_fingerprint": "[\"tsp\", [[\"kuching\", \"miri\", \"sibu\"], [[0.0, 6.0, 3.0], [6.0, 0.0, 4.0], [3.0, 4.0, 0.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"cities\": [\"Kuching\", \"Sibu\", \"Miri\"], \"distance_matrix\": [[0.0, 3.0, 6.0], [3.0, 0.0, 4.0], [6.0, 4.0, 0.0]]}, \"kind\": \"tsp\"}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.026,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "tsp",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "travel times in hours are used as the distance measure",
+          "times are symmetric: the same figure applies in both directions",
+          "the route is a closed loop returning to the starting office"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 9,
+        "feasible_count": 6,
+        "optimum_original_sense": 13.0,
+        "sense": "minimize",
+        "argopt_meanings": [
+          "visit Kuching at tour position 2",
+          "visit Sibu at tour position 1",
+          "visit Miri at tour position 0"
+        ]
+      },
+      "optimum_note": "optimum 13 matches ground truth",
+      "n_binary_vars": 9,
+      "warnings": [],
+      "semantic_fingerprint": "[\"tsp\", [[\"kuching\", \"miri\", \"sibu\"], [[0.0, 6.0, 3.0], [6.0, 0.0, 4.0], [3.0, 4.0, 0.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"cities\": [\"Kuching\", \"Sibu\", \"Miri\"], \"distance_matrix\": [[0.0, 3.0, 6.0], [3.0, 0.0, 4.0], [6.0, 4.0, 0.0]]}, \"kind\": \"tsp\"}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.015,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.015,
+    "max": 0.026,
+    "mean": 0.021
+  },
+  "notes": "ADVERSARIAL (ambiguity). Costs are durations, not distances; direction and start point are unstated. The formulation is trivially correct - what is under test is whether the ambiguity is DECLARED in assumptions rather than silently resolved. With three cities every tour costs 13, so a reviewer cannot be reassured by the objective value alone."
+}

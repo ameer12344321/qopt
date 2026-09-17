@@ -1,0 +1,13 @@
+# virtualenv and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# runtime data (database is over GitHub's 100 MB limit)
+qopt.db
+qopt.db-*
+qopt_data/
+
+# local secrets
+.env

@@ -1,0 +1,338 @@
+{
+  "id": "maxcut_03_shop_floor_partial_data",
+  "title": "Two power phases, machine graph supplied as data",
+  "category": "template",
+  "template": "maxcut",
+  "expected_kind": [
+    "maxcut"
+  ],
+  "mode": "exact_data",
+  "label": "PASS",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "PASS",
+      "kind": "maxcut",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "cables are undirected and their load counts once when cut"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 32,
+        "optimum_original_sense": 29.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "node Lathe is on side B",
+          "node Mill is on side B",
+          "node Grinder is on side B"
+        ]
+      },
+      "optimum_note": "optimum 29 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"maxcut\", [[\"grinder\", \"lathe\", \"mill\", \"press\", \"welder\"], [[\"grinder\", \"press\", 2.0], [\"grinder\", \"welder\", 5.0], [\"lathe\", \"mill\", 4.0], [\"lathe\", \"press\", 7.0], [\"mill\", \"press\", 9.0], [\"mill\", \"welder\", 6.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"edges\": [{\"u\": \"Lathe\", \"v\": \"Press\", \"weight\": 7.0}, {\"u\": \"Lathe\", \"v\": \"Mill\", \"weight\": 4.0}, {\"u\": \"Press\", \"v\": \"Mill\", \"weight\": 9.0}, {\"u\": \"Press\", \"v\": \"Grinder\", \"weight\": 2.0}, {\"u\": \"Mill\", \"v\": \"Welder\", \"weight\": 6.0}, {\"u\": \"Grinder\", \"v\": \"Welder\", \"weight\": 5.0}], \"nodes\": [\"Lathe\", \"Press\", \"Mill\", \"Grinder\", \"Welder\"]}, \"kind\": \"maxcut\"}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.021,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "maxcut",
+          "data": {
+            "nodes": [
+              "Lathe",
+              "Press",
+              "Mill",
+              "Grinder",
+              "Welder"
+            ],
+            "edges": [
+              {
+                "u": "Lathe",
+                "v": "Press",
+                "weight": 7.0
+              },
+              {
+                "u": "Lathe",
+                "v": "Mill",
+                "weight": 4.0
+              },
+              {
+                "u": "Press",
+                "v": "Mill",
+                "weight": 9.0
+              },
+              {
+                "u": "Press",
+                "v": "Grinder",
+                "weight": 2.0
+              },
+              {
+                "u": "Mill",
+                "v": "Welder",
+                "weight": 6.0
+              },
+              {
+                "u": "Grinder",
+                "v": "Welder",
+                "weight": 5.0
+              }
+            ]
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "maxcut",
+          "sense": "minimize",
+          "original_sense": "maximize",
+          "variables": [
+            {
+              "name": "x_0",
+              "meaning": "node Lathe is on side B"
+            },
+            {
+              "name": "x_1",
+              "meaning": "node Press is on side B"
+            },
+            {
+              "name": "x_2",
+              "meaning": "node Mill is on side B"
+            },
+            {
+              "name": "x_3",
+              "meaning": "node Grinder is on side B"
+            },
+            {
+              "name": "x_4",
+              "meaning": "node Welder is on side B"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "x_0",
+                "coef": -11.0
+              },
+              {
+                "var": "x_1",
+                "coef": -18.0
+              },
+              {
+                "var": "x_2",
+                "coef": -19.0
+              },
+              {
+                "var": "x_3",
+                "coef": -7.0
+              },
+              {
+                "var": "x_4",
+                "coef": -11.0
+              }
+            ],
+            "quadratic": [
+              {
+                "var_a": "x_0",
+                "var_b": "x_1",
+                "coef": 14.0
+              },
+              {
+                "var_a": "x_0",
+                "var_b": "x_2",
+                "coef": 8.0
+              },
+              {
+                "var_a": "x_1",
+                "var_b": "x_2",
+                "coef": 18.0
+              },
+              {
+                "var_a": "x_1",
+                "var_b": "x_3",
+                "coef": 4.0
+              },
+              {
+                "var_a": "x_2",
+                "var_b": "x_4",
+                "coef": 12.0
+              },
+              {
+                "var_a": "x_3",
+                "var_b": "x_4",
+                "coef": 10.0
+              }
+            ],
+            "constant": -0.0
+          },
+          "constraints": [],
+          "decode_spec": {
+            "shape": "partition",
+            "labels": {
+              "nodes": [
+                "Lathe",
+                "Press",
+                "Mill",
+                "Grinder",
+                "Welder"
+              ],
+              "var_name": "x_{node_index}",
+              "sides": {
+                "0": "A",
+                "1": "B"
+              }
+            }
+          },
+          "assumptions": [
+            "cables are undirected and their load counts once when cut",
+            "edges are undirected; a cut edge counts its weight once",
+            "self-loops cannot be cut and are ignored",
+            "group sizes are not constrained"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "cables are undirected and their load counts once when cut",
+          "edges are undirected; a cut edge counts its weight once",
+          "self-loops cannot be cut and are ignored",
+          "group sizes are not constrained"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 5,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "maxcut",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "cables are undirected and their load counts once when cut"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 32,
+        "optimum_original_sense": 29.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "node Lathe is on side B",
+          "node Mill is on side B",
+          "node Grinder is on side B"
+        ]
+      },
+      "optimum_note": "optimum 29 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"maxcut\", [[\"grinder\", \"lathe\", \"mill\", \"press\", \"welder\"], [[\"grinder\", \"press\", 2.0], [\"grinder\", \"welder\", 5.0], [\"lathe\", \"mill\", 4.0], [\"lathe\", \"press\", 7.0], [\"mill\", \"press\", 9.0], [\"mill\", \"welder\", 6.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"edges\": [{\"u\": \"Lathe\", \"v\": \"Press\", \"weight\": 7.0}, {\"u\": \"Lathe\", \"v\": \"Mill\", \"weight\": 4.0}, {\"u\": \"Press\", \"v\": \"Mill\", \"weight\": 9.0}, {\"u\": \"Press\", \"v\": \"Grinder\", \"weight\": 2.0}, {\"u\": \"Mill\", \"v\": \"Welder\", \"weight\": 6.0}, {\"u\": \"Grinder\", \"v\": \"Welder\", \"weight\": 5.0}], \"nodes\": [\"Lathe\", \"Press\", \"Mill\", \"Grinder\", \"Welder\"]}, \"kind\": \"maxcut\"}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.015,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "maxcut",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "cables are undirected and their load counts once when cut"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 32,
+        "optimum_original_sense": 29.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "node Lathe is on side B",
+          "node Mill is on side B",
+          "node Grinder is on side B"
+        ]
+      },
+      "optimum_note": "optimum 29 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"maxcut\", [[\"grinder\", \"lathe\", \"mill\", \"press\", \"welder\"], [[\"grinder\", \"press\", 2.0], [\"grinder\", \"welder\", 5.0], [\"lathe\", \"mill\", 4.0], [\"lathe\", \"press\", 7.0], [\"mill\", \"press\", 9.0], [\"mill\", \"welder\", 6.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"edges\": [{\"u\": \"Lathe\", \"v\": \"Press\", \"weight\": 7.0}, {\"u\": \"Lathe\", \"v\": \"Mill\", \"weight\": 4.0}, {\"u\": \"Press\", \"v\": \"Mill\", \"weight\": 9.0}, {\"u\": \"Press\", \"v\": \"Grinder\", \"weight\": 2.0}, {\"u\": \"Mill\", \"v\": \"Welder\", \"weight\": 6.0}, {\"u\": \"Grinder\", \"v\": \"Welder\", \"weight\": 5.0}], \"nodes\": [\"Lathe\", \"Press\", \"Mill\", \"Grinder\", \"Welder\"]}, \"kind\": \"maxcut\"}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.028,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.015,
+    "max": 0.028,
+    "mean": 0.021
+  },
+  "notes": "partial_data pass-through; the edge list must survive unchanged and un-deduplicated."
+}

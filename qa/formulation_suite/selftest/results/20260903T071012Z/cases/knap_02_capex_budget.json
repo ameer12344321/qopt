@@ -1,0 +1,327 @@
+{
+  "id": "knap_02_capex_budget",
+  "title": "Capital budget selection: money is the capacity, thousands separators",
+  "category": "template",
+  "template": "knapsack",
+  "expected_kind": [
+    "knapsack"
+  ],
+  "mode": "exact_data",
+  "label": "PASS",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "PASS",
+      "kind": "knapsack",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "cost plays the role of weight and the budget the role of capacity",
+          "each project is funded in full or not at all"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 22,
+        "optimum_original_sense": 93000.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load item conveyor upgrade (weight 80000, value 34000)",
+          "load item solar panels (weight 120000, value 41000)",
+          "load item ERP module (weight 45000, value 18000)"
+        ]
+      },
+      "optimum_note": "optimum 93000 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"conveyor upgrade\", 80000.0, 34000.0], [\"erp module\", 45000.0, 18000.0], [\"forklift fleet renewal\", 95000.0, 30000.0], [\"solar panels\", 120000.0, 41000.0], [\"warehouse racking\", 60000.0, 21000.0]], 250000.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 250000.0, \"items\": [{\"name\": \"conveyor upgrade\", \"value\": 34000.0, \"weight\": 80000.0}, {\"name\": \"solar panels\", \"value\": 41000.0, \"weight\": 120000.0}, {\"name\": \"forklift fleet renewal\", \"value\": 30000.0, \"weight\": 95000.0}, {\"name\": \"warehouse racking\", \"value\": 21000.0, \"weight\": 60000.0}, {\"name\": \"ERP module\", \"value\": 18000.0, \"weight\": 45000.0}]}, \"kind\": \"knapsack\"}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.016,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "knapsack",
+          "data": {
+            "items": [
+              {
+                "name": "conveyor upgrade",
+                "weight": 80000.0,
+                "value": 34000.0
+              },
+              {
+                "name": "solar panels",
+                "weight": 120000.0,
+                "value": 41000.0
+              },
+              {
+                "name": "forklift fleet renewal",
+                "weight": 95000.0,
+                "value": 30000.0
+              },
+              {
+                "name": "warehouse racking",
+                "weight": 60000.0,
+                "value": 21000.0
+              },
+              {
+                "name": "ERP module",
+                "weight": 45000.0,
+                "value": 18000.0
+              }
+            ],
+            "capacity": 250000.0
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "knapsack",
+          "sense": "minimize",
+          "original_sense": "maximize",
+          "variables": [
+            {
+              "name": "x_0",
+              "meaning": "load item conveyor upgrade (weight 80000, value 34000)"
+            },
+            {
+              "name": "x_1",
+              "meaning": "load item solar panels (weight 120000, value 41000)"
+            },
+            {
+              "name": "x_2",
+              "meaning": "load item forklift fleet renewal (weight 95000, value 30000)"
+            },
+            {
+              "name": "x_3",
+              "meaning": "load item warehouse racking (weight 60000, value 21000)"
+            },
+            {
+              "name": "x_4",
+              "meaning": "load item ERP module (weight 45000, value 18000)"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "x_0",
+                "coef": -34000.0
+              },
+              {
+                "var": "x_1",
+                "coef": -41000.0
+              },
+              {
+                "var": "x_2",
+                "coef": -30000.0
+              },
+              {
+                "var": "x_3",
+                "coef": -21000.0
+              },
+              {
+                "var": "x_4",
+                "coef": -18000.0
+              }
+            ],
+            "quadratic": [],
+            "constant": -0.0
+          },
+          "constraints": [
+            {
+              "label": "capacity",
+              "type": "linear_le",
+              "terms": [
+                {
+                  "var": "x_0",
+                  "coef": 80000.0
+                },
+                {
+                  "var": "x_1",
+                  "coef": 120000.0
+                },
+                {
+                  "var": "x_2",
+                  "coef": 95000.0
+                },
+                {
+                  "var": "x_3",
+                  "coef": 60000.0
+                },
+                {
+                  "var": "x_4",
+                  "coef": 45000.0
+                }
+              ],
+              "group": null,
+              "rhs": 250000.0,
+              "k": null,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "selection",
+            "labels": {
+              "items": [
+                "conveyor upgrade",
+                "solar panels",
+                "forklift fleet renewal",
+                "warehouse racking",
+                "ERP module"
+              ],
+              "var_name": "x_{item_index}",
+              "capacity": 250000.0
+            }
+          },
+          "assumptions": [
+            "cost plays the role of weight and the budget the role of capacity",
+            "each project is funded in full or not at all",
+            "each item is taken whole or not at all (no fractional loading)",
+            "a single capacity limit applies to the total weight"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "cost plays the role of weight and the budget the role of capacity",
+          "each project is funded in full or not at all",
+          "each item is taken whole or not at all (no fractional loading)",
+          "a single capacity limit applies to the total weight"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 5,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "knapsack",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "cost plays the role of weight and the budget the role of capacity",
+          "each project is funded in full or not at all"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 22,
+        "optimum_original_sense": 93000.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load item conveyor upgrade (weight 80000, value 34000)",
+          "load item solar panels (weight 120000, value 41000)",
+          "load item ERP module (weight 45000, value 18000)"
+        ]
+      },
+      "optimum_note": "optimum 93000 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"conveyor upgrade\", 80000.0, 34000.0], [\"erp module\", 45000.0, 18000.0], [\"forklift fleet renewal\", 95000.0, 30000.0], [\"solar panels\", 120000.0, 41000.0], [\"warehouse racking\", 60000.0, 21000.0]], 250000.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 250000.0, \"items\": [{\"name\": \"conveyor upgrade\", \"value\": 34000.0, \"weight\": 80000.0}, {\"name\": \"solar panels\", \"value\": 41000.0, \"weight\": 120000.0}, {\"name\": \"forklift fleet renewal\", \"value\": 30000.0, \"weight\": 95000.0}, {\"name\": \"warehouse racking\", \"value\": 21000.0, \"weight\": 60000.0}, {\"name\": \"ERP module\", \"value\": 18000.0, \"weight\": 45000.0}]}, \"kind\": \"knapsack\"}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.028,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "knapsack",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "cost plays the role of weight and the budget the role of capacity",
+          "each project is funded in full or not at all"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 22,
+        "optimum_original_sense": 93000.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load item conveyor upgrade (weight 80000, value 34000)",
+          "load item solar panels (weight 120000, value 41000)",
+          "load item ERP module (weight 45000, value 18000)"
+        ]
+      },
+      "optimum_note": "optimum 93000 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"conveyor upgrade\", 80000.0, 34000.0], [\"erp module\", 45000.0, 18000.0], [\"forklift fleet renewal\", 95000.0, 30000.0], [\"solar panels\", 120000.0, 41000.0], [\"warehouse racking\", 60000.0, 21000.0]], 250000.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 250000.0, \"items\": [{\"name\": \"conveyor upgrade\", \"value\": 34000.0, \"weight\": 80000.0}, {\"name\": \"solar panels\", \"value\": 41000.0, \"weight\": 120000.0}, {\"name\": \"forklift fleet renewal\", \"value\": 30000.0, \"weight\": 95000.0}, {\"name\": \"warehouse racking\", \"value\": 21000.0, \"weight\": 60000.0}, {\"name\": \"ERP module\", \"value\": 18000.0, \"weight\": 45000.0}]}, \"kind\": \"knapsack\"}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.028,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.016,
+    "max": 0.028,
+    "mean": 0.024
+  },
+  "notes": "Two traps: the capacity is money rather than mass, and every figure carries a thousands separator. A model that reads 'RM 250,000' as 250 produces a valid, silently wrong model."
+}

@@ -1,0 +1,351 @@
+{
+  "id": "port_01_foundation_mandate",
+  "title": "Pick exactly 2 of 4, variances and covariances spelled out",
+  "category": "template",
+  "template": "portfolio",
+  "expected_kind": [
+    "portfolio"
+  ],
+  "mode": "exact_data",
+  "label": "PASS",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "PASS",
+      "kind": "portfolio",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "returns and covariances are annual figures in the same fractional units",
+          "selected assets are held in equal weight"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 4,
+        "feasible_count": 6,
+        "optimum_original_sense": 0.1578,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "hold asset Sabah Resources (expected return 0.12)",
+          "hold asset Nusantara Tech (expected return 0.15)"
+        ]
+      },
+      "optimum_note": "optimum 0.1578 matches ground truth",
+      "n_binary_vars": 4,
+      "warnings": [],
+      "semantic_fingerprint": "[\"portfolio\", [[[\"amanah growth\", 0.09], [\"nusantara tech\", 0.15], [\"sabah resources\", 0.12], [\"selangor income\", 0.05]], [[0.05, 0.033, 0.021, 0.012], [0.033, 0.18, 0.047, 0.011], [0.021, 0.047, 0.1, 0.006], [0.012, 0.011, 0.006, 0.02]], 2, 0.3]]",
+      "cosmetic_fingerprint": "{\"data\": {\"assets\": [{\"expected_return\": 0.09, \"name\": \"Amanah Growth\"}, {\"expected_return\": 0.05, \"name\": \"Selangor Income\"}, {\"expected_return\": 0.12, \"name\": \"Sabah Resources\"}, {\"expected_return\": 0.15, \"name\": \"Nusantara Tech\"}], \"budget_k\": 2, \"covariance\": [[0.05, 0.012, 0.021, 0.033], [0.012, 0.02, 0.006, 0.011], [0.021, 0.006, 0.1, 0.047], [0.033, 0.011, 0.047, 0.18]], \"risk_aversion\": 0.3}, \"kind\": \"portfolio\"}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.029,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "portfolio",
+          "data": {
+            "assets": [
+              {
+                "name": "Amanah Growth",
+                "expected_return": 0.09
+              },
+              {
+                "name": "Selangor Income",
+                "expected_return": 0.05
+              },
+              {
+                "name": "Sabah Resources",
+                "expected_return": 0.12
+              },
+              {
+                "name": "Nusantara Tech",
+                "expected_return": 0.15
+              }
+            ],
+            "covariance": [
+              [
+                0.05,
+                0.012,
+                0.021,
+                0.033
+              ],
+              [
+                0.012,
+                0.02,
+                0.006,
+                0.011
+              ],
+              [
+                0.021,
+                0.006,
+                0.1,
+                0.047
+              ],
+              [
+                0.033,
+                0.011,
+                0.047,
+                0.18
+              ]
+            ],
+            "budget_k": 2,
+            "risk_aversion": 0.3
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "portfolio",
+          "sense": "minimize",
+          "original_sense": "maximize",
+          "variables": [
+            {
+              "name": "x_0",
+              "meaning": "hold asset Amanah Growth (expected return 0.09)"
+            },
+            {
+              "name": "x_1",
+              "meaning": "hold asset Selangor Income (expected return 0.05)"
+            },
+            {
+              "name": "x_2",
+              "meaning": "hold asset Sabah Resources (expected return 0.12)"
+            },
+            {
+              "name": "x_3",
+              "meaning": "hold asset Nusantara Tech (expected return 0.15)"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "x_0",
+                "coef": -0.075
+              },
+              {
+                "var": "x_1",
+                "coef": -0.044000000000000004
+              },
+              {
+                "var": "x_2",
+                "coef": -0.09
+              },
+              {
+                "var": "x_3",
+                "coef": -0.096
+              }
+            ],
+            "quadratic": [
+              {
+                "var_a": "x_0",
+                "var_b": "x_1",
+                "coef": 0.0072
+              },
+              {
+                "var_a": "x_0",
+                "var_b": "x_2",
+                "coef": 0.0126
+              },
+              {
+                "var_a": "x_0",
+                "var_b": "x_3",
+                "coef": 0.0198
+              },
+              {
+                "var_a": "x_1",
+                "var_b": "x_2",
+                "coef": 0.0036
+              },
+              {
+                "var_a": "x_1",
+                "var_b": "x_3",
+                "coef": 0.006599999999999999
+              },
+              {
+                "var_a": "x_2",
+                "var_b": "x_3",
+                "coef": 0.0282
+              }
+            ],
+            "constant": -0.0
+          },
+          "constraints": [
+            {
+              "label": "pick_k",
+              "type": "exactly_k",
+              "terms": null,
+              "group": [
+                "x_0",
+                "x_1",
+                "x_2",
+                "x_3"
+              ],
+              "rhs": null,
+              "k": 2,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "selection",
+            "labels": {
+              "assets": [
+                "Amanah Growth",
+                "Selangor Income",
+                "Sabah Resources",
+                "Nusantara Tech"
+              ],
+              "var_name": "x_{asset_index}",
+              "budget_k": 2,
+              "risk_aversion": 0.3
+            }
+          },
+          "assumptions": [
+            "returns and covariances are annual figures in the same fractional units",
+            "selected assets are held in equal weight",
+            "exactly budget_k assets are selected and held in equal weight",
+            "objective = expected return minus risk_aversion times portfolio variance",
+            "covariance diagonal folds into the linear term because x*x = x on binaries"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "returns and covariances are annual figures in the same fractional units",
+          "selected assets are held in equal weight",
+          "exactly budget_k assets are selected and held in equal weight",
+          "objective = expected return minus risk_aversion times portfolio variance",
+          "covariance diagonal folds into the linear term because x*x = x on binaries"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 4,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "portfolio",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "returns and covariances are annual figures in the same fractional units",
+          "selected assets are held in equal weight"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 4,
+        "feasible_count": 6,
+        "optimum_original_sense": 0.1578,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "hold asset Sabah Resources (expected return 0.12)",
+          "hold asset Nusantara Tech (expected return 0.15)"
+        ]
+      },
+      "optimum_note": "optimum 0.1578 matches ground truth",
+      "n_binary_vars": 4,
+      "warnings": [],
+      "semantic_fingerprint": "[\"portfolio\", [[[\"amanah growth\", 0.09], [\"nusantara tech\", 0.15], [\"sabah resources\", 0.12], [\"selangor income\", 0.05]], [[0.05, 0.033, 0.021, 0.012], [0.033, 0.18, 0.047, 0.011], [0.021, 0.047, 0.1, 0.006], [0.012, 0.011, 0.006, 0.02]], 2, 0.3]]",
+      "cosmetic_fingerprint": "{\"data\": {\"assets\": [{\"expected_return\": 0.09, \"name\": \"Amanah Growth\"}, {\"expected_return\": 0.05, \"name\": \"Selangor Income\"}, {\"expected_return\": 0.12, \"name\": \"Sabah Resources\"}, {\"expected_return\": 0.15, \"name\": \"Nusantara Tech\"}], \"budget_k\": 2, \"covariance\": [[0.05, 0.012, 0.021, 0.033], [0.012, 0.02, 0.006, 0.011], [0.021, 0.006, 0.1, 0.047], [0.033, 0.011, 0.047, 0.18]], \"risk_aversion\": 0.3}, \"kind\": \"portfolio\"}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.03,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "portfolio",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "returns and covariances are annual figures in the same fractional units",
+          "selected assets are held in equal weight"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 4,
+        "feasible_count": 6,
+        "optimum_original_sense": 0.1578,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "hold asset Sabah Resources (expected return 0.12)",
+          "hold asset Nusantara Tech (expected return 0.15)"
+        ]
+      },
+      "optimum_note": "optimum 0.1578 matches ground truth",
+      "n_binary_vars": 4,
+      "warnings": [],
+      "semantic_fingerprint": "[\"portfolio\", [[[\"amanah growth\", 0.09], [\"nusantara tech\", 0.15], [\"sabah resources\", 0.12], [\"selangor income\", 0.05]], [[0.05, 0.033, 0.021, 0.012], [0.033, 0.18, 0.047, 0.011], [0.021, 0.047, 0.1, 0.006], [0.012, 0.011, 0.006, 0.02]], 2, 0.3]]",
+      "cosmetic_fingerprint": "{\"data\": {\"assets\": [{\"expected_return\": 0.09, \"name\": \"Amanah Growth\"}, {\"expected_return\": 0.05, \"name\": \"Selangor Income\"}, {\"expected_return\": 0.12, \"name\": \"Sabah Resources\"}, {\"expected_return\": 0.15, \"name\": \"Nusantara Tech\"}], \"budget_k\": 2, \"covariance\": [[0.05, 0.012, 0.021, 0.033], [0.012, 0.02, 0.006, 0.011], [0.021, 0.006, 0.1, 0.047], [0.033, 0.011, 0.047, 0.18]], \"risk_aversion\": 0.3}, \"kind\": \"portfolio\"}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.005,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.005,
+    "max": 0.03,
+    "mean": 0.021
+  },
+  "notes": "The variance list must land on the covariance DIAGONAL and each covariance in both off-diagonal cells. Assets are referred to by short name in the covariance sentence ('Growth-Income'), so the model has to resolve them back to the full asset names."
+}

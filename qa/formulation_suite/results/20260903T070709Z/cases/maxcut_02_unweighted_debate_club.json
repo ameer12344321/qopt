@@ -1,0 +1,26 @@
+{
+  "id": "maxcut_02_unweighted_debate_club",
+  "title": "Unweighted rivalry split (documented unit-weight default)",
+  "category": "template",
+  "template": "maxcut",
+  "expected_kind": [
+    "maxcut"
+  ],
+  "mode": "exact_data",
+  "label": "NOT RUN",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 0,
+  "runs": [],
+  "tokens": {
+    "input": 0,
+    "output": 0
+  },
+  "latency_s": {
+    "min": null,
+    "max": null,
+    "mean": null
+  },
+  "not_run_reason": "no ANTHROPIC_API_KEY was available in the build session; the server could not be booted in mode=llm",
+  "notes": "Tests the ONE documented numeric default in the prompt (unit link weight) AND the rule that using it must be recorded in assumptions. Weight 1 is on the global allowlist, so a silent default is caught by must_assume, not by the invented-number check."
+}

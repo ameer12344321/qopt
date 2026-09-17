@@ -1,0 +1,4 @@
+These results come from selftest/fake_endpoint.py, not from a live server.
+No Anthropic call was made; the token counts are constants the stub returns.
+They prove the RUNNER works. They say nothing about the model.
+Real gate results live in qa/formulation_suite/results/.

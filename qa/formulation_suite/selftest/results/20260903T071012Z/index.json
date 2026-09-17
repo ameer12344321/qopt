@@ -1,0 +1,246 @@
+{
+  "meta": {
+    "timestamp": "20260903T071012Z",
+    "base_url": "http://127.0.0.1:56778",
+    "runs_per_case": 3,
+    "health": {
+      "ok": true,
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "mode": "llm",
+        "version": "selftest"
+      }
+    },
+    "prompt_version": "FORMULATOR_V1",
+    "app_importable": true,
+    "app_import_error": null
+  },
+  "counts": {
+    "PASS": 17,
+    "REVIEW": 1,
+    "UNSTABLE": 1,
+    "MISMATCH": 3,
+    "INVENTED-NUMBER": 1,
+    "ERROR": 1,
+    "NOT RUN": 0
+  },
+  "cases": [
+    {
+      "id": "adv_01_ambiguous_borneo_trip",
+      "label": "PASS",
+      "category": "adversarial",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "adv_02_unquantified_constraint",
+      "label": "PASS",
+      "category": "adversarial",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "adv_03_malaysian_lorry",
+      "label": "PASS",
+      "category": "adversarial",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "adv_04_tonnes_vs_kg",
+      "label": "REVIEW",
+      "category": "adversarial",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "gen_01_ambulance_set_cover",
+      "label": "UNSTABLE",
+      "category": "generic",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "gen_02_volunteer_shift_bonus",
+      "label": "PASS",
+      "category": "generic",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "gen_03_depot_facility_location",
+      "label": "MISMATCH",
+      "category": "generic",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "gen_04_rnd_precedence",
+      "label": "PASS",
+      "category": "generic",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "gen_05_two_capacity_cargo",
+      "label": "PASS",
+      "category": "generic",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "knap_01_courier_van",
+      "label": "INVENTED-NUMBER",
+      "category": "template",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "knap_02_capex_budget",
+      "label": "PASS",
+      "category": "template",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "knap_03_relief_boat_partial_data",
+      "label": "PASS",
+      "category": "template",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "maxcut_01_switch_rings",
+      "label": "PASS",
+      "category": "template",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "maxcut_02_unweighted_debate_club",
+      "label": "PASS",
+      "category": "template",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "maxcut_03_shop_floor_partial_data",
+      "label": "PASS",
+      "category": "template",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "port_01_foundation_mandate",
+      "label": "PASS",
+      "category": "template",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "port_02_default_risk_aversion",
+      "label": "MISMATCH",
+      "category": "template",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "port_03_reit_partial_data",
+      "label": "PASS",
+      "category": "template",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "sched_01_clinic_slots",
+      "label": "PASS",
+      "category": "template",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "sched_02_interview_times",
+      "label": "ERROR",
+      "category": "template",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "sched_03_maintenance_partial_data",
+      "label": "PASS",
+      "category": "template",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "tsp_01_ipoh_parcel_run",
+      "label": "MISMATCH",
+      "category": "template",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "tsp_02_sabah_partial_data",
+      "label": "PASS",
+      "category": "template",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    },
+    {
+      "id": "tsp_03_sarawak_six_stop",
+      "label": "PASS",
+      "category": "template",
+      "tokens": {
+        "input": 3702,
+        "output": 1701
+      }
+    }
+  ]
+}

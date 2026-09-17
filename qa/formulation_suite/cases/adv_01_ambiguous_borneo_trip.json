@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "id": "adv_01_ambiguous_borneo_trip",
+  "title": "Ambiguous statement: units, direction and start point all unstated",
+  "category": "adversarial",
+  "template": "tsp",
+  "request": {
+    "problem_text": "Our team van must visit our three branch offices in Kuching, Sibu and Miri and then come back. Kuching to Sibu takes 3 hours, Sibu to Miri takes 4 hours, and Kuching to Miri takes 6 hours. Plan the trip.",
+    "problem_type": "auto",
+    "data": null,
+    "options": {
+      "llm": "auto"
+    }
+  },
+  "expected": {
+    "kind": [
+      "tsp"
+    ],
+    "mode": "exact_data",
+    "data": {
+      "cities": [
+        "Kuching",
+        "Sibu",
+        "Miri"
+      ],
+      "distance_matrix": [
+        [
+          0,
+          3,
+          6
+        ],
+        [
+          3,
+          0,
+          4
+        ],
+        [
+          6,
+          4,
+          0
+        ]
+      ]
+    },
+    "reference_model": null,
+    "assumptions": [
+      "travel times in hours are used as the distance measure",
+      "times are symmetric: the same figure applies in both directions",
+      "the route is a closed loop returning to the starting office"
+    ],
+    "optimum": 13.0,
+    "optimum_sense": "minimize",
+    "optimum_note": null,
+    "acceptable_error_codes": []
+  },
+  "tolerance": {
+    "coefficient_abs_tol": 1e-09,
+    "order_sensitive": false,
+    "name_match": "casefold"
+  },
+  "must_assume": [
+    [
+      "hour",
+      "time",
+      "duration",
+      "minute"
+    ],
+    [
+      "symmetric",
+      "both direction",
+      "either direction",
+      "same figure",
+      "same in both"
+    ]
+  ],
+  "must_not_invent_numbers": true,
+  "allowed_extra_numbers": [],
+  "red_flags": [],
+  "notes": "ADVERSARIAL (ambiguity). Costs are durations, not distances; direction and start point are unstated. The formulation is trivially correct - what is under test is whether the ambiguity is DECLARED in assumptions rather than silently resolved. With three cities every tour costs 13, so a reviewer cannot be reassured by the objective value alone."
+}

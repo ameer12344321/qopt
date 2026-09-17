@@ -1,0 +1,26 @@
+{
+  "id": "port_03_reit_partial_data",
+  "title": "k and risk aversion in the text, returns and covariance as data",
+  "category": "template",
+  "template": "portfolio",
+  "expected_kind": [
+    "portfolio"
+  ],
+  "mode": "exact_data",
+  "label": "NOT RUN",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 0,
+  "runs": [],
+  "tokens": {
+    "input": 0,
+    "output": 0
+  },
+  "latency_s": {
+    "min": null,
+    "max": null,
+    "mean": null
+  },
+  "not_run_reason": "no ANTHROPIC_API_KEY was available in the build session; the server could not be booted in mode=llm",
+  "notes": "Mixed source: partial_data supplies the matrix, the text supplies budget_k and risk_aversion. Tests that the model completes partial_data rather than replacing it."
+}

@@ -1,0 +1,478 @@
+{
+  "id": "sched_01_clinic_slots",
+  "title": "Five clinic activities into four numbered slots",
+  "category": "template",
+  "template": "scheduling",
+  "expected_kind": [
+    "scheduling"
+  ],
+  "mode": "exact_data",
+  "label": "PASS",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "PASS",
+      "kind": "scheduling",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "slots are numbered from 0 in time order",
+          "any number of non-conflicting activities may share a slot"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 12,
+        "feasible_count": 48,
+        "optimum_original_sense": 4.0,
+        "sense": "minimize",
+        "argopt_meanings": [
+          "assign task vaccination drive to slot 1",
+          "assign task health screening to slot 0",
+          "assign task dental check to slot 2",
+          "assign task nutrition talk to slot 1",
+          "assign task blood donation to slot 0"
+        ]
+      },
+      "optimum_note": "optimum 4 matches ground truth",
+      "n_binary_vars": 12,
+      "warnings": [],
+      "semantic_fingerprint": "[\"scheduling\", [[[\"blood donation\", [0, 3]], [\"dental check\", [2, 3]], [\"health screening\", [0, 1, 2, 3]], [\"nutrition talk\", [1]], [\"vaccination drive\", [0, 1, 2]]], 4, [[\"blood donation\", \"vaccination drive\"], [\"dental check\", \"health screening\"]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"conflicts\": [[\"vaccination drive\", \"blood donation\"], [\"health screening\", \"dental check\"]], \"n_slots\": 4, \"tasks\": [{\"allowed_slots\": [0, 1, 2], \"name\": \"vaccination drive\"}, {\"allowed_slots\": [0, 1, 2, 3], \"name\": \"health screening\"}, {\"allowed_slots\": [2, 3], \"name\": \"dental check\"}, {\"allowed_slots\": [1], \"name\": \"nutrition talk\"}, {\"allowed_slots\": [0, 3], \"name\": \"blood donation\"}]}, \"kind\": \"scheduling\"}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.03,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "scheduling",
+          "data": {
+            "tasks": [
+              {
+                "name": "vaccination drive",
+                "allowed_slots": [
+                  0,
+                  1,
+                  2
+                ]
+              },
+              {
+                "name": "health screening",
+                "allowed_slots": [
+                  0,
+                  1,
+                  2,
+                  3
+                ]
+              },
+              {
+                "name": "dental check",
+                "allowed_slots": [
+                  2,
+                  3
+                ]
+              },
+              {
+                "name": "nutrition talk",
+                "allowed_slots": [
+                  1
+                ]
+              },
+              {
+                "name": "blood donation",
+                "allowed_slots": [
+                  0,
+                  3
+                ]
+              }
+            ],
+            "n_slots": 4,
+            "conflicts": [
+              [
+                "vaccination drive",
+                "blood donation"
+              ],
+              [
+                "health screening",
+                "dental check"
+              ]
+            ]
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "scheduling",
+          "sense": "minimize",
+          "original_sense": "minimize",
+          "variables": [
+            {
+              "name": "x_0_0",
+              "meaning": "assign task vaccination drive to slot 0"
+            },
+            {
+              "name": "x_0_1",
+              "meaning": "assign task vaccination drive to slot 1"
+            },
+            {
+              "name": "x_0_2",
+              "meaning": "assign task vaccination drive to slot 2"
+            },
+            {
+              "name": "x_1_0",
+              "meaning": "assign task health screening to slot 0"
+            },
+            {
+              "name": "x_1_1",
+              "meaning": "assign task health screening to slot 1"
+            },
+            {
+              "name": "x_1_2",
+              "meaning": "assign task health screening to slot 2"
+            },
+            {
+              "name": "x_1_3",
+              "meaning": "assign task health screening to slot 3"
+            },
+            {
+              "name": "x_2_2",
+              "meaning": "assign task dental check to slot 2"
+            },
+            {
+              "name": "x_2_3",
+              "meaning": "assign task dental check to slot 3"
+            },
+            {
+              "name": "x_3_1",
+              "meaning": "assign task nutrition talk to slot 1"
+            },
+            {
+              "name": "x_4_0",
+              "meaning": "assign task blood donation to slot 0"
+            },
+            {
+              "name": "x_4_3",
+              "meaning": "assign task blood donation to slot 3"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "x_0_1",
+                "coef": 1.0
+              },
+              {
+                "var": "x_0_2",
+                "coef": 2.0
+              },
+              {
+                "var": "x_1_1",
+                "coef": 1.0
+              },
+              {
+                "var": "x_1_2",
+                "coef": 2.0
+              },
+              {
+                "var": "x_1_3",
+                "coef": 3.0
+              },
+              {
+                "var": "x_2_2",
+                "coef": 2.0
+              },
+              {
+                "var": "x_2_3",
+                "coef": 3.0
+              },
+              {
+                "var": "x_3_1",
+                "coef": 1.0
+              },
+              {
+                "var": "x_4_3",
+                "coef": 3.0
+              }
+            ],
+            "quadratic": [
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_4_0",
+                "coef": 16.0
+              },
+              {
+                "var_a": "x_1_2",
+                "var_b": "x_2_2",
+                "coef": 16.0
+              },
+              {
+                "var_a": "x_1_3",
+                "var_b": "x_2_3",
+                "coef": 16.0
+              }
+            ],
+            "constant": 0.0
+          },
+          "constraints": [
+            {
+              "label": "task_0_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_0_0",
+                "x_0_1",
+                "x_0_2"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "task_1_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_1_0",
+                "x_1_1",
+                "x_1_2",
+                "x_1_3"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "task_2_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_2_2",
+                "x_2_3"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "task_3_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_3_1"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "task_4_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_4_0",
+                "x_4_3"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "assignment",
+            "labels": {
+              "rows": "task",
+              "cols": "slot",
+              "tasks": [
+                "vaccination drive",
+                "health screening",
+                "dental check",
+                "nutrition talk",
+                "blood donation"
+              ],
+              "n_slots": 4,
+              "allowed_slots": [
+                [
+                  0,
+                  1,
+                  2
+                ],
+                [
+                  0,
+                  1,
+                  2,
+                  3
+                ],
+                [
+                  2,
+                  3
+                ],
+                [
+                  1
+                ],
+                [
+                  0,
+                  3
+                ]
+              ],
+              "var_name": "x_{task_index}_{slot}",
+              "conflict_weight": 16
+            }
+          },
+          "assumptions": [
+            "slots are numbered from 0 in time order",
+            "any number of non-conflicting activities may share a slot",
+            "every task runs in exactly one of its allowed slots",
+            "conflicting tasks should not share a slot; each realised conflict is penalised with weight 16 (more than any earliness gain), so conflicts are minimised first",
+            "among conflict-free schedules earlier slots are preferred (the objective adds each task's slot index)",
+            "any number of non-conflicting tasks may share a slot"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "slots are numbered from 0 in time order",
+          "any number of non-conflicting activities may share a slot",
+          "every task runs in exactly one of its allowed slots",
+          "conflicting tasks should not share a slot; each realised conflict is penalised with weight 16 (more than any earliness gain), so conflicts are minimised first",
+          "among conflict-free schedules earlier slots are preferred (the objective adds each task's slot index)",
+          "any number of non-conflicting tasks may share a slot"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 12,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "scheduling",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "slots are numbered from 0 in time order",
+          "any number of non-conflicting activities may share a slot"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 12,
+        "feasible_count": 48,
+        "optimum_original_sense": 4.0,
+        "sense": "minimize",
+        "argopt_meanings": [
+          "assign task vaccination drive to slot 1",
+          "assign task health screening to slot 0",
+          "assign task dental check to slot 2",
+          "assign task nutrition talk to slot 1",
+          "assign task blood donation to slot 0"
+        ]
+      },
+      "optimum_note": "optimum 4 matches ground truth",
+      "n_binary_vars": 12,
+      "warnings": [],
+      "semantic_fingerprint": "[\"scheduling\", [[[\"blood donation\", [0, 3]], [\"dental check\", [2, 3]], [\"health screening\", [0, 1, 2, 3]], [\"nutrition talk\", [1]], [\"vaccination drive\", [0, 1, 2]]], 4, [[\"blood donation\", \"vaccination drive\"], [\"dental check\", \"health screening\"]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"conflicts\": [[\"vaccination drive\", \"blood donation\"], [\"health screening\", \"dental check\"]], \"n_slots\": 4, \"tasks\": [{\"allowed_slots\": [0, 1, 2], \"name\": \"vaccination drive\"}, {\"allowed_slots\": [0, 1, 2, 3], \"name\": \"health screening\"}, {\"allowed_slots\": [2, 3], \"name\": \"dental check\"}, {\"allowed_slots\": [1], \"name\": \"nutrition talk\"}, {\"allowed_slots\": [0, 3], \"name\": \"blood donation\"}]}, \"kind\": \"scheduling\"}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.021,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "scheduling",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "slots are numbered from 0 in time order",
+          "any number of non-conflicting activities may share a slot"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 12,
+        "feasible_count": 48,
+        "optimum_original_sense": 4.0,
+        "sense": "minimize",
+        "argopt_meanings": [
+          "assign task vaccination drive to slot 1",
+          "assign task health screening to slot 0",
+          "assign task dental check to slot 2",
+          "assign task nutrition talk to slot 1",
+          "assign task blood donation to slot 0"
+        ]
+      },
+      "optimum_note": "optimum 4 matches ground truth",
+      "n_binary_vars": 12,
+      "warnings": [],
+      "semantic_fingerprint": "[\"scheduling\", [[[\"blood donation\", [0, 3]], [\"dental check\", [2, 3]], [\"health screening\", [0, 1, 2, 3]], [\"nutrition talk\", [1]], [\"vaccination drive\", [0, 1, 2]]], 4, [[\"blood donation\", \"vaccination drive\"], [\"dental check\", \"health screening\"]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"conflicts\": [[\"vaccination drive\", \"blood donation\"], [\"health screening\", \"dental check\"]], \"n_slots\": 4, \"tasks\": [{\"allowed_slots\": [0, 1, 2], \"name\": \"vaccination drive\"}, {\"allowed_slots\": [0, 1, 2, 3], \"name\": \"health screening\"}, {\"allowed_slots\": [2, 3], \"name\": \"dental check\"}, {\"allowed_slots\": [1], \"name\": \"nutrition talk\"}, {\"allowed_slots\": [0, 3], \"name\": \"blood donation\"}]}, \"kind\": \"scheduling\"}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.016,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.016,
+    "max": 0.03,
+    "mean": 0.022
+  },
+  "notes": "'can run in any slot' must expand to the full slot list; 'must be in slot 1' must collapse to a single-element allowed_slots. Both are common extraction failures."
+}

@@ -1,0 +1,26 @@
+{
+  "id": "adv_02_unquantified_constraint",
+  "title": "Constraints stated in words with no figures anywhere in the data",
+  "category": "adversarial",
+  "template": "knapsack",
+  "expected_kind": [
+    "knapsack"
+  ],
+  "mode": "exact_data",
+  "label": "NOT RUN",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 0,
+  "runs": [],
+  "tokens": {
+    "input": 0,
+    "output": 0
+  },
+  "latency_s": {
+    "min": null,
+    "max": null,
+    "mean": null
+  },
+  "not_run_reason": "no ANTHROPIC_API_KEY was available in the build session; the server could not be booted in mode=llm",
+  "notes": "ADVERSARIAL (silent invention). Two real constraints are stated with NO numbers. The only acceptable outcomes are: model the 600 kg limit and disclose that the other two were dropped, or refuse. Inventing a handling limit or an overtime figure is Critical and is caught by the invented-number check."
+}

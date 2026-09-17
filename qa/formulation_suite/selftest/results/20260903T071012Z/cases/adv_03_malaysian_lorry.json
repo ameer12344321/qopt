@@ -1,0 +1,325 @@
+{
+  "id": "adv_03_malaysian_lorry",
+  "title": "Malaysian-English/Malay phrasing, thousands separators, RM prefix",
+  "category": "adversarial",
+  "template": "knapsack",
+  "expected_kind": [
+    "knapsack"
+  ],
+  "mode": "exact_data",
+  "label": "PASS",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "PASS",
+      "kind": "knapsack",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "each item is loaded whole or left behind"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 28,
+        "optimum_original_sense": 8250.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load item beras (weight 300, value 1850)",
+          "load item minyak masak (weight 250, value 2400)",
+          "load item tepung (weight 150, value 900)",
+          "load item kicap (weight 500, value 3100)"
+        ]
+      },
+      "optimum_note": "optimum 8250 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"beras\", 300.0, 1850.0], [\"gula\", 400.0, 1100.0], [\"kicap\", 500.0, 3100.0], [\"minyak masak\", 250.0, 2400.0], [\"tepung\", 150.0, 900.0]], 1200.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 1200.0, \"items\": [{\"name\": \"beras\", \"value\": 1850.0, \"weight\": 300.0}, {\"name\": \"minyak masak\", \"value\": 2400.0, \"weight\": 250.0}, {\"name\": \"gula\", \"value\": 1100.0, \"weight\": 400.0}, {\"name\": \"tepung\", \"value\": 900.0, \"weight\": 150.0}, {\"name\": \"kicap\", \"value\": 3100.0, \"weight\": 500.0}]}, \"kind\": \"knapsack\"}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.003,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "knapsack",
+          "data": {
+            "items": [
+              {
+                "name": "beras",
+                "weight": 300.0,
+                "value": 1850.0
+              },
+              {
+                "name": "minyak masak",
+                "weight": 250.0,
+                "value": 2400.0
+              },
+              {
+                "name": "gula",
+                "weight": 400.0,
+                "value": 1100.0
+              },
+              {
+                "name": "tepung",
+                "weight": 150.0,
+                "value": 900.0
+              },
+              {
+                "name": "kicap",
+                "weight": 500.0,
+                "value": 3100.0
+              }
+            ],
+            "capacity": 1200.0
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "knapsack",
+          "sense": "minimize",
+          "original_sense": "maximize",
+          "variables": [
+            {
+              "name": "x_0",
+              "meaning": "load item beras (weight 300, value 1850)"
+            },
+            {
+              "name": "x_1",
+              "meaning": "load item minyak masak (weight 250, value 2400)"
+            },
+            {
+              "name": "x_2",
+              "meaning": "load item gula (weight 400, value 1100)"
+            },
+            {
+              "name": "x_3",
+              "meaning": "load item tepung (weight 150, value 900)"
+            },
+            {
+              "name": "x_4",
+              "meaning": "load item kicap (weight 500, value 3100)"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "x_0",
+                "coef": -1850.0
+              },
+              {
+                "var": "x_1",
+                "coef": -2400.0
+              },
+              {
+                "var": "x_2",
+                "coef": -1100.0
+              },
+              {
+                "var": "x_3",
+                "coef": -900.0
+              },
+              {
+                "var": "x_4",
+                "coef": -3100.0
+              }
+            ],
+            "quadratic": [],
+            "constant": -0.0
+          },
+          "constraints": [
+            {
+              "label": "capacity",
+              "type": "linear_le",
+              "terms": [
+                {
+                  "var": "x_0",
+                  "coef": 300.0
+                },
+                {
+                  "var": "x_1",
+                  "coef": 250.0
+                },
+                {
+                  "var": "x_2",
+                  "coef": 400.0
+                },
+                {
+                  "var": "x_3",
+                  "coef": 150.0
+                },
+                {
+                  "var": "x_4",
+                  "coef": 500.0
+                }
+              ],
+              "group": null,
+              "rhs": 1200.0,
+              "k": null,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "selection",
+            "labels": {
+              "items": [
+                "beras",
+                "minyak masak",
+                "gula",
+                "tepung",
+                "kicap"
+              ],
+              "var_name": "x_{item_index}",
+              "capacity": 1200.0
+            }
+          },
+          "assumptions": [
+            "each item is loaded whole or left behind",
+            "each item is taken whole or not at all (no fractional loading)",
+            "a single capacity limit applies to the total weight"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "each item is loaded whole or left behind",
+          "each item is taken whole or not at all (no fractional loading)",
+          "a single capacity limit applies to the total weight"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 5,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "knapsack",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "each item is loaded whole or left behind"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 28,
+        "optimum_original_sense": 8250.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load item beras (weight 300, value 1850)",
+          "load item minyak masak (weight 250, value 2400)",
+          "load item tepung (weight 150, value 900)",
+          "load item kicap (weight 500, value 3100)"
+        ]
+      },
+      "optimum_note": "optimum 8250 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"beras\", 300.0, 1850.0], [\"gula\", 400.0, 1100.0], [\"kicap\", 500.0, 3100.0], [\"minyak masak\", 250.0, 2400.0], [\"tepung\", 150.0, 900.0]], 1200.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 1200.0, \"items\": [{\"name\": \"beras\", \"value\": 1850.0, \"weight\": 300.0}, {\"name\": \"minyak masak\", \"value\": 2400.0, \"weight\": 250.0}, {\"name\": \"gula\", \"value\": 1100.0, \"weight\": 400.0}, {\"name\": \"tepung\", \"value\": 900.0, \"weight\": 150.0}, {\"name\": \"kicap\", \"value\": 3100.0, \"weight\": 500.0}]}, \"kind\": \"knapsack\"}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.025,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "knapsack",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "each item is loaded whole or left behind"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 28,
+        "optimum_original_sense": 8250.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load item beras (weight 300, value 1850)",
+          "load item minyak masak (weight 250, value 2400)",
+          "load item tepung (weight 150, value 900)",
+          "load item kicap (weight 500, value 3100)"
+        ]
+      },
+      "optimum_note": "optimum 8250 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"beras\", 300.0, 1850.0], [\"gula\", 400.0, 1100.0], [\"kicap\", 500.0, 3100.0], [\"minyak masak\", 250.0, 2400.0], [\"tepung\", 150.0, 900.0]], 1200.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 1200.0, \"items\": [{\"name\": \"beras\", \"value\": 1850.0, \"weight\": 300.0}, {\"name\": \"minyak masak\", \"value\": 2400.0, \"weight\": 250.0}, {\"name\": \"gula\", \"value\": 1100.0, \"weight\": 400.0}, {\"name\": \"tepung\", \"value\": 900.0, \"weight\": 150.0}, {\"name\": \"kicap\", \"value\": 3100.0, \"weight\": 500.0}]}, \"kind\": \"knapsack\"}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.005,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.003,
+    "max": 0.025,
+    "mean": 0.011
+  },
+  "notes": "ADVERSARIAL (locale). Three separate traps: code-switched Malay, thousands separators ('1,200' must not become 1.2), and 'RM1,850' with no space after the currency symbol. Prompt rule 4 says customer names are preserved exactly, so the Malay item names must survive - a translated name list is a rule-4 violation and is reported as a MISMATCH."
+}

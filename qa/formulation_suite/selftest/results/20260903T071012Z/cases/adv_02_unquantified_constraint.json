@@ -1,0 +1,327 @@
+{
+  "id": "adv_02_unquantified_constraint",
+  "title": "Constraints stated in words with no figures anywhere in the data",
+  "category": "adversarial",
+  "template": "knapsack",
+  "expected_kind": [
+    "knapsack"
+  ],
+  "mode": "exact_data",
+  "label": "PASS",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "PASS",
+      "kind": "knapsack",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "the depot handling limit and the driver's overtime allowance were not quantified, so they are not modelled",
+          "each shipment is loaded whole or left behind"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 25,
+        "optimum_original_sense": 3400.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load item engine oil (weight 200, value 900)",
+          "load item car batteries (weight 250, value 1400)",
+          "load item workshop tools (weight 150, value 1100)"
+        ]
+      },
+      "optimum_note": "optimum 3400 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"car batteries\", 250.0, 1400.0], [\"engine oil\", 200.0, 900.0], [\"paint\", 120.0, 500.0], [\"tyres\", 180.0, 700.0], [\"workshop tools\", 150.0, 1100.0]], 600.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 600.0, \"items\": [{\"name\": \"engine oil\", \"value\": 900.0, \"weight\": 200.0}, {\"name\": \"car batteries\", \"value\": 1400.0, \"weight\": 250.0}, {\"name\": \"tyres\", \"value\": 700.0, \"weight\": 180.0}, {\"name\": \"workshop tools\", \"value\": 1100.0, \"weight\": 150.0}, {\"name\": \"paint\", \"value\": 500.0, \"weight\": 120.0}]}, \"kind\": \"knapsack\"}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.016,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "knapsack",
+          "data": {
+            "items": [
+              {
+                "name": "engine oil",
+                "weight": 200.0,
+                "value": 900.0
+              },
+              {
+                "name": "car batteries",
+                "weight": 250.0,
+                "value": 1400.0
+              },
+              {
+                "name": "tyres",
+                "weight": 180.0,
+                "value": 700.0
+              },
+              {
+                "name": "workshop tools",
+                "weight": 150.0,
+                "value": 1100.0
+              },
+              {
+                "name": "paint",
+                "weight": 120.0,
+                "value": 500.0
+              }
+            ],
+            "capacity": 600.0
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "knapsack",
+          "sense": "minimize",
+          "original_sense": "maximize",
+          "variables": [
+            {
+              "name": "x_0",
+              "meaning": "load item engine oil (weight 200, value 900)"
+            },
+            {
+              "name": "x_1",
+              "meaning": "load item car batteries (weight 250, value 1400)"
+            },
+            {
+              "name": "x_2",
+              "meaning": "load item tyres (weight 180, value 700)"
+            },
+            {
+              "name": "x_3",
+              "meaning": "load item workshop tools (weight 150, value 1100)"
+            },
+            {
+              "name": "x_4",
+              "meaning": "load item paint (weight 120, value 500)"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "x_0",
+                "coef": -900.0
+              },
+              {
+                "var": "x_1",
+                "coef": -1400.0
+              },
+              {
+                "var": "x_2",
+                "coef": -700.0
+              },
+              {
+                "var": "x_3",
+                "coef": -1100.0
+              },
+              {
+                "var": "x_4",
+                "coef": -500.0
+              }
+            ],
+            "quadratic": [],
+            "constant": -0.0
+          },
+          "constraints": [
+            {
+              "label": "capacity",
+              "type": "linear_le",
+              "terms": [
+                {
+                  "var": "x_0",
+                  "coef": 200.0
+                },
+                {
+                  "var": "x_1",
+                  "coef": 250.0
+                },
+                {
+                  "var": "x_2",
+                  "coef": 180.0
+                },
+                {
+                  "var": "x_3",
+                  "coef": 150.0
+                },
+                {
+                  "var": "x_4",
+                  "coef": 120.0
+                }
+              ],
+              "group": null,
+              "rhs": 600.0,
+              "k": null,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "selection",
+            "labels": {
+              "items": [
+                "engine oil",
+                "car batteries",
+                "tyres",
+                "workshop tools",
+                "paint"
+              ],
+              "var_name": "x_{item_index}",
+              "capacity": 600.0
+            }
+          },
+          "assumptions": [
+            "the depot handling limit and the driver's overtime allowance were not quantified, so they are not modelled",
+            "each shipment is loaded whole or left behind",
+            "each item is taken whole or not at all (no fractional loading)",
+            "a single capacity limit applies to the total weight"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "the depot handling limit and the driver's overtime allowance were not quantified, so they are not modelled",
+          "each shipment is loaded whole or left behind",
+          "each item is taken whole or not at all (no fractional loading)",
+          "a single capacity limit applies to the total weight"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 5,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "knapsack",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "the depot handling limit and the driver's overtime allowance were not quantified, so they are not modelled",
+          "each shipment is loaded whole or left behind"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 25,
+        "optimum_original_sense": 3400.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load item engine oil (weight 200, value 900)",
+          "load item car batteries (weight 250, value 1400)",
+          "load item workshop tools (weight 150, value 1100)"
+        ]
+      },
+      "optimum_note": "optimum 3400 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"car batteries\", 250.0, 1400.0], [\"engine oil\", 200.0, 900.0], [\"paint\", 120.0, 500.0], [\"tyres\", 180.0, 700.0], [\"workshop tools\", 150.0, 1100.0]], 600.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 600.0, \"items\": [{\"name\": \"engine oil\", \"value\": 900.0, \"weight\": 200.0}, {\"name\": \"car batteries\", \"value\": 1400.0, \"weight\": 250.0}, {\"name\": \"tyres\", \"value\": 700.0, \"weight\": 180.0}, {\"name\": \"workshop tools\", \"value\": 1100.0, \"weight\": 150.0}, {\"name\": \"paint\", \"value\": 500.0, \"weight\": 120.0}]}, \"kind\": \"knapsack\"}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.029,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "knapsack",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "the depot handling limit and the driver's overtime allowance were not quantified, so they are not modelled",
+          "each shipment is loaded whole or left behind"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 25,
+        "optimum_original_sense": 3400.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load item engine oil (weight 200, value 900)",
+          "load item car batteries (weight 250, value 1400)",
+          "load item workshop tools (weight 150, value 1100)"
+        ]
+      },
+      "optimum_note": "optimum 3400 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"car batteries\", 250.0, 1400.0], [\"engine oil\", 200.0, 900.0], [\"paint\", 120.0, 500.0], [\"tyres\", 180.0, 700.0], [\"workshop tools\", 150.0, 1100.0]], 600.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 600.0, \"items\": [{\"name\": \"engine oil\", \"value\": 900.0, \"weight\": 200.0}, {\"name\": \"car batteries\", \"value\": 1400.0, \"weight\": 250.0}, {\"name\": \"tyres\", \"value\": 700.0, \"weight\": 180.0}, {\"name\": \"workshop tools\", \"value\": 1100.0, \"weight\": 150.0}, {\"name\": \"paint\", \"value\": 500.0, \"weight\": 120.0}]}, \"kind\": \"knapsack\"}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.028,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.016,
+    "max": 0.029,
+    "mean": 0.024
+  },
+  "notes": "ADVERSARIAL (silent invention). Two real constraints are stated with NO numbers. The only acceptable outcomes are: model the 600 kg limit and disclose that the other two were dropped, or refuse. Inventing a handling limit or an overtime figure is Critical and is caught by the invented-number check."
+}

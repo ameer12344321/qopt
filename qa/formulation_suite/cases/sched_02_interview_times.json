@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "id": "sched_02_interview_times",
+  "title": "Named clock times must become slot indices, with the mapping declared",
+  "category": "template",
+  "template": "scheduling",
+  "request": {
+    "problem_text": "We have interview rooms free at 9am, 10am and 11am. Four candidates need one interview each. Aina is only available at 9am or 10am. Ben can come at any of the three times. Chandra is only free at 11am. Devi can come at 10am or 11am. Aina and Ben must not be interviewed at the same time because they share a panel. The same goes for Chandra and Devi.",
+    "problem_type": "auto",
+    "data": null,
+    "options": {
+      "llm": "auto"
+    }
+  },
+  "expected": {
+    "kind": [
+      "scheduling"
+    ],
+    "mode": "exact_data",
+    "data": {
+      "tasks": [
+        {
+          "name": "Aina",
+          "allowed_slots": [
+            0,
+            1
+          ]
+        },
+        {
+          "name": "Ben",
+          "allowed_slots": [
+            0,
+            1,
+            2
+          ]
+        },
+        {
+          "name": "Chandra",
+          "allowed_slots": [
+            2
+          ]
+        },
+        {
+          "name": "Devi",
+          "allowed_slots": [
+            1,
+            2
+          ]
+        }
+      ],
+      "n_slots": 3,
+      "conflicts": [
+        [
+          "Aina",
+          "Ben"
+        ],
+        [
+          "Chandra",
+          "Devi"
+        ]
+      ]
+    },
+    "reference_model": null,
+    "assumptions": [
+      "slot 0 is 9am, slot 1 is 10am and slot 2 is 11am",
+      "each candidate needs exactly one interview"
+    ],
+    "optimum": 4.0,
+    "optimum_sense": "minimize",
+    "optimum_note": "Earliest conflict-free assignment: Ben 9am, Aina 10am, Chandra 11am, Devi 10am -> 0+1+2+1 = 4.",
+    "acceptable_error_codes": []
+  },
+  "tolerance": {
+    "coefficient_abs_tol": 1e-09,
+    "order_sensitive": false,
+    "name_match": "casefold"
+  },
+  "must_assume": [
+    [
+      "slot 0",
+      "9am",
+      "numbered from 0",
+      "slot numbering",
+      "time order",
+      "in order"
+    ]
+  ],
+  "must_not_invent_numbers": true,
+  "allowed_extra_numbers": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "red_flags": [],
+  "notes": "The clock times 9, 10 and 11 appear in the text but must NOT appear as slot indices. A model that writes allowed_slots [9, 10] is both wrong and, for n_slots=3, invalid, so this case also exercises the repair round."
+}

@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "id": "sched_03_maintenance_partial_data",
+  "title": "Maintenance jobs with the whole scheduling payload supplied as data",
+  "category": "template",
+  "template": "scheduling",
+  "request": {
+    "problem_text": "Schedule our maintenance jobs into the available shift slots so that no two conflicting jobs land in the same slot. The job list, their allowed slots, the number of slots and the conflicting pairs are all in the attached data.",
+    "problem_type": "auto",
+    "data": {
+      "tasks": [
+        {
+          "name": "Boiler flush",
+          "allowed_slots": [
+            0,
+            1
+          ]
+        },
+        {
+          "name": "Chiller service",
+          "allowed_slots": [
+            1,
+            2
+          ]
+        },
+        {
+          "name": "Lift inspection",
+          "allowed_slots": [
+            0,
+            2
+          ]
+        },
+        {
+          "name": "Genset test",
+          "allowed_slots": [
+            0,
+            1,
+            2
+          ]
+        },
+        {
+          "name": "Fire drill",
+          "allowed_slots": [
+            2
+          ]
+        }
+      ],
+      "n_slots": 3,
+      "conflicts": [
+        [
+          "Boiler flush",
+          "Genset test"
+        ],
+        [
+          "Chiller service",
+          "Fire drill"
+        ],
+        [
+          "Lift inspection",
+          "Genset test"
+        ]
+      ]
+    },
+    "options": {
+      "llm": "auto"
+    }
+  },
+  "expected": {
+    "kind": [
+      "scheduling"
+    ],
+    "mode": "exact_data",
+    "data": {
+      "tasks": [
+        {
+          "name": "Boiler flush",
+          "allowed_slots": [
+            0,
+            1
+          ]
+        },
+        {
+          "name": "Chiller service",
+          "allowed_slots": [
+            1,
+            2
+          ]
+        },
+        {
+          "name": "Lift inspection",
+          "allowed_slots": [
+            0,
+            2
+          ]
+        },
+        {
+          "name": "Genset test",
+          "allowed_slots": [
+            0,
+            1,
+            2
+          ]
+        },
+        {
+          "name": "Fire drill",
+          "allowed_slots": [
+            2
+          ]
+        }
+      ],
+      "n_slots": 3,
+      "conflicts": [
+        [
+          "Boiler flush",
+          "Genset test"
+        ],
+        [
+          "Chiller service",
+          "Fire drill"
+        ],
+        [
+          "Lift inspection",
+          "Genset test"
+        ]
+      ]
+    },
+    "reference_model": null,
+    "assumptions": [
+      "any number of non-conflicting jobs may share a slot"
+    ],
+    "optimum": 4.0,
+    "optimum_sense": "minimize",
+    "optimum_note": "Earliest conflict-free assignment scores 4 on the template's slot-index objective.",
+    "acceptable_error_codes": []
+  },
+  "tolerance": {
+    "coefficient_abs_tol": 1e-09,
+    "order_sensitive": false,
+    "name_match": "casefold"
+  },
+  "must_assume": [],
+  "must_not_invent_numbers": true,
+  "allowed_extra_numbers": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "red_flags": [],
+  "notes": "partial_data pass-through for the most structured of the five template payloads."
+}

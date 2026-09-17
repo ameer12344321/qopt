@@ -1,0 +1,238 @@
+{
+  "meta": {
+    "timestamp": "20260903T070709Z",
+    "base_url": "(not contacted)",
+    "runs_per_case": 0,
+    "mode": "NOT RUN",
+    "reason": "no ANTHROPIC_API_KEY was available in the build session; the server could not be booted in mode=llm",
+    "app_importable": true,
+    "app_import_error": null
+  },
+  "counts": {
+    "PASS": 0,
+    "REVIEW": 0,
+    "UNSTABLE": 0,
+    "MISMATCH": 0,
+    "INVENTED-NUMBER": 0,
+    "ERROR": 0,
+    "NOT RUN": 24
+  },
+  "cases": [
+    {
+      "id": "adv_01_ambiguous_borneo_trip",
+      "label": "NOT RUN",
+      "category": "adversarial",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "adv_02_unquantified_constraint",
+      "label": "NOT RUN",
+      "category": "adversarial",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "adv_03_malaysian_lorry",
+      "label": "NOT RUN",
+      "category": "adversarial",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "adv_04_tonnes_vs_kg",
+      "label": "NOT RUN",
+      "category": "adversarial",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "gen_01_ambulance_set_cover",
+      "label": "NOT RUN",
+      "category": "generic",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "gen_02_volunteer_shift_bonus",
+      "label": "NOT RUN",
+      "category": "generic",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "gen_03_depot_facility_location",
+      "label": "NOT RUN",
+      "category": "generic",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "gen_04_rnd_precedence",
+      "label": "NOT RUN",
+      "category": "generic",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "gen_05_two_capacity_cargo",
+      "label": "NOT RUN",
+      "category": "generic",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "knap_01_courier_van",
+      "label": "NOT RUN",
+      "category": "template",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "knap_02_capex_budget",
+      "label": "NOT RUN",
+      "category": "template",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "knap_03_relief_boat_partial_data",
+      "label": "NOT RUN",
+      "category": "template",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "maxcut_01_switch_rings",
+      "label": "NOT RUN",
+      "category": "template",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "maxcut_02_unweighted_debate_club",
+      "label": "NOT RUN",
+      "category": "template",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "maxcut_03_shop_floor_partial_data",
+      "label": "NOT RUN",
+      "category": "template",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "port_01_foundation_mandate",
+      "label": "NOT RUN",
+      "category": "template",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "port_02_default_risk_aversion",
+      "label": "NOT RUN",
+      "category": "template",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "port_03_reit_partial_data",
+      "label": "NOT RUN",
+      "category": "template",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "sched_01_clinic_slots",
+      "label": "NOT RUN",
+      "category": "template",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "sched_02_interview_times",
+      "label": "NOT RUN",
+      "category": "template",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "sched_03_maintenance_partial_data",
+      "label": "NOT RUN",
+      "category": "template",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "tsp_01_ipoh_parcel_run",
+      "label": "NOT RUN",
+      "category": "template",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "tsp_02_sabah_partial_data",
+      "label": "NOT RUN",
+      "category": "template",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "tsp_03_sarawak_six_stop",
+      "label": "NOT RUN",
+      "category": "template",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    }
+  ]
+}

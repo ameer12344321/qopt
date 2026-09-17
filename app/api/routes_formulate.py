@@ -1,0 +1,158 @@
+"""POST /v1/formulate - synchronous dry run (SPEC section 5): formulate +
+validate + compile preview, no solve, metered as LLM-only (job_id NULL)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request
+
+from app.api import schemas
+from app.api.deps import rate_limit
+from app.compiler import compile_ir
+from app.errors import ObjectiveMismatchError, QoptError
+from app.ir.sense import model_sense, read_sense
+from app.llm.formulator import (
+    FormulationOutcome,
+    formulate,
+    formulate_from_template,
+    lower_formulation,
+    parse_formulation,
+)
+from app.llm.offline import formulate_offline
+from app.observability import log_event, metrics
+from app.services import intake, metering
+from app.services.pipeline import TEXT_SCOPE_WARNING
+from app.templates.registry import TEMPLATE_IDS
+
+router = APIRouter(prefix="/v1/formulate", tags=["formulate"])
+
+
+def route_dry_run(payload: schemas.FormulateRequest, settings: Any,
+                  data: Any = None) -> FormulationOutcome:
+    """Same routing as the pipeline's stage 2 (architect decision 2), followed
+    by the same objective-direction check, so a dry run fails for exactly the
+    reasons the real job would."""
+    problem_type = payload.problem_type
+    data = payload.data if data is None else data
+    text = payload.problem_text
+    if problem_type in TEMPLATE_IDS:
+        outcome = formulate_from_template(problem_type, data)
+        # the dry run has the same shape as the job path: disclose the scope (H-02)
+        outcome.warnings.append(TEXT_SCOPE_WARNING)
+    elif problem_type == "generic":
+        body = dict(data)
+        body.setdefault("kind", "generic")
+        formulation = parse_formulation(body)
+        ir = lower_formulation(formulation, source="template", prompt_version=None)
+        outcome = FormulationOutcome(
+            formulation=formulation, ir=ir, source="template", prompt_version=None,
+            assumptions=list(ir.assumptions),
+            warnings=[TEXT_SCOPE_WARNING],
+        )
+    elif settings.llm_available and payload.options.llm != "offline":
+        outcome = formulate(text, partial_data=data, settings=settings)
+    else:
+        outcome = formulate_offline(text, data)
+    _check_dry_run_objective(text, outcome)
+    return outcome
+
+
+def _check_dry_run_objective(text: str, outcome: FormulationOutcome) -> None:
+    """``pipeline._check_objective`` without the job context."""
+    reading = read_sense(text)
+    if reading.sense is None:
+        return
+    built = model_sense(outcome.ir)
+    if reading.sense == built:
+        return
+    terms = reading.minimize_terms if reading.sense == "minimize" else reading.maximize_terms
+    details = reading.as_details()
+    details.update({"model_sense": built, "problem_type": outcome.kind})
+    raise ObjectiveMismatchError(
+        f"problem_text asks to {reading.sense} ({', '.join(terms) or 'stated direction'}), "
+        f"but the model built from your data is a {built} problem ({outcome.kind}). "
+        "Nothing was formulated: fix the sentence, or submit the dataset under a "
+        f"problem_type whose objective you want to {reading.sense}.",
+        stage="formulating",
+        details=details,
+    )
+
+
+def _meter(tenant_id: str, usage: dict[str, Any], db_path: str) -> None:
+    for metric, direction in (
+        (metering.LLM_INPUT_TOKENS, "input"),
+        (metering.LLM_OUTPUT_TOKENS, "output"),
+    ):
+        qty = int(usage.get(metric) or 0)
+        if qty:
+            metering.record(tenant_id, None, metric, qty, db_path=db_path)
+            metrics.inc("qopt_llm_tokens_total", qty, {"direction": direction}, "LLM tokens by direction")
+
+
+def _formulation_view(outcome: FormulationOutcome) -> dict[str, Any]:
+    f = outcome.formulation
+    kind = outcome.kind
+    if kind in TEMPLATE_IDS:
+        data = getattr(f, "data", None)
+        return {"kind": kind, "data": data.model_dump(mode="json") if hasattr(data, "model_dump") else data}
+    model = f.model_dump(mode="json") if hasattr(f, "model_dump") else dict(f)
+    model.pop("kind", None)
+    return {"kind": kind, "model": model}
+
+
+@router.post(
+    "",
+    response_model=schemas.FormulateResponse,
+    summary="Dry run: formulate + validate + compile preview (no solve)",
+)
+def formulate_dry_run(
+    payload: schemas.FormulateRequest,
+    request: Request,
+    tenant: dict[str, Any] = Depends(rate_limit),
+) -> dict[str, Any]:
+    settings = request.app.state.settings
+    tenant_id = str(tenant["id"])
+    data = payload.data
+    assumptions_from_intake: list[str] = []
+    if payload.data_ref is not None:
+        # same resolution the job path uses, so a dry run against an uploaded
+        # dataset fails for exactly the reasons the real job would
+        data, assumptions_from_intake, _ = intake.build_from_ref(
+            payload.data_ref, tenant_id, payload.problem_type, settings
+        )
+        intake.check_materialized_size(data, settings)
+    try:
+        outcome = route_dry_run(payload, settings, data=data)
+    except QoptError as exc:
+        usage = getattr(exc, "usage", None)
+        if isinstance(usage, dict):
+            _meter(tenant_id, usage, settings.db_path)
+        raise
+    _meter(tenant_id, outcome.usage, settings.db_path)
+
+    compiled = compile_ir(outcome.ir, settings=settings, max_vars=settings.max_vars)
+    summary = compiled.to_summary_dict()
+    warnings = (
+        [f"dataset mapping: {a}" for a in assumptions_from_intake]
+        + list(outcome.warnings) + list(compiled.warnings)
+    )
+    log_event(
+        "formulate_dry_run", tenant_id=tenant_id, source=outcome.source,
+        kind=outcome.kind, n_binary_vars=compiled.n_binary_vars,
+    )
+    return {
+        "formulation": _formulation_view(outcome),
+        "ir": outcome.ir.model_dump(mode="json"),
+        "assumptions": list(outcome.ir.assumptions),
+        "warnings": warnings,
+        "compile_preview": {
+            "n_binary_vars": int(compiled.n_binary_vars),
+            "penalty_report": summary["penalty_report"],
+            "verification": summary["verification"],
+        },
+        "usage": {
+            "llm_input_tokens": int(outcome.usage.get("llm_input_tokens") or 0),
+            "llm_output_tokens": int(outcome.usage.get("llm_output_tokens") or 0),
+        },
+    }

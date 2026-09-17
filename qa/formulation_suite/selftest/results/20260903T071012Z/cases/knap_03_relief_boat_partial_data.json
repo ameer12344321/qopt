@@ -1,0 +1,346 @@
+{
+  "id": "knap_03_relief_boat_partial_data",
+  "title": "Relief pallet selection with the item list supplied as data",
+  "category": "template",
+  "template": "knapsack",
+  "expected_kind": [
+    "knapsack"
+  ],
+  "mode": "exact_data",
+  "label": "PASS",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "PASS",
+      "kind": "knapsack",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "priority score plays the role of value"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 6,
+        "feasible_count": 60,
+        "optimum_original_sense": 460.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load item drinking water (weight 650, value 120)",
+          "load item tarpaulins (weight 180, value 55)",
+          "load item medical kits (weight 120, value 140)",
+          "load item generators (weight 500, value 100)",
+          "load item blankets (weight 230, value 45)"
+        ]
+      },
+      "optimum_note": "optimum 460 matches ground truth",
+      "n_binary_vars": 6,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"blankets\", 230.0, 45.0], [\"drinking water\", 650.0, 120.0], [\"generators\", 500.0, 100.0], [\"medical kits\", 120.0, 140.0], [\"rice\", 420.0, 90.0], [\"tarpaulins\", 180.0, 55.0]], 1800.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 1800.0, \"items\": [{\"name\": \"rice\", \"value\": 90.0, \"weight\": 420.0}, {\"name\": \"drinking water\", \"value\": 120.0, \"weight\": 650.0}, {\"name\": \"tarpaulins\", \"value\": 55.0, \"weight\": 180.0}, {\"name\": \"medical kits\", \"value\": 140.0, \"weight\": 120.0}, {\"name\": \"generators\", \"value\": 100.0, \"weight\": 500.0}, {\"name\": \"blankets\", \"value\": 45.0, \"weight\": 230.0}]}, \"kind\": \"knapsack\"}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.014,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "knapsack",
+          "data": {
+            "items": [
+              {
+                "name": "rice",
+                "weight": 420.0,
+                "value": 90.0
+              },
+              {
+                "name": "drinking water",
+                "weight": 650.0,
+                "value": 120.0
+              },
+              {
+                "name": "tarpaulins",
+                "weight": 180.0,
+                "value": 55.0
+              },
+              {
+                "name": "medical kits",
+                "weight": 120.0,
+                "value": 140.0
+              },
+              {
+                "name": "generators",
+                "weight": 500.0,
+                "value": 100.0
+              },
+              {
+                "name": "blankets",
+                "weight": 230.0,
+                "value": 45.0
+              }
+            ],
+            "capacity": 1800.0
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "knapsack",
+          "sense": "minimize",
+          "original_sense": "maximize",
+          "variables": [
+            {
+              "name": "x_0",
+              "meaning": "load item rice (weight 420, value 90)"
+            },
+            {
+              "name": "x_1",
+              "meaning": "load item drinking water (weight 650, value 120)"
+            },
+            {
+              "name": "x_2",
+              "meaning": "load item tarpaulins (weight 180, value 55)"
+            },
+            {
+              "name": "x_3",
+              "meaning": "load item medical kits (weight 120, value 140)"
+            },
+            {
+              "name": "x_4",
+              "meaning": "load item generators (weight 500, value 100)"
+            },
+            {
+              "name": "x_5",
+              "meaning": "load item blankets (weight 230, value 45)"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "x_0",
+                "coef": -90.0
+              },
+              {
+                "var": "x_1",
+                "coef": -120.0
+              },
+              {
+                "var": "x_2",
+                "coef": -55.0
+              },
+              {
+                "var": "x_3",
+                "coef": -140.0
+              },
+              {
+                "var": "x_4",
+                "coef": -100.0
+              },
+              {
+                "var": "x_5",
+                "coef": -45.0
+              }
+            ],
+            "quadratic": [],
+            "constant": -0.0
+          },
+          "constraints": [
+            {
+              "label": "capacity",
+              "type": "linear_le",
+              "terms": [
+                {
+                  "var": "x_0",
+                  "coef": 420.0
+                },
+                {
+                  "var": "x_1",
+                  "coef": 650.0
+                },
+                {
+                  "var": "x_2",
+                  "coef": 180.0
+                },
+                {
+                  "var": "x_3",
+                  "coef": 120.0
+                },
+                {
+                  "var": "x_4",
+                  "coef": 500.0
+                },
+                {
+                  "var": "x_5",
+                  "coef": 230.0
+                }
+              ],
+              "group": null,
+              "rhs": 1800.0,
+              "k": null,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "selection",
+            "labels": {
+              "items": [
+                "rice",
+                "drinking water",
+                "tarpaulins",
+                "medical kits",
+                "generators",
+                "blankets"
+              ],
+              "var_name": "x_{item_index}",
+              "capacity": 1800.0
+            }
+          },
+          "assumptions": [
+            "priority score plays the role of value",
+            "each item is taken whole or not at all (no fractional loading)",
+            "a single capacity limit applies to the total weight"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "priority score plays the role of value",
+          "each item is taken whole or not at all (no fractional loading)",
+          "a single capacity limit applies to the total weight"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 6,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "knapsack",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "priority score plays the role of value"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 6,
+        "feasible_count": 60,
+        "optimum_original_sense": 460.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load item drinking water (weight 650, value 120)",
+          "load item tarpaulins (weight 180, value 55)",
+          "load item medical kits (weight 120, value 140)",
+          "load item generators (weight 500, value 100)",
+          "load item blankets (weight 230, value 45)"
+        ]
+      },
+      "optimum_note": "optimum 460 matches ground truth",
+      "n_binary_vars": 6,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"blankets\", 230.0, 45.0], [\"drinking water\", 650.0, 120.0], [\"generators\", 500.0, 100.0], [\"medical kits\", 120.0, 140.0], [\"rice\", 420.0, 90.0], [\"tarpaulins\", 180.0, 55.0]], 1800.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 1800.0, \"items\": [{\"name\": \"rice\", \"value\": 90.0, \"weight\": 420.0}, {\"name\": \"drinking water\", \"value\": 120.0, \"weight\": 650.0}, {\"name\": \"tarpaulins\", \"value\": 55.0, \"weight\": 180.0}, {\"name\": \"medical kits\", \"value\": 140.0, \"weight\": 120.0}, {\"name\": \"generators\", \"value\": 100.0, \"weight\": 500.0}, {\"name\": \"blankets\", \"value\": 45.0, \"weight\": 230.0}]}, \"kind\": \"knapsack\"}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.015,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "knapsack",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "priority score plays the role of value"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 6,
+        "feasible_count": 60,
+        "optimum_original_sense": 460.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load item drinking water (weight 650, value 120)",
+          "load item tarpaulins (weight 180, value 55)",
+          "load item medical kits (weight 120, value 140)",
+          "load item generators (weight 500, value 100)",
+          "load item blankets (weight 230, value 45)"
+        ]
+      },
+      "optimum_note": "optimum 460 matches ground truth",
+      "n_binary_vars": 6,
+      "warnings": [],
+      "semantic_fingerprint": "[\"knapsack\", [[[\"blankets\", 230.0, 45.0], [\"drinking water\", 650.0, 120.0], [\"generators\", 500.0, 100.0], [\"medical kits\", 120.0, 140.0], [\"rice\", 420.0, 90.0], [\"tarpaulins\", 180.0, 55.0]], 1800.0]]",
+      "cosmetic_fingerprint": "{\"data\": {\"capacity\": 1800.0, \"items\": [{\"name\": \"rice\", \"value\": 90.0, \"weight\": 420.0}, {\"name\": \"drinking water\", \"value\": 120.0, \"weight\": 650.0}, {\"name\": \"tarpaulins\", \"value\": 55.0, \"weight\": 180.0}, {\"name\": \"medical kits\", \"value\": 140.0, \"weight\": 120.0}, {\"name\": \"generators\", \"value\": 100.0, \"weight\": 500.0}, {\"name\": \"blankets\", \"value\": 45.0, \"weight\": 230.0}]}, \"kind\": \"knapsack\"}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.027,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.014,
+    "max": 0.027,
+    "mean": 0.019
+  },
+  "notes": "partial_data pass-through with a non-monetary value unit (priority score)."
+}

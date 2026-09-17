@@ -1,0 +1,18 @@
+--- run 1: MISMATCH ----------------------------------------
+  ! optimum: got 30000, ground truth 115000
+    diff: optimum: got 30000, ground truth 115000
+    brute force: optimum 30000 (minimize), 32 feasible points, chose: Retailer One is served from Klang; Retailer Two is served from Ipoh; Retailer Three is served from Ipoh
+    model-written assumptions: ["a retailer may only be served from a depot that is opened"]
+
+--- run 2: MISMATCH ----------------------------------------
+  ! optimum: got 30000, ground truth 115000
+    diff: optimum: got 30000, ground truth 115000
+    brute force: optimum 30000 (minimize), 32 feasible points, chose: Retailer One is served from Klang; Retailer Two is served from Ipoh; Retailer Three is served from Ipoh
+    model-written assumptions: ["a retailer may only be served from a depot that is opened"]
+
+--- run 3: MISMATCH ----------------------------------------
+  ! optimum: got 30000, ground truth 115000
+    diff: optimum: got 30000, ground truth 115000
+    brute force: optimum 30000 (minimize), 32 feasible points, chose: Retailer One is served from Klang; Retailer Two is served from Ipoh; Retailer Three is served from Ipoh
+    model-written assumptions: ["a retailer may only be served from a depot that is opened"]
+

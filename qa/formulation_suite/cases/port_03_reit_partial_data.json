@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "id": "port_03_reit_partial_data",
+  "title": "k and risk aversion in the text, returns and covariance as data",
+  "category": "template",
+  "template": "portfolio",
+  "request": {
+    "problem_text": "Pick exactly 2 of the four listed REITs to maximise expected return net of risk, using a risk aversion of 1.0. The expected returns and the covariance matrix are attached.",
+    "problem_type": "auto",
+    "data": {
+      "assets": [
+        {
+          "name": "KL Retail REIT",
+          "expected_return": 0.062
+        },
+        {
+          "name": "Johor Industrial REIT",
+          "expected_return": 0.078
+        },
+        {
+          "name": "Penang Hotel REIT",
+          "expected_return": 0.055
+        },
+        {
+          "name": "Sarawak Logistics REIT",
+          "expected_return": 0.091
+        }
+      ],
+      "covariance": [
+        [
+          0.021,
+          0.004,
+          0.006,
+          0.005
+        ],
+        [
+          0.004,
+          0.034,
+          0.003,
+          0.009
+        ],
+        [
+          0.006,
+          0.003,
+          0.017,
+          0.002
+        ],
+        [
+          0.005,
+          0.009,
+          0.002,
+          0.045
+        ]
+      ]
+    },
+    "options": {
+      "llm": "auto"
+    }
+  },
+  "expected": {
+    "kind": [
+      "portfolio"
+    ],
+    "mode": "exact_data",
+    "data": {
+      "assets": [
+        {
+          "name": "KL Retail REIT",
+          "expected_return": 0.062
+        },
+        {
+          "name": "Johor Industrial REIT",
+          "expected_return": 0.078
+        },
+        {
+          "name": "Penang Hotel REIT",
+          "expected_return": 0.055
+        },
+        {
+          "name": "Sarawak Logistics REIT",
+          "expected_return": 0.091
+        }
+      ],
+      "covariance": [
+        [
+          0.021,
+          0.004,
+          0.006,
+          0.005
+        ],
+        [
+          0.004,
+          0.034,
+          0.003,
+          0.009
+        ],
+        [
+          0.006,
+          0.003,
+          0.017,
+          0.002
+        ],
+        [
+          0.005,
+          0.009,
+          0.002,
+          0.045
+        ]
+      ],
+      "budget_k": 2,
+      "risk_aversion": 1.0
+    },
+    "reference_model": null,
+    "assumptions": [
+      "selected REITs are held in equal weight"
+    ],
+    "optimum": 0.08,
+    "optimum_sense": "maximize",
+    "optimum_note": "Penang Hotel + Sarawak Logistics: 0.055+0.091 - 1.0*(0.017+0.045+2*0.002) = 0.080.",
+    "acceptable_error_codes": []
+  },
+  "tolerance": {
+    "coefficient_abs_tol": 1e-09,
+    "order_sensitive": false,
+    "name_match": "casefold"
+  },
+  "must_assume": [],
+  "must_not_invent_numbers": true,
+  "allowed_extra_numbers": [
+    2
+  ],
+  "red_flags": [],
+  "notes": "Mixed source: partial_data supplies the matrix, the text supplies budget_k and risk_aversion. Tests that the model completes partial_data rather than replacing it."
+}

@@ -1,0 +1,26 @@
+{
+  "id": "adv_03_malaysian_lorry",
+  "title": "Malaysian-English/Malay phrasing, thousands separators, RM prefix",
+  "category": "adversarial",
+  "template": "knapsack",
+  "expected_kind": [
+    "knapsack"
+  ],
+  "mode": "exact_data",
+  "label": "NOT RUN",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 0,
+  "runs": [],
+  "tokens": {
+    "input": 0,
+    "output": 0
+  },
+  "latency_s": {
+    "min": null,
+    "max": null,
+    "mean": null
+  },
+  "not_run_reason": "no ANTHROPIC_API_KEY was available in the build session; the server could not be booted in mode=llm",
+  "notes": "ADVERSARIAL (locale). Three separate traps: code-switched Malay, thousands separators ('1,200' must not become 1.2), and 'RM1,850' with no space after the currency symbol. Prompt rule 4 says customer names are preserved exactly, so the Malay item names must survive - a translated name list is a rule-4 violation and is reported as a MISMATCH."
+}

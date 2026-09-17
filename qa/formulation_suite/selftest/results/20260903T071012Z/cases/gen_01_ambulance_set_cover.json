@@ -1,0 +1,429 @@
+{
+  "id": "gen_01_ambulance_set_cover",
+  "title": "Set cover: minimise base cost, every district covered at least once",
+  "category": "generic",
+  "template": "generic",
+  "expected_kind": [
+    "generic"
+  ],
+  "mode": "structural",
+  "label": "UNSTABLE",
+  "unstable": true,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 2,
+  "runs": [
+    {
+      "status": "PASS",
+      "kind": "generic",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "a district is covered if at least one base that serves it is opened"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": false
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 4,
+        "feasible_count": 7,
+        "optimum_original_sense": 7000.0,
+        "sense": "minimize",
+        "argopt_meanings": [
+          "open Base Bravo",
+          "open Base Delta"
+        ]
+      },
+      "optimum_note": "optimum 7000 matches ground truth",
+      "n_binary_vars": 4,
+      "warnings": [],
+      "semantic_fingerprint": "[\"generic\", [\"minimize\", 4, [[0, 5000.0], [1, 4000.0], [2, 6000.0], [3, 3000.0]], [], [[\"linear_ge\", [[0, 1.0], [1, 1.0]], [], 1.0, null], [\"linear_ge\", [[0, 1.0], [3, 1.0]], [], 1.0, null], [\"linear_ge\", [[1, 1.0], [2, 1.0]], [], 1.0, null], [\"linear_ge\", [[2, 1.0], [3, 1.0]], [], 1.0, null]], \"selection\"]]",
+      "cosmetic_fingerprint": "{\"kind\": \"generic\", \"model\": {\"assumptions\": [\"a district is covered if at least one base that serves it is opened\"], \"constraints\": [{\"group\": null, \"k\": null, \"label\": \"cover_batu_lintang\", \"penalty_hint\": null, \"rhs\": 1.0, \"terms\": [{\"coef\": 1.0, \"var\": \"open_alpha\"}, {\"coef\": 1.0, \"var\": \"open_delta\"}], \"type\": \"linear_ge\"}, {\"group\": null, \"k\": null, \"label\": \"cover_padungan\", \"penalty_hint\": null, \"rhs\": 1.0, \"terms\": [{\"coef\": 1.0, \"var\": \"open_alpha\"}, {\"coef\": 1.0, \"var\": \"open_bravo\"}], \"type\": \"linear_ge\"}, {\"group\": null, \"k\": null, \"label\": \"cover_tabuan\", \"penalty_hint\": null, \"rhs\": 1.0, \"terms\": [{\"coef\": 1.0, \"var\": \"open_bravo\"}, {\"coef\": 1.0, \"var\": \"open_charlie\"}], \"type\": \"linear_ge\"}, {\"group\": null, \"k\": null, \"label\": \"cover_matang\", \"penalty_hint\": null, \"rhs\": 1.0, \"terms\": [{\"coef\": 1.0, \"var\": \"open_charlie\"}, {\"coef\": 1.0, \"var\": \"open_delta\"}], \"type\": \"linear_ge\"}], \"decode_spec\": {\"shape\": \"selection\"}, \"objective\": {\"constant\": 0.0, \"linear\": [{\"coef\": 5000.0, \"var\": \"open_alpha\"}, {\"coef\": 4000.0, \"var\": \"open_bravo\"}, {\"coef\": 6000.0, \"var\": \"open_charlie\"}, {\"coef\": 3000.0, \"var\": \"open_delta\"}], \"quadratic\": []}, \"sense\": \"minimize\", \"variables\": [{\"meaning\": \"open Base Alpha\", \"name\": \"open_alpha\"}, {\"meaning\": \"open Base Bravo\", \"name\": \"open_bravo\"}, {\"meaning\": \"open Base Charlie\", \"name\": \"open_charlie\"}, {\"meaning\": \"open Base Delta\", \"name\": \"open_delta\"}]}}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.013,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "generic",
+          "model": {
+            "sense": "minimize",
+            "variables": [
+              {
+                "name": "open_alpha",
+                "meaning": "open Base Alpha"
+              },
+              {
+                "name": "open_bravo",
+                "meaning": "open Base Bravo"
+              },
+              {
+                "name": "open_charlie",
+                "meaning": "open Base Charlie"
+              },
+              {
+                "name": "open_delta",
+                "meaning": "open Base Delta"
+              }
+            ],
+            "objective": {
+              "linear": [
+                {
+                  "var": "open_alpha",
+                  "coef": 5000.0
+                },
+                {
+                  "var": "open_bravo",
+                  "coef": 4000.0
+                },
+                {
+                  "var": "open_charlie",
+                  "coef": 6000.0
+                },
+                {
+                  "var": "open_delta",
+                  "coef": 3000.0
+                }
+              ],
+              "quadratic": [],
+              "constant": 0.0
+            },
+            "constraints": [
+              {
+                "label": "cover_batu_lintang",
+                "type": "linear_ge",
+                "terms": [
+                  {
+                    "var": "open_alpha",
+                    "coef": 1.0
+                  },
+                  {
+                    "var": "open_delta",
+                    "coef": 1.0
+                  }
+                ],
+                "group": null,
+                "rhs": 1.0,
+                "k": null,
+                "penalty_hint": null
+              },
+              {
+                "label": "cover_padungan",
+                "type": "linear_ge",
+                "terms": [
+                  {
+                    "var": "open_alpha",
+                    "coef": 1.0
+                  },
+                  {
+                    "var": "open_bravo",
+                    "coef": 1.0
+                  }
+                ],
+                "group": null,
+                "rhs": 1.0,
+                "k": null,
+                "penalty_hint": null
+              },
+              {
+                "label": "cover_tabuan",
+                "type": "linear_ge",
+                "terms": [
+                  {
+                    "var": "open_bravo",
+                    "coef": 1.0
+                  },
+                  {
+                    "var": "open_charlie",
+                    "coef": 1.0
+                  }
+                ],
+                "group": null,
+                "rhs": 1.0,
+                "k": null,
+                "penalty_hint": null
+              },
+              {
+                "label": "cover_matang",
+                "type": "linear_ge",
+                "terms": [
+                  {
+                    "var": "open_charlie",
+                    "coef": 1.0
+                  },
+                  {
+                    "var": "open_delta",
+                    "coef": 1.0
+                  }
+                ],
+                "group": null,
+                "rhs": 1.0,
+                "k": null,
+                "penalty_hint": null
+              }
+            ],
+            "decode_spec": {
+              "shape": "selection"
+            },
+            "assumptions": [
+              "a district is covered if at least one base that serves it is opened"
+            ]
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "generic",
+          "sense": "minimize",
+          "original_sense": "minimize",
+          "variables": [
+            {
+              "name": "open_alpha",
+              "meaning": "open Base Alpha"
+            },
+            {
+              "name": "open_bravo",
+              "meaning": "open Base Bravo"
+            },
+            {
+              "name": "open_charlie",
+              "meaning": "open Base Charlie"
+            },
+            {
+              "name": "open_delta",
+              "meaning": "open Base Delta"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "open_alpha",
+                "coef": 5000.0
+              },
+              {
+                "var": "open_bravo",
+                "coef": 4000.0
+              },
+              {
+                "var": "open_charlie",
+                "coef": 6000.0
+              },
+              {
+                "var": "open_delta",
+                "coef": 3000.0
+              }
+            ],
+            "quadratic": [],
+            "constant": 0.0
+          },
+          "constraints": [
+            {
+              "label": "cover_batu_lintang",
+              "type": "linear_ge",
+              "terms": [
+                {
+                  "var": "open_alpha",
+                  "coef": 1.0
+                },
+                {
+                  "var": "open_delta",
+                  "coef": 1.0
+                }
+              ],
+              "group": null,
+              "rhs": 1.0,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "cover_padungan",
+              "type": "linear_ge",
+              "terms": [
+                {
+                  "var": "open_alpha",
+                  "coef": 1.0
+                },
+                {
+                  "var": "open_bravo",
+                  "coef": 1.0
+                }
+              ],
+              "group": null,
+              "rhs": 1.0,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "cover_tabuan",
+              "type": "linear_ge",
+              "terms": [
+                {
+                  "var": "open_bravo",
+                  "coef": 1.0
+                },
+                {
+                  "var": "open_charlie",
+                  "coef": 1.0
+                }
+              ],
+              "group": null,
+              "rhs": 1.0,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "cover_matang",
+              "type": "linear_ge",
+              "terms": [
+                {
+                  "var": "open_charlie",
+                  "coef": 1.0
+                },
+                {
+                  "var": "open_delta",
+                  "coef": 1.0
+                }
+              ],
+              "group": null,
+              "rhs": 1.0,
+              "k": null,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "selection",
+            "labels": null
+          },
+          "assumptions": [
+            "a district is covered if at least one base that serves it is opened"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "a district is covered if at least one base that serves it is opened"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 4,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "generic",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "a district is covered if at least one base that serves it is opened"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": false
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 4,
+        "feasible_count": 7,
+        "optimum_original_sense": 7000.0,
+        "sense": "minimize",
+        "argopt_meanings": [
+          "open Base Bravo",
+          "open Base Delta"
+        ]
+      },
+      "optimum_note": "optimum 7000 matches ground truth",
+      "n_binary_vars": 4,
+      "warnings": [],
+      "semantic_fingerprint": "[\"generic\", [\"minimize\", 4, [[0, 5000.0], [1, 4000.0], [2, 6000.0], [3, 3000.0]], [], [[\"linear_ge\", [[0, 1.0], [1, 1.0]], [], 1.0, null], [\"linear_ge\", [[0, 1.0], [3, 1.0]], [], 1.0, null], [\"linear_ge\", [[1, 1.0], [2, 1.0]], [], 1.0, null], [\"linear_ge\", [[2, 1.0], [3, 1.0]], [], 1.0, null]], \"selection\"]]",
+      "cosmetic_fingerprint": "{\"kind\": \"generic\", \"model\": {\"assumptions\": [\"a district is covered if at least one base that serves it is opened\"], \"constraints\": [{\"group\": null, \"k\": null, \"label\": \"cover_batu_lintang\", \"penalty_hint\": null, \"rhs\": 1.0, \"terms\": [{\"coef\": 1.0, \"var\": \"open_alpha\"}, {\"coef\": 1.0, \"var\": \"open_delta\"}], \"type\": \"linear_ge\"}, {\"group\": null, \"k\": null, \"label\": \"cover_padungan\", \"penalty_hint\": null, \"rhs\": 1.0, \"terms\": [{\"coef\": 1.0, \"var\": \"open_alpha\"}, {\"coef\": 1.0, \"var\": \"open_bravo\"}], \"type\": \"linear_ge\"}, {\"group\": null, \"k\": null, \"label\": \"cover_tabuan\", \"penalty_hint\": null, \"rhs\": 1.0, \"terms\": [{\"coef\": 1.0, \"var\": \"open_bravo\"}, {\"coef\": 1.0, \"var\": \"open_charlie\"}], \"type\": \"linear_ge\"}, {\"group\": null, \"k\": null, \"label\": \"cover_matang\", \"penalty_hint\": null, \"rhs\": 1.0, \"terms\": [{\"coef\": 1.0, \"var\": \"open_charlie\"}, {\"coef\": 1.0, \"var\": \"open_delta\"}], \"type\": \"linear_ge\"}], \"decode_spec\": {\"shape\": \"selection\"}, \"objective\": {\"constant\": 0.0, \"linear\": [{\"coef\": 5000.0, \"var\": \"open_alpha\"}, {\"coef\": 4000.0, \"var\": \"open_bravo\"}, {\"coef\": 6000.0, \"var\": \"open_charlie\"}, {\"coef\": 3000.0, \"var\": \"open_delta\"}], \"quadratic\": []}, \"sense\": \"minimize\", \"variables\": [{\"meaning\": \"open Base Alpha\", \"name\": \"open_alpha\"}, {\"meaning\": \"open Base Bravo\", \"name\": \"open_bravo\"}, {\"meaning\": \"open Base Charlie\", \"name\": \"open_charlie\"}, {\"meaning\": \"open Base Delta\", \"name\": \"open_delta\"}]}}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.014,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "generic",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "a district is covered if at least one base that serves it is opened"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": false
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 4,
+        "feasible_count": 7,
+        "optimum_original_sense": 7000.0,
+        "sense": "minimize",
+        "argopt_meanings": [
+          "open Base Bravo",
+          "open Base Delta"
+        ]
+      },
+      "optimum_note": "optimum 7000 matches ground truth",
+      "n_binary_vars": 4,
+      "warnings": [],
+      "semantic_fingerprint": "[\"generic\", [\"minimize\", 4, [[0, 5000.0], [1, 4000.0], [2, 6000.0], [3, 3000.0]], [], [[\"linear_ge\", [[0, 1.0], [1, 1.0]], [], 1.0, null], [\"linear_ge\", [[0, 1.0], [1, 1.0]], [], 1.0, null], [\"linear_ge\", [[0, 1.0], [3, 1.0]], [], 1.0, null], [\"linear_ge\", [[1, 1.0], [2, 1.0]], [], 1.0, null], [\"linear_ge\", [[2, 1.0], [3, 1.0]], [], 1.0, null]], \"selection\"]]",
+      "cosmetic_fingerprint": "{\"kind\": \"generic\", \"model\": {\"assumptions\": [\"a district is covered if at least one base that serves it is opened\"], \"constraints\": [{\"group\": null, \"k\": null, \"label\": \"cover_batu_lintang\", \"penalty_hint\": null, \"rhs\": 1.0, \"terms\": [{\"coef\": 1.0, \"var\": \"open_alpha\"}, {\"coef\": 1.0, \"var\": \"open_delta\"}], \"type\": \"linear_ge\"}, {\"group\": null, \"k\": null, \"label\": \"cover_padungan\", \"penalty_hint\": null, \"rhs\": 1.0, \"terms\": [{\"coef\": 1.0, \"var\": \"open_alpha\"}, {\"coef\": 1.0, \"var\": \"open_bravo\"}], \"type\": \"linear_ge\"}, {\"group\": null, \"k\": null, \"label\": \"cover_tabuan\", \"penalty_hint\": null, \"rhs\": 1.0, \"terms\": [{\"coef\": 1.0, \"var\": \"open_bravo\"}, {\"coef\": 1.0, \"var\": \"open_charlie\"}], \"type\": \"linear_ge\"}, {\"group\": null, \"k\": null, \"label\": \"cover_matang\", \"penalty_hint\": null, \"rhs\": 1.0, \"terms\": [{\"coef\": 1.0, \"var\": \"open_charlie\"}, {\"coef\": 1.0, \"var\": \"open_delta\"}], \"type\": \"linear_ge\"}, {\"group\": null, \"k\": null, \"label\": \"padungan_also_covered\", \"penalty_hint\": null, \"rhs\": 1.0, \"terms\": [{\"coef\": 1.0, \"var\": \"open_alpha\"}, {\"coef\": 1.0, \"var\": \"open_bravo\"}], \"type\": \"linear_ge\"}], \"decode_spec\": {\"shape\": \"selection\"}, \"objective\": {\"constant\": 0.0, \"linear\": [{\"coef\": 5000.0, \"var\": \"open_alpha\"}, {\"coef\": 4000.0, \"var\": \"open_bravo\"}, {\"coef\": 6000.0, \"var\": \"open_charlie\"}, {\"coef\": 3000.0, \"var\": \"open_delta\"}], \"quadratic\": []}, \"sense\": \"minimize\", \"variables\": [{\"meaning\": \"open Base Alpha\", \"name\": \"open_alpha\"}, {\"meaning\": \"open Base Bravo\", \"name\": \"open_bravo\"}, {\"meaning\": \"open Base Charlie\", \"name\": \"open_charlie\"}, {\"meaning\": \"open Base Delta\", \"name\": \"open_delta\"}]}}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.016,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.013,
+    "max": 0.016,
+    "mean": 0.014
+  },
+  "notes": "No template covers 'at least one of' covering constraints, so this must route to generic. Judged by brute-force optimum (7000, Bravo + Delta), so any equivalent variable naming passes."
+}

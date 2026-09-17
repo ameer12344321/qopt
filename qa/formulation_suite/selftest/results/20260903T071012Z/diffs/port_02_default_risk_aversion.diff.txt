@@ -1,0 +1,18 @@
+--- run 1: MISMATCH ----------------------------------------
+  ! assumption missing: none of 'risk aversion', 'risk_aversion'
+  ! assumption missing: none of '0.5'
+    brute force: optimum 0.155 (maximize), 10 feasible points, chose: hold asset Sungai Palm (expected return 0.1); hold asset Kinta Oils (expected return 0.13); hold asset Rompin Green (expected return 0.09)
+    model-written assumptions: ["selected assets are held in equal weight"]
+
+--- run 2: MISMATCH ----------------------------------------
+  ! assumption missing: none of 'risk aversion', 'risk_aversion'
+  ! assumption missing: none of '0.5'
+    brute force: optimum 0.155 (maximize), 10 feasible points, chose: hold asset Sungai Palm (expected return 0.1); hold asset Kinta Oils (expected return 0.13); hold asset Rompin Green (expected return 0.09)
+    model-written assumptions: ["selected assets are held in equal weight"]
+
+--- run 3: MISMATCH ----------------------------------------
+  ! assumption missing: none of 'risk aversion', 'risk_aversion'
+  ! assumption missing: none of '0.5'
+    brute force: optimum 0.155 (maximize), 10 feasible points, chose: hold asset Sungai Palm (expected return 0.1); hold asset Kinta Oils (expected return 0.13); hold asset Rompin Green (expected return 0.09)
+    model-written assumptions: ["selected assets are held in equal weight"]
+

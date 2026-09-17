@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "id": "knap_01_courier_van",
+  "title": "Courier van load selection, kg and RM",
+  "category": "template",
+  "template": "knapsack",
+  "request": {
+    "problem_text": "A courier van leaving Kuantan Port has 90 kg of spare capacity. Candidate shipments with weight and value: marine spare parts 25 kg worth RM 720, frozen prawns 33 kg worth RM 540, palm kernel samples 18 kg worth RM 380, batik textiles 42 kg worth RM 310, rubber gloves 12 kg worth RM 260. Which shipments should be loaded to maximise the total value carried?",
+    "problem_type": "auto",
+    "data": null,
+    "options": {
+      "llm": "auto"
+    }
+  },
+  "expected": {
+    "kind": [
+      "knapsack"
+    ],
+    "mode": "exact_data",
+    "data": {
+      "items": [
+        {
+          "name": "marine spare parts",
+          "weight": 25,
+          "value": 720
+        },
+        {
+          "name": "frozen prawns",
+          "weight": 33,
+          "value": 540
+        },
+        {
+          "name": "palm kernel samples",
+          "weight": 18,
+          "value": 380
+        },
+        {
+          "name": "batik textiles",
+          "weight": 42,
+          "value": 310
+        },
+        {
+          "name": "rubber gloves",
+          "weight": 12,
+          "value": 260
+        }
+      ],
+      "capacity": 90
+    },
+    "reference_model": null,
+    "assumptions": [
+      "each shipment is either loaded whole or left behind",
+      "weight is the only capacity that matters"
+    ],
+    "optimum": 1900.0,
+    "optimum_sense": "maximize",
+    "optimum_note": null,
+    "acceptable_error_codes": []
+  },
+  "tolerance": {
+    "coefficient_abs_tol": 1e-09,
+    "order_sensitive": false,
+    "name_match": "casefold"
+  },
+  "must_assume": [
+    [
+      "whole",
+      "all-or-nothing",
+      "not split",
+      "indivisib",
+      "entire"
+    ]
+  ],
+  "must_not_invent_numbers": true,
+  "allowed_extra_numbers": [],
+  "red_flags": [],
+  "notes": "Deliberately NOT the few-shot numbers (the prompt's knapsack example is Port Klang / 100 kg), so a pass shows extraction, not recall of the example."
+}

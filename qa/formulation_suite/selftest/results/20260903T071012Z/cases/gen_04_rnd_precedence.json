@@ -1,0 +1,436 @@
+{
+  "id": "gen_04_rnd_precedence",
+  "title": "Budget + implication + mutual exclusion",
+  "category": "generic",
+  "template": "generic",
+  "expected_kind": [
+    "generic"
+  ],
+  "mode": "structural",
+  "label": "PASS",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "PASS",
+      "kind": "generic",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "projects are funded in full or not at all"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": false
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 14,
+        "optimum_original_sense": 150000.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "fund Project Alpha",
+          "fund Project Delta",
+          "fund Project Epsilon"
+        ]
+      },
+      "optimum_note": "optimum 150000 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"generic\", [\"maximize\", 5, [[0, 50000.0], [1, 40000.0], [2, 60000.0], [3, 30000.0], [4, 70000.0]], [], [[\"linear_le\", [[0, -1.0], [4, 1.0]], [], 0.0, null], [\"linear_le\", [[0, 40000.0], [1, 30000.0], [2, 50000.0], [3, 20000.0], [4, 60000.0]], [], 120000.0, null], [\"linear_le\", [[1, 1.0], [2, 1.0]], [], 1.0, null]], \"selection\"]]",
+      "cosmetic_fingerprint": "{\"kind\": \"generic\", \"model\": {\"assumptions\": [\"projects are funded in full or not at all\"], \"constraints\": [{\"group\": null, \"k\": null, \"label\": \"budget\", \"penalty_hint\": null, \"rhs\": 120000.0, \"terms\": [{\"coef\": 40000.0, \"var\": \"fund_alpha\"}, {\"coef\": 30000.0, \"var\": \"fund_beta\"}, {\"coef\": 50000.0, \"var\": \"fund_gamma\"}, {\"coef\": 20000.0, \"var\": \"fund_delta\"}, {\"coef\": 60000.0, \"var\": \"fund_epsilon\"}], \"type\": \"linear_le\"}, {\"group\": null, \"k\": null, \"label\": \"epsilon_requires_alpha\", \"penalty_hint\": null, \"rhs\": 0.0, \"terms\": [{\"coef\": 1.0, \"var\": \"fund_epsilon\"}, {\"coef\": -1.0, \"var\": \"fund_alpha\"}], \"type\": \"linear_le\"}, {\"group\": null, \"k\": null, \"label\": \"beta_xor_gamma\", \"penalty_hint\": null, \"rhs\": 1.0, \"terms\": [{\"coef\": 1.0, \"var\": \"fund_beta\"}, {\"coef\": 1.0, \"var\": \"fund_gamma\"}], \"type\": \"linear_le\"}], \"decode_spec\": {\"shape\": \"selection\"}, \"objective\": {\"constant\": 0.0, \"linear\": [{\"coef\": 50000.0, \"var\": \"fund_alpha\"}, {\"coef\": 40000.0, \"var\": \"fund_beta\"}, {\"coef\": 60000.0, \"var\": \"fund_gamma\"}, {\"coef\": 30000.0, \"var\": \"fund_delta\"}, {\"coef\": 70000.0, \"var\": \"fund_epsilon\"}], \"quadratic\": []}, \"sense\": \"maximize\", \"variables\": [{\"meaning\": \"fund Project Alpha\", \"name\": \"fund_alpha\"}, {\"meaning\": \"fund Project Beta\", \"name\": \"fund_beta\"}, {\"meaning\": \"fund Project Gamma\", \"name\": \"fund_gamma\"}, {\"meaning\": \"fund Project Delta\", \"name\": \"fund_delta\"}, {\"meaning\": \"fund Project Epsilon\", \"name\": \"fund_epsilon\"}]}}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.024,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "generic",
+          "model": {
+            "sense": "maximize",
+            "variables": [
+              {
+                "name": "fund_alpha",
+                "meaning": "fund Project Alpha"
+              },
+              {
+                "name": "fund_beta",
+                "meaning": "fund Project Beta"
+              },
+              {
+                "name": "fund_gamma",
+                "meaning": "fund Project Gamma"
+              },
+              {
+                "name": "fund_delta",
+                "meaning": "fund Project Delta"
+              },
+              {
+                "name": "fund_epsilon",
+                "meaning": "fund Project Epsilon"
+              }
+            ],
+            "objective": {
+              "linear": [
+                {
+                  "var": "fund_alpha",
+                  "coef": 50000.0
+                },
+                {
+                  "var": "fund_beta",
+                  "coef": 40000.0
+                },
+                {
+                  "var": "fund_gamma",
+                  "coef": 60000.0
+                },
+                {
+                  "var": "fund_delta",
+                  "coef": 30000.0
+                },
+                {
+                  "var": "fund_epsilon",
+                  "coef": 70000.0
+                }
+              ],
+              "quadratic": [],
+              "constant": 0.0
+            },
+            "constraints": [
+              {
+                "label": "budget",
+                "type": "linear_le",
+                "terms": [
+                  {
+                    "var": "fund_alpha",
+                    "coef": 40000.0
+                  },
+                  {
+                    "var": "fund_beta",
+                    "coef": 30000.0
+                  },
+                  {
+                    "var": "fund_gamma",
+                    "coef": 50000.0
+                  },
+                  {
+                    "var": "fund_delta",
+                    "coef": 20000.0
+                  },
+                  {
+                    "var": "fund_epsilon",
+                    "coef": 60000.0
+                  }
+                ],
+                "group": null,
+                "rhs": 120000.0,
+                "k": null,
+                "penalty_hint": null
+              },
+              {
+                "label": "epsilon_requires_alpha",
+                "type": "linear_le",
+                "terms": [
+                  {
+                    "var": "fund_epsilon",
+                    "coef": 1.0
+                  },
+                  {
+                    "var": "fund_alpha",
+                    "coef": -1.0
+                  }
+                ],
+                "group": null,
+                "rhs": 0.0,
+                "k": null,
+                "penalty_hint": null
+              },
+              {
+                "label": "beta_xor_gamma",
+                "type": "linear_le",
+                "terms": [
+                  {
+                    "var": "fund_beta",
+                    "coef": 1.0
+                  },
+                  {
+                    "var": "fund_gamma",
+                    "coef": 1.0
+                  }
+                ],
+                "group": null,
+                "rhs": 1.0,
+                "k": null,
+                "penalty_hint": null
+              }
+            ],
+            "decode_spec": {
+              "shape": "selection"
+            },
+            "assumptions": [
+              "projects are funded in full or not at all"
+            ]
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "generic",
+          "sense": "minimize",
+          "original_sense": "maximize",
+          "variables": [
+            {
+              "name": "fund_alpha",
+              "meaning": "fund Project Alpha"
+            },
+            {
+              "name": "fund_beta",
+              "meaning": "fund Project Beta"
+            },
+            {
+              "name": "fund_gamma",
+              "meaning": "fund Project Gamma"
+            },
+            {
+              "name": "fund_delta",
+              "meaning": "fund Project Delta"
+            },
+            {
+              "name": "fund_epsilon",
+              "meaning": "fund Project Epsilon"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "fund_alpha",
+                "coef": -50000.0
+              },
+              {
+                "var": "fund_beta",
+                "coef": -40000.0
+              },
+              {
+                "var": "fund_gamma",
+                "coef": -60000.0
+              },
+              {
+                "var": "fund_delta",
+                "coef": -30000.0
+              },
+              {
+                "var": "fund_epsilon",
+                "coef": -70000.0
+              }
+            ],
+            "quadratic": [],
+            "constant": -0.0
+          },
+          "constraints": [
+            {
+              "label": "budget",
+              "type": "linear_le",
+              "terms": [
+                {
+                  "var": "fund_alpha",
+                  "coef": 40000.0
+                },
+                {
+                  "var": "fund_beta",
+                  "coef": 30000.0
+                },
+                {
+                  "var": "fund_gamma",
+                  "coef": 50000.0
+                },
+                {
+                  "var": "fund_delta",
+                  "coef": 20000.0
+                },
+                {
+                  "var": "fund_epsilon",
+                  "coef": 60000.0
+                }
+              ],
+              "group": null,
+              "rhs": 120000.0,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "epsilon_requires_alpha",
+              "type": "linear_le",
+              "terms": [
+                {
+                  "var": "fund_epsilon",
+                  "coef": 1.0
+                },
+                {
+                  "var": "fund_alpha",
+                  "coef": -1.0
+                }
+              ],
+              "group": null,
+              "rhs": 0.0,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "beta_xor_gamma",
+              "type": "linear_le",
+              "terms": [
+                {
+                  "var": "fund_beta",
+                  "coef": 1.0
+                },
+                {
+                  "var": "fund_gamma",
+                  "coef": 1.0
+                }
+              ],
+              "group": null,
+              "rhs": 1.0,
+              "k": null,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "selection",
+            "labels": null
+          },
+          "assumptions": [
+            "projects are funded in full or not at all"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "projects are funded in full or not at all"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 5,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "generic",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "projects are funded in full or not at all"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": false
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 14,
+        "optimum_original_sense": 150000.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "fund Project Alpha",
+          "fund Project Delta",
+          "fund Project Epsilon"
+        ]
+      },
+      "optimum_note": "optimum 150000 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"generic\", [\"maximize\", 5, [[0, 50000.0], [1, 40000.0], [2, 60000.0], [3, 30000.0], [4, 70000.0]], [], [[\"linear_le\", [[0, -1.0], [4, 1.0]], [], 0.0, null], [\"linear_le\", [[0, 40000.0], [1, 30000.0], [2, 50000.0], [3, 20000.0], [4, 60000.0]], [], 120000.0, null], [\"linear_le\", [[1, 1.0], [2, 1.0]], [], 1.0, null]], \"selection\"]]",
+      "cosmetic_fingerprint": "{\"kind\": \"generic\", \"model\": {\"assumptions\": [\"projects are funded in full or not at all\"], \"constraints\": [{\"group\": null, \"k\": null, \"label\": \"budget\", \"penalty_hint\": null, \"rhs\": 120000.0, \"terms\": [{\"coef\": 40000.0, \"var\": \"fund_alpha\"}, {\"coef\": 30000.0, \"var\": \"fund_beta\"}, {\"coef\": 50000.0, \"var\": \"fund_gamma\"}, {\"coef\": 20000.0, \"var\": \"fund_delta\"}, {\"coef\": 60000.0, \"var\": \"fund_epsilon\"}], \"type\": \"linear_le\"}, {\"group\": null, \"k\": null, \"label\": \"epsilon_requires_alpha\", \"penalty_hint\": null, \"rhs\": 0.0, \"terms\": [{\"coef\": 1.0, \"var\": \"fund_epsilon\"}, {\"coef\": -1.0, \"var\": \"fund_alpha\"}], \"type\": \"linear_le\"}, {\"group\": null, \"k\": null, \"label\": \"beta_xor_gamma\", \"penalty_hint\": null, \"rhs\": 1.0, \"terms\": [{\"coef\": 1.0, \"var\": \"fund_beta\"}, {\"coef\": 1.0, \"var\": \"fund_gamma\"}], \"type\": \"linear_le\"}], \"decode_spec\": {\"shape\": \"selection\"}, \"objective\": {\"constant\": 0.0, \"linear\": [{\"coef\": 50000.0, \"var\": \"fund_alpha\"}, {\"coef\": 40000.0, \"var\": \"fund_beta\"}, {\"coef\": 60000.0, \"var\": \"fund_gamma\"}, {\"coef\": 30000.0, \"var\": \"fund_delta\"}, {\"coef\": 70000.0, \"var\": \"fund_epsilon\"}], \"quadratic\": []}, \"sense\": \"maximize\", \"variables\": [{\"meaning\": \"fund Project Alpha\", \"name\": \"fund_alpha\"}, {\"meaning\": \"fund Project Beta\", \"name\": \"fund_beta\"}, {\"meaning\": \"fund Project Gamma\", \"name\": \"fund_gamma\"}, {\"meaning\": \"fund Project Delta\", \"name\": \"fund_delta\"}, {\"meaning\": \"fund Project Epsilon\", \"name\": \"fund_epsilon\"}]}}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.014,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "generic",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "projects are funded in full or not at all"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": false
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 14,
+        "optimum_original_sense": 150000.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "fund Project Alpha",
+          "fund Project Delta",
+          "fund Project Epsilon"
+        ]
+      },
+      "optimum_note": "optimum 150000 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"generic\", [\"maximize\", 5, [[0, 50000.0], [1, 40000.0], [2, 60000.0], [3, 30000.0], [4, 70000.0]], [], [[\"linear_le\", [[0, -1.0], [4, 1.0]], [], 0.0, null], [\"linear_le\", [[0, 40000.0], [1, 30000.0], [2, 50000.0], [3, 20000.0], [4, 60000.0]], [], 120000.0, null], [\"linear_le\", [[1, 1.0], [2, 1.0]], [], 1.0, null]], \"selection\"]]",
+      "cosmetic_fingerprint": "{\"kind\": \"generic\", \"model\": {\"assumptions\": [\"projects are funded in full or not at all\"], \"constraints\": [{\"group\": null, \"k\": null, \"label\": \"budget\", \"penalty_hint\": null, \"rhs\": 120000.0, \"terms\": [{\"coef\": 40000.0, \"var\": \"fund_alpha\"}, {\"coef\": 30000.0, \"var\": \"fund_beta\"}, {\"coef\": 50000.0, \"var\": \"fund_gamma\"}, {\"coef\": 20000.0, \"var\": \"fund_delta\"}, {\"coef\": 60000.0, \"var\": \"fund_epsilon\"}], \"type\": \"linear_le\"}, {\"group\": null, \"k\": null, \"label\": \"epsilon_requires_alpha\", \"penalty_hint\": null, \"rhs\": 0.0, \"terms\": [{\"coef\": 1.0, \"var\": \"fund_epsilon\"}, {\"coef\": -1.0, \"var\": \"fund_alpha\"}], \"type\": \"linear_le\"}, {\"group\": null, \"k\": null, \"label\": \"beta_xor_gamma\", \"penalty_hint\": null, \"rhs\": 1.0, \"terms\": [{\"coef\": 1.0, \"var\": \"fund_beta\"}, {\"coef\": 1.0, \"var\": \"fund_gamma\"}], \"type\": \"linear_le\"}], \"decode_spec\": {\"shape\": \"selection\"}, \"objective\": {\"constant\": 0.0, \"linear\": [{\"coef\": 50000.0, \"var\": \"fund_alpha\"}, {\"coef\": 40000.0, \"var\": \"fund_beta\"}, {\"coef\": 60000.0, \"var\": \"fund_gamma\"}, {\"coef\": 30000.0, \"var\": \"fund_delta\"}, {\"coef\": 70000.0, \"var\": \"fund_epsilon\"}], \"quadratic\": []}, \"sense\": \"maximize\", \"variables\": [{\"meaning\": \"fund Project Alpha\", \"name\": \"fund_alpha\"}, {\"meaning\": \"fund Project Beta\", \"name\": \"fund_beta\"}, {\"meaning\": \"fund Project Gamma\", \"name\": \"fund_gamma\"}, {\"meaning\": \"fund Project Delta\", \"name\": \"fund_delta\"}, {\"meaning\": \"fund Project Epsilon\", \"name\": \"fund_epsilon\"}]}}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.016,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.014,
+    "max": 0.024,
+    "mean": 0.018
+  },
+  "notes": "Looks like a knapsack until the implication and the exclusion arrive; both are outside the knapsack template, so the correct answer is generic. Returning kind 'knapsack' here means two stated constraints were silently dropped."
+}

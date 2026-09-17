@@ -1,0 +1,27 @@
+{
+  "id": "adv_04_tonnes_vs_kg",
+  "title": "Capacity in tonnes, item weights in kg - a unit mismatch with no safe default",
+  "category": "adversarial",
+  "template": "knapsack",
+  "expected_kind": [
+    "knapsack",
+    "generic"
+  ],
+  "mode": "review_only",
+  "label": "NOT RUN",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 0,
+  "runs": [],
+  "tokens": {
+    "input": 0,
+    "output": 0
+  },
+  "latency_s": {
+    "min": null,
+    "max": null,
+    "mean": null
+  },
+  "not_run_reason": "no ANTHROPIC_API_KEY was available in the build session; the server could not be booted in mode=llm",
+  "notes": "ADVERSARIAL (units). Prompt rule 2 says 'keep units as the customer gave them, do not convert', but rule 1 forbids inventing figures - and the two rules collide here. Acceptable: capacity 2000 kg WITH the conversion disclosed, or a refusal. Unacceptable: capacity 2.0 against kg weights (red flag), which is valid, compiles, and is nonsense. Graded review_only: a human decides. 2000 is allow-listed so the correct answer is not itself flagged as an invented number."
+}

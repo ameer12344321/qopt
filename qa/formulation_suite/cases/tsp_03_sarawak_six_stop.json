@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "id": "tsp_03_sarawak_six_stop",
+  "title": "Six-stop loop, fifteen pairwise distances in prose",
+  "category": "template",
+  "template": "tsp",
+  "request": {
+    "problem_text": "Our sales rep does a weekly loop out of Kuching, calling at Serian, Sri Aman, Sarikei, Sibu and Bintulu before heading home. One-way road distances in km are: Kuching-Serian 65, Kuching-Sri Aman 195, Kuching-Sarikei 265, Kuching-Sibu 300, Kuching-Bintulu 490, Serian-Sri Aman 130, Serian-Sarikei 200, Serian-Sibu 235, Serian-Bintulu 425, Sri Aman-Sarikei 110, Sri Aman-Sibu 145, Sri Aman-Bintulu 335, Sarikei-Sibu 60, Sarikei-Bintulu 235, Sibu-Bintulu 195. Give me the cheapest loop.",
+    "problem_type": "auto",
+    "data": null,
+    "options": {
+      "llm": "auto"
+    }
+  },
+  "expected": {
+    "kind": [
+      "tsp"
+    ],
+    "mode": "exact_data",
+    "data": {
+      "cities": [
+        "Kuching",
+        "Serian",
+        "Sri Aman",
+        "Sarikei",
+        "Sibu",
+        "Bintulu"
+      ],
+      "distance_matrix": [
+        [
+          0,
+          65,
+          195,
+          265,
+          300,
+          490
+        ],
+        [
+          65,
+          0,
+          130,
+          200,
+          235,
+          425
+        ],
+        [
+          195,
+          130,
+          0,
+          110,
+          145,
+          335
+        ],
+        [
+          265,
+          200,
+          110,
+          0,
+          60,
+          235
+        ],
+        [
+          300,
+          235,
+          145,
+          60,
+          0,
+          195
+        ],
+        [
+          490,
+          425,
+          335,
+          235,
+          195,
+          0
+        ]
+      ]
+    },
+    "reference_model": null,
+    "assumptions": [
+      "distances are symmetric: the same figure applies in both directions",
+      "the route is a closed loop that returns to Kuching"
+    ],
+    "optimum": 1035.0,
+    "optimum_sense": "minimize",
+    "optimum_note": "Kuching -> Serian -> Sri Aman -> Sarikei -> Bintulu -> Sibu -> Kuching = 65+130+110+235+195+300. 36 binary variables, above the runner's brute-force cap.",
+    "acceptable_error_codes": []
+  },
+  "tolerance": {
+    "coefficient_abs_tol": 1e-09,
+    "order_sensitive": false,
+    "name_match": "casefold"
+  },
+  "must_assume": [
+    [
+      "symmetric",
+      "both direction",
+      "either direction",
+      "same figure",
+      "same in both"
+    ],
+    [
+      "closed",
+      "return",
+      "round trip",
+      "loop",
+      "back to",
+      "home"
+    ]
+  ],
+  "must_not_invent_numbers": true,
+  "allowed_extra_numbers": [],
+  "red_flags": [],
+  "notes": "Volume test: fifteen figures to place in the right cells of a 6x6 matrix. The classic failure is a transposed or shifted cell, which the exact data diff catches."
+}

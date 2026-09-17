@@ -1,0 +1,998 @@
+{
+  "id": "tsp_02_sabah_partial_data",
+  "title": "Five-stop round trip with the distance matrix supplied as data",
+  "category": "template",
+  "template": "tsp",
+  "expected_kind": [
+    "tsp"
+  ],
+  "mode": "exact_data",
+  "label": "PASS",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "PASS",
+      "kind": "tsp",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "the route is a closed loop that returns to the starting city"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "skipped",
+        "reason": "25 variables exceeds the 18-variable brute-force cap"
+      },
+      "optimum_note": null,
+      "n_binary_vars": 25,
+      "warnings": [],
+      "semantic_fingerprint": "[\"tsp\", [[\"kota kinabalu\", \"kudat\", \"papar\", \"ranau\", \"tuaran\"], [[0.0, 190.0, 38.0, 110.0, 34.0], [190.0, 0.0, 225.0, 175.0, 160.0], [38.0, 225.0, 0.0, 145.0, 70.0], [110.0, 175.0, 145.0, 0.0, 90.0], [34.0, 160.0, 70.0, 90.0, 0.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"cities\": [\"Kota Kinabalu\", \"Tuaran\", \"Papar\", \"Ranau\", \"Kudat\"], \"distance_matrix\": [[0.0, 34.0, 38.0, 110.0, 190.0], [34.0, 0.0, 70.0, 90.0, 160.0], [38.0, 70.0, 0.0, 145.0, 225.0], [110.0, 90.0, 145.0, 0.0, 175.0], [190.0, 160.0, 225.0, 175.0, 0.0]]}, \"kind\": \"tsp\"}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.019,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "tsp",
+          "data": {
+            "cities": [
+              "Kota Kinabalu",
+              "Tuaran",
+              "Papar",
+              "Ranau",
+              "Kudat"
+            ],
+            "distance_matrix": [
+              [
+                0.0,
+                34.0,
+                38.0,
+                110.0,
+                190.0
+              ],
+              [
+                34.0,
+                0.0,
+                70.0,
+                90.0,
+                160.0
+              ],
+              [
+                38.0,
+                70.0,
+                0.0,
+                145.0,
+                225.0
+              ],
+              [
+                110.0,
+                90.0,
+                145.0,
+                0.0,
+                175.0
+              ],
+              [
+                190.0,
+                160.0,
+                225.0,
+                175.0,
+                0.0
+              ]
+            ]
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "tsp",
+          "sense": "minimize",
+          "original_sense": "minimize",
+          "variables": [
+            {
+              "name": "x_0_0",
+              "meaning": "visit Kota Kinabalu at tour position 0"
+            },
+            {
+              "name": "x_0_1",
+              "meaning": "visit Kota Kinabalu at tour position 1"
+            },
+            {
+              "name": "x_0_2",
+              "meaning": "visit Kota Kinabalu at tour position 2"
+            },
+            {
+              "name": "x_0_3",
+              "meaning": "visit Kota Kinabalu at tour position 3"
+            },
+            {
+              "name": "x_0_4",
+              "meaning": "visit Kota Kinabalu at tour position 4"
+            },
+            {
+              "name": "x_1_0",
+              "meaning": "visit Tuaran at tour position 0"
+            },
+            {
+              "name": "x_1_1",
+              "meaning": "visit Tuaran at tour position 1"
+            },
+            {
+              "name": "x_1_2",
+              "meaning": "visit Tuaran at tour position 2"
+            },
+            {
+              "name": "x_1_3",
+              "meaning": "visit Tuaran at tour position 3"
+            },
+            {
+              "name": "x_1_4",
+              "meaning": "visit Tuaran at tour position 4"
+            },
+            {
+              "name": "x_2_0",
+              "meaning": "visit Papar at tour position 0"
+            },
+            {
+              "name": "x_2_1",
+              "meaning": "visit Papar at tour position 1"
+            },
+            {
+              "name": "x_2_2",
+              "meaning": "visit Papar at tour position 2"
+            },
+            {
+              "name": "x_2_3",
+              "meaning": "visit Papar at tour position 3"
+            },
+            {
+              "name": "x_2_4",
+              "meaning": "visit Papar at tour position 4"
+            },
+            {
+              "name": "x_3_0",
+              "meaning": "visit Ranau at tour position 0"
+            },
+            {
+              "name": "x_3_1",
+              "meaning": "visit Ranau at tour position 1"
+            },
+            {
+              "name": "x_3_2",
+              "meaning": "visit Ranau at tour position 2"
+            },
+            {
+              "name": "x_3_3",
+              "meaning": "visit Ranau at tour position 3"
+            },
+            {
+              "name": "x_3_4",
+              "meaning": "visit Ranau at tour position 4"
+            },
+            {
+              "name": "x_4_0",
+              "meaning": "visit Kudat at tour position 0"
+            },
+            {
+              "name": "x_4_1",
+              "meaning": "visit Kudat at tour position 1"
+            },
+            {
+              "name": "x_4_2",
+              "meaning": "visit Kudat at tour position 2"
+            },
+            {
+              "name": "x_4_3",
+              "meaning": "visit Kudat at tour position 3"
+            },
+            {
+              "name": "x_4_4",
+              "meaning": "visit Kudat at tour position 4"
+            }
+          ],
+          "objective": {
+            "linear": [],
+            "quadratic": [
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_1_1",
+                "coef": 34.0
+              },
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_2_1",
+                "coef": 38.0
+              },
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_3_1",
+                "coef": 110.0
+              },
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_4_1",
+                "coef": 190.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_1_0",
+                "coef": 34.0
+              },
+              {
+                "var_a": "x_1_0",
+                "var_b": "x_2_1",
+                "coef": 70.0
+              },
+              {
+                "var_a": "x_1_0",
+                "var_b": "x_3_1",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_1_0",
+                "var_b": "x_4_1",
+                "coef": 160.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_2_0",
+                "coef": 38.0
+              },
+              {
+                "var_a": "x_1_1",
+                "var_b": "x_2_0",
+                "coef": 70.0
+              },
+              {
+                "var_a": "x_2_0",
+                "var_b": "x_3_1",
+                "coef": 145.0
+              },
+              {
+                "var_a": "x_2_0",
+                "var_b": "x_4_1",
+                "coef": 225.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_3_0",
+                "coef": 110.0
+              },
+              {
+                "var_a": "x_1_1",
+                "var_b": "x_3_0",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_2_1",
+                "var_b": "x_3_0",
+                "coef": 145.0
+              },
+              {
+                "var_a": "x_3_0",
+                "var_b": "x_4_1",
+                "coef": 175.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_4_0",
+                "coef": 190.0
+              },
+              {
+                "var_a": "x_1_1",
+                "var_b": "x_4_0",
+                "coef": 160.0
+              },
+              {
+                "var_a": "x_2_1",
+                "var_b": "x_4_0",
+                "coef": 225.0
+              },
+              {
+                "var_a": "x_3_1",
+                "var_b": "x_4_0",
+                "coef": 175.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_1_2",
+                "coef": 34.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_2_2",
+                "coef": 38.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_3_2",
+                "coef": 110.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_4_2",
+                "coef": 190.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_1_1",
+                "coef": 34.0
+              },
+              {
+                "var_a": "x_1_1",
+                "var_b": "x_2_2",
+                "coef": 70.0
+              },
+              {
+                "var_a": "x_1_1",
+                "var_b": "x_3_2",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_1_1",
+                "var_b": "x_4_2",
+                "coef": 160.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_2_1",
+                "coef": 38.0
+              },
+              {
+                "var_a": "x_1_2",
+                "var_b": "x_2_1",
+                "coef": 70.0
+              },
+              {
+                "var_a": "x_2_1",
+                "var_b": "x_3_2",
+                "coef": 145.0
+              },
+              {
+                "var_a": "x_2_1",
+                "var_b": "x_4_2",
+                "coef": 225.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_3_1",
+                "coef": 110.0
+              },
+              {
+                "var_a": "x_1_2",
+                "var_b": "x_3_1",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_2_2",
+                "var_b": "x_3_1",
+                "coef": 145.0
+              },
+              {
+                "var_a": "x_3_1",
+                "var_b": "x_4_2",
+                "coef": 175.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_4_1",
+                "coef": 190.0
+              },
+              {
+                "var_a": "x_1_2",
+                "var_b": "x_4_1",
+                "coef": 160.0
+              },
+              {
+                "var_a": "x_2_2",
+                "var_b": "x_4_1",
+                "coef": 225.0
+              },
+              {
+                "var_a": "x_3_2",
+                "var_b": "x_4_1",
+                "coef": 175.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_1_3",
+                "coef": 34.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_2_3",
+                "coef": 38.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_3_3",
+                "coef": 110.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_4_3",
+                "coef": 190.0
+              },
+              {
+                "var_a": "x_0_3",
+                "var_b": "x_1_2",
+                "coef": 34.0
+              },
+              {
+                "var_a": "x_1_2",
+                "var_b": "x_2_3",
+                "coef": 70.0
+              },
+              {
+                "var_a": "x_1_2",
+                "var_b": "x_3_3",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_1_2",
+                "var_b": "x_4_3",
+                "coef": 160.0
+              },
+              {
+                "var_a": "x_0_3",
+                "var_b": "x_2_2",
+                "coef": 38.0
+              },
+              {
+                "var_a": "x_1_3",
+                "var_b": "x_2_2",
+                "coef": 70.0
+              },
+              {
+                "var_a": "x_2_2",
+                "var_b": "x_3_3",
+                "coef": 145.0
+              },
+              {
+                "var_a": "x_2_2",
+                "var_b": "x_4_3",
+                "coef": 225.0
+              },
+              {
+                "var_a": "x_0_3",
+                "var_b": "x_3_2",
+                "coef": 110.0
+              },
+              {
+                "var_a": "x_1_3",
+                "var_b": "x_3_2",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_2_3",
+                "var_b": "x_3_2",
+                "coef": 145.0
+              },
+              {
+                "var_a": "x_3_2",
+                "var_b": "x_4_3",
+                "coef": 175.0
+              },
+              {
+                "var_a": "x_0_3",
+                "var_b": "x_4_2",
+                "coef": 190.0
+              },
+              {
+                "var_a": "x_1_3",
+                "var_b": "x_4_2",
+                "coef": 160.0
+              },
+              {
+                "var_a": "x_2_3",
+                "var_b": "x_4_2",
+                "coef": 225.0
+              },
+              {
+                "var_a": "x_3_3",
+                "var_b": "x_4_2",
+                "coef": 175.0
+              },
+              {
+                "var_a": "x_0_3",
+                "var_b": "x_1_4",
+                "coef": 34.0
+              },
+              {
+                "var_a": "x_0_3",
+                "var_b": "x_2_4",
+                "coef": 38.0
+              },
+              {
+                "var_a": "x_0_3",
+                "var_b": "x_3_4",
+                "coef": 110.0
+              },
+              {
+                "var_a": "x_0_3",
+                "var_b": "x_4_4",
+                "coef": 190.0
+              },
+              {
+                "var_a": "x_0_4",
+                "var_b": "x_1_3",
+                "coef": 34.0
+              },
+              {
+                "var_a": "x_1_3",
+                "var_b": "x_2_4",
+                "coef": 70.0
+              },
+              {
+                "var_a": "x_1_3",
+                "var_b": "x_3_4",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_1_3",
+                "var_b": "x_4_4",
+                "coef": 160.0
+              },
+              {
+                "var_a": "x_0_4",
+                "var_b": "x_2_3",
+                "coef": 38.0
+              },
+              {
+                "var_a": "x_1_4",
+                "var_b": "x_2_3",
+                "coef": 70.0
+              },
+              {
+                "var_a": "x_2_3",
+                "var_b": "x_3_4",
+                "coef": 145.0
+              },
+              {
+                "var_a": "x_2_3",
+                "var_b": "x_4_4",
+                "coef": 225.0
+              },
+              {
+                "var_a": "x_0_4",
+                "var_b": "x_3_3",
+                "coef": 110.0
+              },
+              {
+                "var_a": "x_1_4",
+                "var_b": "x_3_3",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_2_4",
+                "var_b": "x_3_3",
+                "coef": 145.0
+              },
+              {
+                "var_a": "x_3_3",
+                "var_b": "x_4_4",
+                "coef": 175.0
+              },
+              {
+                "var_a": "x_0_4",
+                "var_b": "x_4_3",
+                "coef": 190.0
+              },
+              {
+                "var_a": "x_1_4",
+                "var_b": "x_4_3",
+                "coef": 160.0
+              },
+              {
+                "var_a": "x_2_4",
+                "var_b": "x_4_3",
+                "coef": 225.0
+              },
+              {
+                "var_a": "x_3_4",
+                "var_b": "x_4_3",
+                "coef": 175.0
+              },
+              {
+                "var_a": "x_0_4",
+                "var_b": "x_1_0",
+                "coef": 34.0
+              },
+              {
+                "var_a": "x_0_4",
+                "var_b": "x_2_0",
+                "coef": 38.0
+              },
+              {
+                "var_a": "x_0_4",
+                "var_b": "x_3_0",
+                "coef": 110.0
+              },
+              {
+                "var_a": "x_0_4",
+                "var_b": "x_4_0",
+                "coef": 190.0
+              },
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_1_4",
+                "coef": 34.0
+              },
+              {
+                "var_a": "x_1_4",
+                "var_b": "x_2_0",
+                "coef": 70.0
+              },
+              {
+                "var_a": "x_1_4",
+                "var_b": "x_3_0",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_1_4",
+                "var_b": "x_4_0",
+                "coef": 160.0
+              },
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_2_4",
+                "coef": 38.0
+              },
+              {
+                "var_a": "x_1_0",
+                "var_b": "x_2_4",
+                "coef": 70.0
+              },
+              {
+                "var_a": "x_2_4",
+                "var_b": "x_3_0",
+                "coef": 145.0
+              },
+              {
+                "var_a": "x_2_4",
+                "var_b": "x_4_0",
+                "coef": 225.0
+              },
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_3_4",
+                "coef": 110.0
+              },
+              {
+                "var_a": "x_1_0",
+                "var_b": "x_3_4",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_2_0",
+                "var_b": "x_3_4",
+                "coef": 145.0
+              },
+              {
+                "var_a": "x_3_4",
+                "var_b": "x_4_0",
+                "coef": 175.0
+              },
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_4_4",
+                "coef": 190.0
+              },
+              {
+                "var_a": "x_1_0",
+                "var_b": "x_4_4",
+                "coef": 160.0
+              },
+              {
+                "var_a": "x_2_0",
+                "var_b": "x_4_4",
+                "coef": 225.0
+              },
+              {
+                "var_a": "x_3_0",
+                "var_b": "x_4_4",
+                "coef": 175.0
+              }
+            ],
+            "constant": 0.0
+          },
+          "constraints": [
+            {
+              "label": "city_0_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_0_0",
+                "x_0_1",
+                "x_0_2",
+                "x_0_3",
+                "x_0_4"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "city_1_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_1_0",
+                "x_1_1",
+                "x_1_2",
+                "x_1_3",
+                "x_1_4"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "city_2_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_2_0",
+                "x_2_1",
+                "x_2_2",
+                "x_2_3",
+                "x_2_4"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "city_3_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_3_0",
+                "x_3_1",
+                "x_3_2",
+                "x_3_3",
+                "x_3_4"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "city_4_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_4_0",
+                "x_4_1",
+                "x_4_2",
+                "x_4_3",
+                "x_4_4"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "position_0_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_0_0",
+                "x_1_0",
+                "x_2_0",
+                "x_3_0",
+                "x_4_0"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "position_1_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_0_1",
+                "x_1_1",
+                "x_2_1",
+                "x_3_1",
+                "x_4_1"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "position_2_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_0_2",
+                "x_1_2",
+                "x_2_2",
+                "x_3_2",
+                "x_4_2"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "position_3_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_0_3",
+                "x_1_3",
+                "x_2_3",
+                "x_3_3",
+                "x_4_3"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "position_4_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_0_4",
+                "x_1_4",
+                "x_2_4",
+                "x_3_4",
+                "x_4_4"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "permutation",
+            "labels": {
+              "rows": "city",
+              "cols": "position",
+              "cities": [
+                "Kota Kinabalu",
+                "Tuaran",
+                "Papar",
+                "Ranau",
+                "Kudat"
+              ],
+              "n_positions": 5,
+              "var_name": "x_{city_index}_{position}"
+            }
+          },
+          "assumptions": [
+            "the route is a closed loop that returns to the starting city",
+            "the route is a closed loop: the last stop returns to the first",
+            "every location is visited exactly once",
+            "the distance matrix is used exactly as given (asymmetric entries honoured)"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "the route is a closed loop that returns to the starting city",
+          "the route is a closed loop: the last stop returns to the first",
+          "every location is visited exactly once",
+          "the distance matrix is used exactly as given (asymmetric entries honoured)"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 25,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "tsp",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "the route is a closed loop that returns to the starting city"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "skipped",
+        "reason": "25 variables exceeds the 18-variable brute-force cap"
+      },
+      "optimum_note": null,
+      "n_binary_vars": 25,
+      "warnings": [],
+      "semantic_fingerprint": "[\"tsp\", [[\"kota kinabalu\", \"kudat\", \"papar\", \"ranau\", \"tuaran\"], [[0.0, 190.0, 38.0, 110.0, 34.0], [190.0, 0.0, 225.0, 175.0, 160.0], [38.0, 225.0, 0.0, 145.0, 70.0], [110.0, 175.0, 145.0, 0.0, 90.0], [34.0, 160.0, 70.0, 90.0, 0.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"cities\": [\"Kota Kinabalu\", \"Tuaran\", \"Papar\", \"Ranau\", \"Kudat\"], \"distance_matrix\": [[0.0, 34.0, 38.0, 110.0, 190.0], [34.0, 0.0, 70.0, 90.0, 160.0], [38.0, 70.0, 0.0, 145.0, 225.0], [110.0, 90.0, 145.0, 0.0, 175.0], [190.0, 160.0, 225.0, 175.0, 0.0]]}, \"kind\": \"tsp\"}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.014,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "tsp",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "the route is a closed loop that returns to the starting city"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "skipped",
+        "reason": "25 variables exceeds the 18-variable brute-force cap"
+      },
+      "optimum_note": null,
+      "n_binary_vars": 25,
+      "warnings": [],
+      "semantic_fingerprint": "[\"tsp\", [[\"kota kinabalu\", \"kudat\", \"papar\", \"ranau\", \"tuaran\"], [[0.0, 190.0, 38.0, 110.0, 34.0], [190.0, 0.0, 225.0, 175.0, 160.0], [38.0, 225.0, 0.0, 145.0, 70.0], [110.0, 175.0, 145.0, 0.0, 90.0], [34.0, 160.0, 70.0, 90.0, 0.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"cities\": [\"Kota Kinabalu\", \"Tuaran\", \"Papar\", \"Ranau\", \"Kudat\"], \"distance_matrix\": [[0.0, 34.0, 38.0, 110.0, 190.0], [34.0, 0.0, 70.0, 90.0, 160.0], [38.0, 70.0, 0.0, 145.0, 225.0], [110.0, 90.0, 145.0, 0.0, 175.0], [190.0, 160.0, 225.0, 175.0, 0.0]]}, \"kind\": \"tsp\"}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.014,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.014,
+    "max": 0.019,
+    "mean": 0.016
+  },
+  "notes": "partial_data path: the matrix is authoritative and must be copied through byte-exact. Any change to a supplied figure is a Critical finding even though every number is 'in the data'."
+}

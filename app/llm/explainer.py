@@ -1,0 +1,435 @@
+"""Stage 6 EXPLAIN (SPEC section 3 stage 6).
+
+* LLM path: one plain-text call given problem_text + the machine payload,
+  then the **numeral post-check** — every number token in the prose must be
+  present in the payload (solution + objective_value + kpis + quality +
+  violations) rendered at 0-4 decimal precisions; any miss discards the prose
+  and uses the template's deterministic renderer (or the generic renderer
+  when there is no template), with a warning.
+* Any exception anywhere -> deterministic renderer.  ``explain`` never raises.
+* The caveat sentence is appended by code (never LLM-authored) and, when the
+  solution is infeasible, the deterministic notice is prepended by code.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import re
+from dataclasses import dataclass, field
+from typing import Any, Literal, Optional
+
+from app.config import Settings, get_settings
+from app.llm.client import LlmClient, zero_usage
+from app.llm.prompts import build_explainer_system_blocks
+
+# The generic renderer is the SIXTH deterministic renderer (external audit
+# finding H-15, round 2): the five template renderers gate every feasibility
+# and optimality claim through these two helpers, so this one uses the very
+# same functions rather than a parallel copy that can drift out of step.
+from app.templates._common import feasibility_verdict, quality_sentences
+
+_log = logging.getLogger("qopt.llm")
+
+CAVEAT = (
+    "Computed via classical simulation of quantum algorithms (QAOA on a Qiskit "
+    "Aer or GPU statevector simulator) and/or classical heuristics (simulated "
+    "annealing, tabu search, simulated quantum annealing, a classical "
+    "path-integral Monte Carlo heuristic, or simulated bifurcation, a classical "
+    "quantum-inspired heuristic) — not on quantum hardware. Solutions are "
+    "audited for feasibility; optimality is certified only where marked."
+)
+
+
+def infeasibility_notice(n_violations: int) -> str:
+    return (
+        f"Note: this answer violates {int(n_violations)} constraint(s) — see "
+        "`violations[]`. It is the least-violating candidate found, returned so "
+        "you have a starting point, not a feasible solution."
+    )
+
+
+@dataclass
+class ExplanationOutcome:
+    text: str
+    generated_by: Literal["claude", "template"]
+    caveat: str
+    usage: dict[str, int] = field(default_factory=zero_usage)
+    warnings: list[str] = field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# numeral post-check
+# ---------------------------------------------------------------------------
+
+# A number token: optional sign, digits with optional thousands separators,
+# optional decimals, optional exponent, optional percent, optional ordinal
+# suffix.  Deliberately NO letter-adjacency lookarounds (audit finding H10-2):
+# a figure glued to letters -- "RM999", "5kg", "30s", "1e6" -- is exactly the
+# register a business explanation uses, so it must be extracted and checked.
+# Real identifiers are exempted afterwards by _iter_number_tokens, which knows
+# the difference between "RM999" (a figure) and "x_0_1" / "FORMULATOR_V1" /
+# "claude-opus-5" / an ISO date (not figures).
+_NUM_TOKEN = re.compile(
+    r"[-+−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+)?%?"
+    r"(?:(?:st|nd|rd|th)(?![A-Za-z]))?"
+)
+_ORDINAL = re.compile(r"(st|nd|rd|th)$")
+_SCIENTIFIC = re.compile(r"[eE][-+]?\d+")
+_IDENT_LEFT = re.compile(r"[A-Za-z0-9_]*$")
+_IDENT_RIGHT = re.compile(r"[A-Za-z0-9_]*")
+#: ISO 8601 dates / timestamps are calendar labels, not measurements.
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?")
+_SIGNS = "-+−"
+
+
+def _iter_number_tokens(text: str):
+    """Yield ``(token, is_scientific)`` for every number token in ``text``
+    that is a real figure rather than part of an identifier.
+
+    Never yielded (identifiers and labels, not measurements):
+
+    * anything whose surrounding word carries an underscore -- ``x_0_1``,
+      ``x_12``, ``slot_3``, ``__slack_capacity_2``, ``FORMULATOR_V1``;
+    * a number joined to a word by ``-`` or ``.`` -- ``claude-opus-5``;
+    * ISO dates and timestamps -- ``2026-09-03``, ``2026-09-03T10:30:00``.
+
+    Everything else is a figure and gets checked, including currency-prefixed
+    (``RM999``, ``$1,200``) and unit-suffixed (``5kg``, ``30s``, ``12%``)
+    forms, which the previous letter-adjacency guard silently skipped.
+    """
+    skip = [m.span() for m in _ISO_DATE.finditer(text)]
+    for match in _NUM_TOKEN.finditer(text):
+        start, end = match.span()
+        if any(s < end and start < e for s, e in skip):
+            continue
+        token = match.group(0)
+        core = start + (1 if token[0] in _SIGNS else 0)
+        left = _IDENT_LEFT.search(text[:core]).group(0)
+        right = _IDENT_RIGHT.match(text, end).group(0)
+        if "_" in left or "_" in right:
+            continue
+        if core >= 1 and text[core - 1] in "-.":
+            before = text[core - 2] if core >= 2 else ""
+            if before.isalpha():
+                continue
+        yield token, bool(_SCIENTIFIC.search(token))
+
+
+def _normalize_token(token: str) -> str:
+    t = token.strip().lstrip("+-−").rstrip("%")
+    t = _ORDINAL.sub("", t)
+    return t.replace(",", "")
+
+
+def _renderings(value: Any) -> set[str]:
+    """Every string form of a payload number the prose may legitimately use."""
+    out: set[str] = set()
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return out
+    if isinstance(value, int):
+        out.add(str(abs(value)))
+        value = float(value)
+    x = abs(float(value))
+    if not math.isfinite(x):
+        return out
+    for precision in range(5):
+        out.add(f"{x:.{precision}f}")
+    plain = repr(x)
+    if "e" not in plain and "E" not in plain:
+        out.add(plain)
+        if plain.endswith(".0"):
+            out.add(plain[:-2])
+    return out
+
+
+def _collect_allowed(payload: Any, allowed: set[str]) -> None:
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            _collect_allowed(key, allowed)
+            _collect_allowed(value, allowed)
+    elif isinstance(payload, (list, tuple, set)):
+        for item in payload:
+            _collect_allowed(item, allowed)
+    elif isinstance(payload, bool):
+        return
+    elif isinstance(payload, (int, float)):
+        allowed.update(_renderings(payload))
+    elif isinstance(payload, str):
+        for token, is_scientific in _iter_number_tokens(payload):
+            if not is_scientific:
+                allowed.add(_normalize_token(token))
+
+
+def numeral_post_check(text: str, payload: Any) -> list[str]:
+    """Return the number tokens in ``text`` that are NOT in ``payload``.
+
+    Accepted: payload numbers rendered at 0-4 decimals, with or without
+    thousands separators, a leading sign, a trailing percent or ordinal
+    suffix, a currency prefix (``RM650``, ``$1,200``) or a unit suffix
+    (``25kg``, ``30s``).  Scientific notation (``1e6``, ``2.5e-3``) is never
+    a 0-4 decimal rendering, so it is always reported.  Identifiers
+    (``x_0_1``, ``FORMULATOR_V1``, ``claude-opus-5``) and ISO dates are not
+    figures and are never reported.  Empty list == pass.
+    """
+    allowed: set[str] = set()
+    _collect_allowed(payload, allowed)
+    offending: list[str] = []
+    for token, is_scientific in _iter_number_tokens(text or ""):
+        missing = is_scientific or _normalize_token(token) not in allowed
+        if missing and token not in offending:
+            offending.append(token)
+    return offending
+
+
+# ---------------------------------------------------------------------------
+# deterministic generic renderer (template=None)
+# ---------------------------------------------------------------------------
+
+
+def _is_number(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(float(x))
+
+
+def _fmt(x: Any) -> str:
+    if isinstance(x, int):
+        return str(x)
+    xf = float(x)
+    return f"{xf:.0f}" if xf.is_integer() else f"{xf:.2f}"
+
+
+def _humanize(key: str) -> str:
+    return str(key).replace("_", " ")
+
+
+def audited_verdict(
+    solution: Any,
+    quality: Any,
+    violations: Any,
+    feasible: Optional[bool],
+) -> Optional[bool]:
+    """Tri-state audited outcome for the RETURNED answer: True / False / None.
+
+    Reuses ``app.templates._common.feasibility_verdict`` for the payload
+    evidence (domain feasibility flags; ``solver_feasible`` and
+    ``baseline_feasible`` both false) and adds the two signals the generic
+    path carries directly: the ``feasible`` argument ``explain()`` is given,
+    and a non-empty ``violations`` list.
+
+    Same asymmetry as the template gate (audit finding H-15): ANY evidence of
+    infeasibility wins over evidence of feasibility, so the prose can never
+    upgrade a broken answer to "audit passed"; ``None`` means "cannot tell
+    from this payload" and is narrated neutrally.
+    """
+    evidence = feasibility_verdict(
+        _domain_solution(solution), quality if isinstance(quality, dict) else None
+    )
+    stated = solution.get("feasible") if isinstance(solution, dict) else None
+    if (
+        feasible is False
+        or evidence is False
+        or stated is False
+        or bool(violations)
+    ):
+        return False
+    if feasible is True or evidence is True or stated is True:
+        return True
+    return None
+
+
+def render_generic(
+    solution: Any,
+    objective_value: Any,
+    kpis: Any,
+    quality: Any,
+    violations: Any,
+    feasible: Optional[bool],
+) -> str:
+    """Deterministic prose for generic models; prints only payload numbers.
+
+    Every feasibility and optimality claim is gated on ``audited_verdict``,
+    and the quality sentences come from the same ``quality_sentences`` helper
+    the five template renderers use, so the two deterministic paths cannot
+    contradict each other or the server-prepended infeasibility notice.
+    """
+    verdict = audited_verdict(solution, quality, violations, feasible)
+    parts: list[str] = []
+    if _is_number(objective_value):
+        parts.append(
+            f"The returned solution has an objective value of {_fmt(objective_value)}."
+        )
+    assignments = solution.get("assignments") if isinstance(solution, dict) else None
+    if isinstance(assignments, dict):
+        chosen = [str(k) for k, v in assignments.items() if v in (1, True)]
+        if chosen:
+            shown = ", ".join(chosen[:30]) + (", ..." if len(chosen) > 30 else "")
+            parts.append(f"Decision variables set to one: {shown}.")
+        else:
+            parts.append("No decision variable is set to one in this solution.")
+    if isinstance(solution, dict) and solution.get("source") == "classical_baseline":
+        parts.append(
+            "The classical baseline outperformed the solver run, so the baseline "
+            "solution is the one returned."
+        )
+    if isinstance(kpis, dict):
+        metrics = [
+            f"{_humanize(k)} {_fmt(v)}" for k, v in kpis.items() if _is_number(v)
+        ]
+        if metrics:
+            parts.append("Key metrics: " + "; ".join(metrics) + ".")
+    # certificate / baseline / gap prose: the SAME helper the five template
+    # renderers call, given the same audited verdict (audit finding H-15).
+    quality_prose = quality_sentences(
+        quality if isinstance(quality, dict) else None, verdict
+    )
+    parts.extend(quality_prose)
+    if verdict is False and violations:
+        labels = [
+            str(v.get("label") or v.get("constraint") or "?")
+            for v in violations
+            if isinstance(v, dict)
+        ]
+        if labels:
+            listing = ", ".join(labels[:20])
+            if quality_prose:  # the NOT-feasible sentence was already stated
+                parts.append(f"Violated constraints: {listing}.")
+            else:  # no quality block: state the failure here, never imply a pass
+                parts.append(
+                    "This answer does not satisfy every constraint of the stated "
+                    f"model - violated constraints: {listing}."
+                )
+    if not parts:
+        parts.append("The optimization run completed and the solution is listed above.")
+    return " ".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# explain
+# ---------------------------------------------------------------------------
+
+
+def _domain_solution(solution: Any) -> Any:
+    """Template renderers take the domain-shaped solution (SPEC 4.4 puts it
+    under ``solution.domain``); accept either shape."""
+    if isinstance(solution, dict) and isinstance(solution.get("domain"), dict):
+        return solution["domain"]
+    return solution
+
+
+def _render_deterministic(
+    template: Any,
+    solution: Any,
+    objective_value: Any,
+    kpis: Any,
+    quality: Any,
+    violations: Any,
+    feasible: Optional[bool],
+    warnings: list[str],
+) -> str:
+    if template is not None:
+        try:
+            text = template.render_explanation(
+                _domain_solution(solution), kpis or {}, quality or {}
+            )
+            if isinstance(text, str) and text.strip():
+                return text.strip()
+            warnings.append("template renderer returned no text; generic renderer used")
+        except Exception as exc:  # noqa: BLE001 — explanation failures never fail a job
+            warnings.append(
+                f"template renderer failed ({type(exc).__name__}); generic renderer used"
+            )
+    try:
+        return render_generic(solution, objective_value, kpis, quality, violations, feasible)
+    except Exception as exc:  # noqa: BLE001
+        warnings.append(f"generic renderer failed ({type(exc).__name__})")
+        return "The optimization run completed; see the solution and KPIs above."
+
+
+def _explainer_user_message(problem_text: Optional[str], payload: dict[str, Any]) -> str:
+    problem = (problem_text or "").strip() or "(submitted as structured template data — no free text)"
+    return (
+        "Customer problem:\n"
+        + problem
+        + "\n\nResult payload (JSON). Every number in your explanation must appear "
+        "in this payload exactly as written (trailing zeros may be dropped):\n"
+        + json.dumps(payload, sort_keys=True, default=str)
+        + "\n\nWrite the explanation now."
+    )
+
+
+def explain(
+    *,
+    problem_text: Optional[str],
+    solution: Any,
+    objective_value: Any,
+    kpis: Any,
+    quality: Any,
+    violations: Any,
+    template: Any = None,
+    feasible: Optional[bool] = True,
+    use_llm: bool = False,
+    settings: Optional[Settings] = None,
+    client: Any = None,
+) -> ExplanationOutcome:
+    """Build the customer explanation.  Never raises."""
+    warnings: list[str] = []
+    usage = zero_usage()
+    violations = list(violations or [])
+    payload: dict[str, Any] = {
+        "solution": solution,
+        "objective_value": objective_value,
+        "kpis": kpis,
+        "quality": quality,
+        "violations": violations,
+        "feasible": feasible if feasible is None else bool(feasible),
+    }
+    body: Optional[str] = None
+    generated_by: Literal["claude", "template"] = "template"
+
+    if use_llm:
+        try:
+            settings = settings if settings is not None else get_settings()
+            llm = client if isinstance(client, LlmClient) else LlmClient(settings, client=client)
+            if llm.is_available():
+                text, usage = llm.create_text(
+                    build_explainer_system_blocks(),
+                    [{"role": "user", "content": _explainer_user_message(problem_text, payload)}],
+                    settings.llm_max_tokens_explain,
+                    stage="explaining",
+                )
+                offending = numeral_post_check(text, payload)
+                if offending:
+                    warnings.append(
+                        "LLM explanation discarded: numbers not present in the "
+                        "result payload: " + ", ".join(offending[:10])
+                    )
+                elif not text.strip():
+                    warnings.append("LLM explanation was empty; deterministic renderer used")
+                else:
+                    body = text.strip()
+                    generated_by = "claude"
+        except Exception as exc:  # noqa: BLE001 — explanation failures never fail a job
+            _log.warning("llm explanation failed: %s: %s", type(exc).__name__, exc)
+            warnings.append(
+                f"LLM explanation failed ({type(exc).__name__}); deterministic renderer used"
+            )
+
+    if body is None:
+        body = _render_deterministic(
+            template, solution, objective_value, kpis, quality, violations, feasible, warnings
+        )
+        generated_by = "template"
+
+    parts: list[str] = []
+    if feasible is False or (feasible is None and violations):
+        parts.append(infeasibility_notice(len(violations)))
+    parts.append(body)
+    parts.append(CAVEAT)
+    return ExplanationOutcome(
+        text="\n\n".join(parts),
+        generated_by=generated_by,
+        caveat=CAVEAT,
+        usage=usage,
+        warnings=warnings,
+    )

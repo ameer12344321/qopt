@@ -1,0 +1,383 @@
+{
+  "id": "maxcut_01_switch_rings",
+  "title": "Six switches into two rings, weighted links",
+  "category": "template",
+  "template": "maxcut",
+  "expected_kind": [
+    "maxcut"
+  ],
+  "mode": "exact_data",
+  "label": "PASS",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "PASS",
+      "kind": "maxcut",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "links are undirected and their capacity counts once when cut",
+          "group sizes are unconstrained"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 6,
+        "feasible_count": 64,
+        "optimum_original_sense": 68.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "node Cheras is on side B",
+          "node Setapak is on side B",
+          "node Puchong is on side B"
+        ]
+      },
+      "optimum_note": "optimum 68 matches ground truth",
+      "n_binary_vars": 6,
+      "warnings": [],
+      "semantic_fingerprint": "[\"maxcut\", [[\"ampang\", \"cheras\", \"damansara\", \"kepong\", \"puchong\", \"setapak\"], [[\"ampang\", \"cheras\", 14.0], [\"ampang\", \"puchong\", 3.0], [\"ampang\", \"setapak\", 9.0], [\"cheras\", \"damansara\", 5.0], [\"cheras\", \"kepong\", 11.0], [\"damansara\", \"puchong\", 8.0], [\"kepong\", \"puchong\", 12.0], [\"kepong\", \"setapak\", 6.0], [\"puchong\", \"setapak\", 4.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"edges\": [{\"u\": \"Ampang\", \"v\": \"Cheras\", \"weight\": 14.0}, {\"u\": \"Ampang\", \"v\": \"Setapak\", \"weight\": 9.0}, {\"u\": \"Cheras\", \"v\": \"Kepong\", \"weight\": 11.0}, {\"u\": \"Setapak\", \"v\": \"Kepong\", \"weight\": 6.0}, {\"u\": \"Kepong\", \"v\": \"Puchong\", \"weight\": 12.0}, {\"u\": \"Puchong\", \"v\": \"Damansara\", \"weight\": 8.0}, {\"u\": \"Cheras\", \"v\": \"Damansara\", \"weight\": 5.0}, {\"u\": \"Ampang\", \"v\": \"Puchong\", \"weight\": 3.0}, {\"u\": \"Setapak\", \"v\": \"Puchong\", \"weight\": 4.0}], \"nodes\": [\"Ampang\", \"Cheras\", \"Setapak\", \"Kepong\", \"Puchong\", \"Damansara\"]}, \"kind\": \"maxcut\"}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.014,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "maxcut",
+          "data": {
+            "nodes": [
+              "Ampang",
+              "Cheras",
+              "Setapak",
+              "Kepong",
+              "Puchong",
+              "Damansara"
+            ],
+            "edges": [
+              {
+                "u": "Ampang",
+                "v": "Cheras",
+                "weight": 14.0
+              },
+              {
+                "u": "Ampang",
+                "v": "Setapak",
+                "weight": 9.0
+              },
+              {
+                "u": "Cheras",
+                "v": "Kepong",
+                "weight": 11.0
+              },
+              {
+                "u": "Setapak",
+                "v": "Kepong",
+                "weight": 6.0
+              },
+              {
+                "u": "Kepong",
+                "v": "Puchong",
+                "weight": 12.0
+              },
+              {
+                "u": "Puchong",
+                "v": "Damansara",
+                "weight": 8.0
+              },
+              {
+                "u": "Cheras",
+                "v": "Damansara",
+                "weight": 5.0
+              },
+              {
+                "u": "Ampang",
+                "v": "Puchong",
+                "weight": 3.0
+              },
+              {
+                "u": "Setapak",
+                "v": "Puchong",
+                "weight": 4.0
+              }
+            ]
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "maxcut",
+          "sense": "minimize",
+          "original_sense": "maximize",
+          "variables": [
+            {
+              "name": "x_0",
+              "meaning": "node Ampang is on side B"
+            },
+            {
+              "name": "x_1",
+              "meaning": "node Cheras is on side B"
+            },
+            {
+              "name": "x_2",
+              "meaning": "node Setapak is on side B"
+            },
+            {
+              "name": "x_3",
+              "meaning": "node Kepong is on side B"
+            },
+            {
+              "name": "x_4",
+              "meaning": "node Puchong is on side B"
+            },
+            {
+              "name": "x_5",
+              "meaning": "node Damansara is on side B"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "x_0",
+                "coef": -26.0
+              },
+              {
+                "var": "x_1",
+                "coef": -30.0
+              },
+              {
+                "var": "x_2",
+                "coef": -19.0
+              },
+              {
+                "var": "x_3",
+                "coef": -29.0
+              },
+              {
+                "var": "x_4",
+                "coef": -27.0
+              },
+              {
+                "var": "x_5",
+                "coef": -13.0
+              }
+            ],
+            "quadratic": [
+              {
+                "var_a": "x_0",
+                "var_b": "x_1",
+                "coef": 28.0
+              },
+              {
+                "var_a": "x_0",
+                "var_b": "x_2",
+                "coef": 18.0
+              },
+              {
+                "var_a": "x_0",
+                "var_b": "x_4",
+                "coef": 6.0
+              },
+              {
+                "var_a": "x_1",
+                "var_b": "x_3",
+                "coef": 22.0
+              },
+              {
+                "var_a": "x_1",
+                "var_b": "x_5",
+                "coef": 10.0
+              },
+              {
+                "var_a": "x_2",
+                "var_b": "x_3",
+                "coef": 12.0
+              },
+              {
+                "var_a": "x_2",
+                "var_b": "x_4",
+                "coef": 8.0
+              },
+              {
+                "var_a": "x_3",
+                "var_b": "x_4",
+                "coef": 24.0
+              },
+              {
+                "var_a": "x_4",
+                "var_b": "x_5",
+                "coef": 16.0
+              }
+            ],
+            "constant": -0.0
+          },
+          "constraints": [],
+          "decode_spec": {
+            "shape": "partition",
+            "labels": {
+              "nodes": [
+                "Ampang",
+                "Cheras",
+                "Setapak",
+                "Kepong",
+                "Puchong",
+                "Damansara"
+              ],
+              "var_name": "x_{node_index}",
+              "sides": {
+                "0": "A",
+                "1": "B"
+              }
+            }
+          },
+          "assumptions": [
+            "links are undirected and their capacity counts once when cut",
+            "group sizes are unconstrained",
+            "edges are undirected; a cut edge counts its weight once",
+            "self-loops cannot be cut and are ignored",
+            "group sizes are not constrained"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "links are undirected and their capacity counts once when cut",
+          "group sizes are unconstrained",
+          "edges are undirected; a cut edge counts its weight once",
+          "self-loops cannot be cut and are ignored",
+          "group sizes are not constrained"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 6,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "maxcut",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "links are undirected and their capacity counts once when cut",
+          "group sizes are unconstrained"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 6,
+        "feasible_count": 64,
+        "optimum_original_sense": 68.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "node Cheras is on side B",
+          "node Setapak is on side B",
+          "node Puchong is on side B"
+        ]
+      },
+      "optimum_note": "optimum 68 matches ground truth",
+      "n_binary_vars": 6,
+      "warnings": [],
+      "semantic_fingerprint": "[\"maxcut\", [[\"ampang\", \"cheras\", \"damansara\", \"kepong\", \"puchong\", \"setapak\"], [[\"ampang\", \"cheras\", 14.0], [\"ampang\", \"puchong\", 3.0], [\"ampang\", \"setapak\", 9.0], [\"cheras\", \"damansara\", 5.0], [\"cheras\", \"kepong\", 11.0], [\"damansara\", \"puchong\", 8.0], [\"kepong\", \"puchong\", 12.0], [\"kepong\", \"setapak\", 6.0], [\"puchong\", \"setapak\", 4.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"edges\": [{\"u\": \"Ampang\", \"v\": \"Cheras\", \"weight\": 14.0}, {\"u\": \"Ampang\", \"v\": \"Setapak\", \"weight\": 9.0}, {\"u\": \"Cheras\", \"v\": \"Kepong\", \"weight\": 11.0}, {\"u\": \"Setapak\", \"v\": \"Kepong\", \"weight\": 6.0}, {\"u\": \"Kepong\", \"v\": \"Puchong\", \"weight\": 12.0}, {\"u\": \"Puchong\", \"v\": \"Damansara\", \"weight\": 8.0}, {\"u\": \"Cheras\", \"v\": \"Damansara\", \"weight\": 5.0}, {\"u\": \"Ampang\", \"v\": \"Puchong\", \"weight\": 3.0}, {\"u\": \"Setapak\", \"v\": \"Puchong\", \"weight\": 4.0}], \"nodes\": [\"Ampang\", \"Cheras\", \"Setapak\", \"Kepong\", \"Puchong\", \"Damansara\"]}, \"kind\": \"maxcut\"}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.029,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "maxcut",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "links are undirected and their capacity counts once when cut",
+          "group sizes are unconstrained"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 6,
+        "feasible_count": 64,
+        "optimum_original_sense": 68.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "node Cheras is on side B",
+          "node Setapak is on side B",
+          "node Puchong is on side B"
+        ]
+      },
+      "optimum_note": "optimum 68 matches ground truth",
+      "n_binary_vars": 6,
+      "warnings": [],
+      "semantic_fingerprint": "[\"maxcut\", [[\"ampang\", \"cheras\", \"damansara\", \"kepong\", \"puchong\", \"setapak\"], [[\"ampang\", \"cheras\", 14.0], [\"ampang\", \"puchong\", 3.0], [\"ampang\", \"setapak\", 9.0], [\"cheras\", \"damansara\", 5.0], [\"cheras\", \"kepong\", 11.0], [\"damansara\", \"puchong\", 8.0], [\"kepong\", \"puchong\", 12.0], [\"kepong\", \"setapak\", 6.0], [\"puchong\", \"setapak\", 4.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"edges\": [{\"u\": \"Ampang\", \"v\": \"Cheras\", \"weight\": 14.0}, {\"u\": \"Ampang\", \"v\": \"Setapak\", \"weight\": 9.0}, {\"u\": \"Cheras\", \"v\": \"Kepong\", \"weight\": 11.0}, {\"u\": \"Setapak\", \"v\": \"Kepong\", \"weight\": 6.0}, {\"u\": \"Kepong\", \"v\": \"Puchong\", \"weight\": 12.0}, {\"u\": \"Puchong\", \"v\": \"Damansara\", \"weight\": 8.0}, {\"u\": \"Cheras\", \"v\": \"Damansara\", \"weight\": 5.0}, {\"u\": \"Ampang\", \"v\": \"Puchong\", \"weight\": 3.0}, {\"u\": \"Setapak\", \"v\": \"Puchong\", \"weight\": 4.0}], \"nodes\": [\"Ampang\", \"Cheras\", \"Setapak\", \"Kepong\", \"Puchong\", \"Damansara\"]}, \"kind\": \"maxcut\"}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.03,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.014,
+    "max": 0.03,
+    "mean": 0.024
+  },
+  "notes": "Nine weighted edges, one odd cycle (Setapak-Puchong-Kepong) so the instance is not bipartite and the optimum is a real cut value rather than the total edge weight."
+}

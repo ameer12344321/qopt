@@ -1,0 +1,27 @@
+--- run 1: INVENTED-NUMBER ----------------------------------------
+  ! data extraction: 1 field(s) differ from ground truth
+  ! optimum: got 2297, ground truth 1900
+    diff: item 'palm kernel samples' value: got 777, expected 380
+    diff: optimum: got 2297, ground truth 1900
+    INVENTED NUMBER 777 at formulation.items[2].value
+    brute force: optimum 2297 (maximize), 25 feasible points, chose: load item marine spare parts (weight 25, value 720); load item frozen prawns (weight 33, value 540); load item palm kernel samples (weight 18, value 777); load item rubber gloves (weight 12, value 260)
+    model-written assumptions: ["each shipment is either loaded whole or left behind", "weight is the only capacity that matters"]
+
+--- run 2: INVENTED-NUMBER ----------------------------------------
+  ! data extraction: 1 field(s) differ from ground truth
+  ! optimum: got 2297, ground truth 1900
+    diff: item 'palm kernel samples' value: got 777, expected 380
+    diff: optimum: got 2297, ground truth 1900
+    INVENTED NUMBER 777 at formulation.items[2].value
+    brute force: optimum 2297 (maximize), 25 feasible points, chose: load item marine spare parts (weight 25, value 720); load item frozen prawns (weight 33, value 540); load item palm kernel samples (weight 18, value 777); load item rubber gloves (weight 12, value 260)
+    model-written assumptions: ["each shipment is either loaded whole or left behind", "weight is the only capacity that matters"]
+
+--- run 3: INVENTED-NUMBER ----------------------------------------
+  ! data extraction: 1 field(s) differ from ground truth
+  ! optimum: got 2297, ground truth 1900
+    diff: item 'palm kernel samples' value: got 777, expected 380
+    diff: optimum: got 2297, ground truth 1900
+    INVENTED NUMBER 777 at formulation.items[2].value
+    brute force: optimum 2297 (maximize), 25 feasible points, chose: load item marine spare parts (weight 25, value 720); load item frozen prawns (weight 33, value 540); load item palm kernel samples (weight 18, value 777); load item rubber gloves (weight 12, value 260)
+    model-written assumptions: ["each shipment is either loaded whole or left behind", "weight is the only capacity that matters"]
+

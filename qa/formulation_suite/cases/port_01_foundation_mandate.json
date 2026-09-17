@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "id": "port_01_foundation_mandate",
+  "title": "Pick exactly 2 of 4, variances and covariances spelled out",
+  "category": "template",
+  "template": "portfolio",
+  "request": {
+    "problem_text": "Pick exactly 2 of these 4 unit trusts for the foundation's mandate. Expected annual returns: Amanah Growth 0.09, Selangor Income 0.05, Sabah Resources 0.12, Nusantara Tech 0.15. Return variances are 0.05, 0.02, 0.10 and 0.18 respectively. Covariances: Growth-Income 0.012, Growth-Resources 0.021, Growth-Tech 0.033, Income-Resources 0.006, Income-Tech 0.011, Resources-Tech 0.047. Use a risk aversion of 0.3.",
+    "problem_type": "auto",
+    "data": null,
+    "options": {
+      "llm": "auto"
+    }
+  },
+  "expected": {
+    "kind": [
+      "portfolio"
+    ],
+    "mode": "exact_data",
+    "data": {
+      "assets": [
+        {
+          "name": "Amanah Growth",
+          "expected_return": 0.09
+        },
+        {
+          "name": "Selangor Income",
+          "expected_return": 0.05
+        },
+        {
+          "name": "Sabah Resources",
+          "expected_return": 0.12
+        },
+        {
+          "name": "Nusantara Tech",
+          "expected_return": 0.15
+        }
+      ],
+      "covariance": [
+        [
+          0.05,
+          0.012,
+          0.021,
+          0.033
+        ],
+        [
+          0.012,
+          0.02,
+          0.006,
+          0.011
+        ],
+        [
+          0.021,
+          0.006,
+          0.1,
+          0.047
+        ],
+        [
+          0.033,
+          0.011,
+          0.047,
+          0.18
+        ]
+      ],
+      "budget_k": 2,
+      "risk_aversion": 0.3
+    },
+    "reference_model": null,
+    "assumptions": [
+      "returns and covariances are annual figures in the same fractional units",
+      "selected assets are held in equal weight"
+    ],
+    "optimum": 0.1578,
+    "optimum_sense": "maximize",
+    "optimum_note": "Sabah Resources + Nusantara Tech: 0.12+0.15 - 0.3*(0.10+0.18+2*0.047) = 0.1578.",
+    "acceptable_error_codes": []
+  },
+  "tolerance": {
+    "coefficient_abs_tol": 1e-09,
+    "order_sensitive": false,
+    "name_match": "casefold"
+  },
+  "must_assume": [],
+  "must_not_invent_numbers": true,
+  "allowed_extra_numbers": [
+    2
+  ],
+  "red_flags": [],
+  "notes": "The variance list must land on the covariance DIAGONAL and each covariance in both off-diagonal cells. Assets are referred to by short name in the covariance sentence ('Growth-Income'), so the model has to resolve them back to the full asset names."
+}

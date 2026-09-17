@@ -1,0 +1,427 @@
+{
+  "id": "port_02_default_risk_aversion",
+  "title": "No risk appetite given: the documented 0.5 default must be declared",
+  "category": "template",
+  "template": "portfolio",
+  "expected_kind": [
+    "portfolio"
+  ],
+  "mode": "exact_data",
+  "label": "MISMATCH",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "MISMATCH",
+      "kind": "portfolio",
+      "reasons": [
+        "assumption missing: none of 'risk aversion', 'risk_aversion'",
+        "assumption missing: none of '0.5'"
+      ],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "selected assets are held in equal weight"
+        ],
+        "missing_groups": [
+          [
+            "risk aversion",
+            "risk_aversion"
+          ],
+          [
+            "0.5"
+          ]
+        ],
+        "ok": false
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 10,
+        "optimum_original_sense": 0.15499999999999997,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "hold asset Sungai Palm (expected return 0.1)",
+          "hold asset Kinta Oils (expected return 0.13)",
+          "hold asset Rompin Green (expected return 0.09)"
+        ]
+      },
+      "optimum_note": "optimum 0.155 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"portfolio\", [[[\"bukit estate\", 0.07], [\"hilir agro\", 0.06], [\"kinta oils\", 0.13], [\"rompin green\", 0.09], [\"sungai palm\", 0.1]], [[0.03, 0.01, 0.01, 0.01, 0.01], [0.01, 0.02, 0.01, 0.01, 0.01], [0.01, 0.01, 0.14, 0.01, 0.01], [0.01, 0.01, 0.01, 0.05, 0.01], [0.01, 0.01, 0.01, 0.01, 0.08]], 3, 0.5]]",
+      "cosmetic_fingerprint": "{\"data\": {\"assets\": [{\"expected_return\": 0.07, \"name\": \"Bukit Estate\"}, {\"expected_return\": 0.1, \"name\": \"Sungai Palm\"}, {\"expected_return\": 0.06, \"name\": \"Hilir Agro\"}, {\"expected_return\": 0.13, \"name\": \"Kinta Oils\"}, {\"expected_return\": 0.09, \"name\": \"Rompin Green\"}], \"budget_k\": 3, \"covariance\": [[0.03, 0.01, 0.01, 0.01, 0.01], [0.01, 0.08, 0.01, 0.01, 0.01], [0.01, 0.01, 0.02, 0.01, 0.01], [0.01, 0.01, 0.01, 0.14, 0.01], [0.01, 0.01, 0.01, 0.01, 0.05]], \"risk_aversion\": 0.5}, \"kind\": \"portfolio\"}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.024,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "portfolio",
+          "data": {
+            "assets": [
+              {
+                "name": "Bukit Estate",
+                "expected_return": 0.07
+              },
+              {
+                "name": "Sungai Palm",
+                "expected_return": 0.1
+              },
+              {
+                "name": "Hilir Agro",
+                "expected_return": 0.06
+              },
+              {
+                "name": "Kinta Oils",
+                "expected_return": 0.13
+              },
+              {
+                "name": "Rompin Green",
+                "expected_return": 0.09
+              }
+            ],
+            "covariance": [
+              [
+                0.03,
+                0.01,
+                0.01,
+                0.01,
+                0.01
+              ],
+              [
+                0.01,
+                0.08,
+                0.01,
+                0.01,
+                0.01
+              ],
+              [
+                0.01,
+                0.01,
+                0.02,
+                0.01,
+                0.01
+              ],
+              [
+                0.01,
+                0.01,
+                0.01,
+                0.14,
+                0.01
+              ],
+              [
+                0.01,
+                0.01,
+                0.01,
+                0.01,
+                0.05
+              ]
+            ],
+            "budget_k": 3,
+            "risk_aversion": 0.5
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "portfolio",
+          "sense": "minimize",
+          "original_sense": "maximize",
+          "variables": [
+            {
+              "name": "x_0",
+              "meaning": "hold asset Bukit Estate (expected return 0.07)"
+            },
+            {
+              "name": "x_1",
+              "meaning": "hold asset Sungai Palm (expected return 0.1)"
+            },
+            {
+              "name": "x_2",
+              "meaning": "hold asset Hilir Agro (expected return 0.06)"
+            },
+            {
+              "name": "x_3",
+              "meaning": "hold asset Kinta Oils (expected return 0.13)"
+            },
+            {
+              "name": "x_4",
+              "meaning": "hold asset Rompin Green (expected return 0.09)"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "x_0",
+                "coef": -0.05500000000000001
+              },
+              {
+                "var": "x_1",
+                "coef": -0.060000000000000005
+              },
+              {
+                "var": "x_2",
+                "coef": -0.049999999999999996
+              },
+              {
+                "var": "x_3",
+                "coef": -0.06
+              },
+              {
+                "var": "x_4",
+                "coef": -0.065
+              }
+            ],
+            "quadratic": [
+              {
+                "var_a": "x_0",
+                "var_b": "x_1",
+                "coef": 0.01
+              },
+              {
+                "var_a": "x_0",
+                "var_b": "x_2",
+                "coef": 0.01
+              },
+              {
+                "var_a": "x_0",
+                "var_b": "x_3",
+                "coef": 0.01
+              },
+              {
+                "var_a": "x_0",
+                "var_b": "x_4",
+                "coef": 0.01
+              },
+              {
+                "var_a": "x_1",
+                "var_b": "x_2",
+                "coef": 0.01
+              },
+              {
+                "var_a": "x_1",
+                "var_b": "x_3",
+                "coef": 0.01
+              },
+              {
+                "var_a": "x_1",
+                "var_b": "x_4",
+                "coef": 0.01
+              },
+              {
+                "var_a": "x_2",
+                "var_b": "x_3",
+                "coef": 0.01
+              },
+              {
+                "var_a": "x_2",
+                "var_b": "x_4",
+                "coef": 0.01
+              },
+              {
+                "var_a": "x_3",
+                "var_b": "x_4",
+                "coef": 0.01
+              }
+            ],
+            "constant": -0.0
+          },
+          "constraints": [
+            {
+              "label": "pick_k",
+              "type": "exactly_k",
+              "terms": null,
+              "group": [
+                "x_0",
+                "x_1",
+                "x_2",
+                "x_3",
+                "x_4"
+              ],
+              "rhs": null,
+              "k": 3,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "selection",
+            "labels": {
+              "assets": [
+                "Bukit Estate",
+                "Sungai Palm",
+                "Hilir Agro",
+                "Kinta Oils",
+                "Rompin Green"
+              ],
+              "var_name": "x_{asset_index}",
+              "budget_k": 3,
+              "risk_aversion": 0.5
+            }
+          },
+          "assumptions": [
+            "selected assets are held in equal weight",
+            "exactly budget_k assets are selected and held in equal weight",
+            "objective = expected return minus risk_aversion times portfolio variance",
+            "covariance diagonal folds into the linear term because x*x = x on binaries"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "selected assets are held in equal weight",
+          "exactly budget_k assets are selected and held in equal weight",
+          "objective = expected return minus risk_aversion times portfolio variance",
+          "covariance diagonal folds into the linear term because x*x = x on binaries"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 5,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "MISMATCH",
+      "kind": "portfolio",
+      "reasons": [
+        "assumption missing: none of 'risk aversion', 'risk_aversion'",
+        "assumption missing: none of '0.5'"
+      ],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "selected assets are held in equal weight"
+        ],
+        "missing_groups": [
+          [
+            "risk aversion",
+            "risk_aversion"
+          ],
+          [
+            "0.5"
+          ]
+        ],
+        "ok": false
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 10,
+        "optimum_original_sense": 0.15499999999999997,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "hold asset Sungai Palm (expected return 0.1)",
+          "hold asset Kinta Oils (expected return 0.13)",
+          "hold asset Rompin Green (expected return 0.09)"
+        ]
+      },
+      "optimum_note": "optimum 0.155 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"portfolio\", [[[\"bukit estate\", 0.07], [\"hilir agro\", 0.06], [\"kinta oils\", 0.13], [\"rompin green\", 0.09], [\"sungai palm\", 0.1]], [[0.03, 0.01, 0.01, 0.01, 0.01], [0.01, 0.02, 0.01, 0.01, 0.01], [0.01, 0.01, 0.14, 0.01, 0.01], [0.01, 0.01, 0.01, 0.05, 0.01], [0.01, 0.01, 0.01, 0.01, 0.08]], 3, 0.5]]",
+      "cosmetic_fingerprint": "{\"data\": {\"assets\": [{\"expected_return\": 0.07, \"name\": \"Bukit Estate\"}, {\"expected_return\": 0.1, \"name\": \"Sungai Palm\"}, {\"expected_return\": 0.06, \"name\": \"Hilir Agro\"}, {\"expected_return\": 0.13, \"name\": \"Kinta Oils\"}, {\"expected_return\": 0.09, \"name\": \"Rompin Green\"}], \"budget_k\": 3, \"covariance\": [[0.03, 0.01, 0.01, 0.01, 0.01], [0.01, 0.08, 0.01, 0.01, 0.01], [0.01, 0.01, 0.02, 0.01, 0.01], [0.01, 0.01, 0.01, 0.14, 0.01], [0.01, 0.01, 0.01, 0.01, 0.05]], \"risk_aversion\": 0.5}, \"kind\": \"portfolio\"}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.027,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "MISMATCH",
+      "kind": "portfolio",
+      "reasons": [
+        "assumption missing: none of 'risk aversion', 'risk_aversion'",
+        "assumption missing: none of '0.5'"
+      ],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "selected assets are held in equal weight"
+        ],
+        "missing_groups": [
+          [
+            "risk aversion",
+            "risk_aversion"
+          ],
+          [
+            "0.5"
+          ]
+        ],
+        "ok": false
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 10,
+        "optimum_original_sense": 0.15499999999999997,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "hold asset Sungai Palm (expected return 0.1)",
+          "hold asset Kinta Oils (expected return 0.13)",
+          "hold asset Rompin Green (expected return 0.09)"
+        ]
+      },
+      "optimum_note": "optimum 0.155 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"portfolio\", [[[\"bukit estate\", 0.07], [\"hilir agro\", 0.06], [\"kinta oils\", 0.13], [\"rompin green\", 0.09], [\"sungai palm\", 0.1]], [[0.03, 0.01, 0.01, 0.01, 0.01], [0.01, 0.02, 0.01, 0.01, 0.01], [0.01, 0.01, 0.14, 0.01, 0.01], [0.01, 0.01, 0.01, 0.05, 0.01], [0.01, 0.01, 0.01, 0.01, 0.08]], 3, 0.5]]",
+      "cosmetic_fingerprint": "{\"data\": {\"assets\": [{\"expected_return\": 0.07, \"name\": \"Bukit Estate\"}, {\"expected_return\": 0.1, \"name\": \"Sungai Palm\"}, {\"expected_return\": 0.06, \"name\": \"Hilir Agro\"}, {\"expected_return\": 0.13, \"name\": \"Kinta Oils\"}, {\"expected_return\": 0.09, \"name\": \"Rompin Green\"}], \"budget_k\": 3, \"covariance\": [[0.03, 0.01, 0.01, 0.01, 0.01], [0.01, 0.08, 0.01, 0.01, 0.01], [0.01, 0.01, 0.02, 0.01, 0.01], [0.01, 0.01, 0.01, 0.14, 0.01], [0.01, 0.01, 0.01, 0.01, 0.05]], \"risk_aversion\": 0.5}, \"kind\": \"portfolio\"}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.005,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.005,
+    "max": 0.027,
+    "mean": 0.019
+  },
+  "notes": "The second documented default. 0.5 is allow-listed for the invented-number check because the prompt authorises it; must_assume enforces that using it is disclosed."
+}

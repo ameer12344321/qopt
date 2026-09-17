@@ -1,0 +1,416 @@
+{
+  "id": "maxcut_02_unweighted_debate_club",
+  "title": "Unweighted rivalry split (documented unit-weight default)",
+  "category": "template",
+  "template": "maxcut",
+  "expected_kind": [
+    "maxcut"
+  ],
+  "mode": "exact_data",
+  "label": "PASS",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "PASS",
+      "kind": "maxcut",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "the text gives no link strengths, so every arguing pair is given weight 1",
+          "group sizes are unconstrained"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 8,
+        "feasible_count": 256,
+        "optimum_original_sense": 9.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "node Bala is on side B",
+          "node Chong is on side B",
+          "node Farah is on side B",
+          "node Gopal is on side B"
+        ]
+      },
+      "optimum_note": "optimum 9 matches ground truth",
+      "n_binary_vars": 8,
+      "warnings": [],
+      "semantic_fingerprint": "[\"maxcut\", [[\"aisyah\", \"bala\", \"chong\", \"dinesh\", \"ezra\", \"farah\", \"gopal\", \"hana\"], [[\"aisyah\", \"bala\", 1.0], [\"aisyah\", \"chong\", 1.0], [\"bala\", \"dinesh\", 1.0], [\"bala\", \"ezra\", 1.0], [\"chong\", \"ezra\", 1.0], [\"chong\", \"farah\", 1.0], [\"dinesh\", \"farah\", 1.0], [\"ezra\", \"gopal\", 1.0], [\"farah\", \"hana\", 1.0], [\"gopal\", \"hana\", 1.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"edges\": [{\"u\": \"Aisyah\", \"v\": \"Bala\", \"weight\": 1.0}, {\"u\": \"Aisyah\", \"v\": \"Chong\", \"weight\": 1.0}, {\"u\": \"Bala\", \"v\": \"Dinesh\", \"weight\": 1.0}, {\"u\": \"Chong\", \"v\": \"Ezra\", \"weight\": 1.0}, {\"u\": \"Dinesh\", \"v\": \"Farah\", \"weight\": 1.0}, {\"u\": \"Ezra\", \"v\": \"Gopal\", \"weight\": 1.0}, {\"u\": \"Farah\", \"v\": \"Hana\", \"weight\": 1.0}, {\"u\": \"Gopal\", \"v\": \"Hana\", \"weight\": 1.0}, {\"u\": \"Bala\", \"v\": \"Ezra\", \"weight\": 1.0}, {\"u\": \"Chong\", \"v\": \"Farah\", \"weight\": 1.0}], \"nodes\": [\"Aisyah\", \"Bala\", \"Chong\", \"Dinesh\", \"Ezra\", \"Farah\", \"Gopal\", \"Hana\"]}, \"kind\": \"maxcut\"}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.026,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "maxcut",
+          "data": {
+            "nodes": [
+              "Aisyah",
+              "Bala",
+              "Chong",
+              "Dinesh",
+              "Ezra",
+              "Farah",
+              "Gopal",
+              "Hana"
+            ],
+            "edges": [
+              {
+                "u": "Aisyah",
+                "v": "Bala",
+                "weight": 1.0
+              },
+              {
+                "u": "Aisyah",
+                "v": "Chong",
+                "weight": 1.0
+              },
+              {
+                "u": "Bala",
+                "v": "Dinesh",
+                "weight": 1.0
+              },
+              {
+                "u": "Chong",
+                "v": "Ezra",
+                "weight": 1.0
+              },
+              {
+                "u": "Dinesh",
+                "v": "Farah",
+                "weight": 1.0
+              },
+              {
+                "u": "Ezra",
+                "v": "Gopal",
+                "weight": 1.0
+              },
+              {
+                "u": "Farah",
+                "v": "Hana",
+                "weight": 1.0
+              },
+              {
+                "u": "Gopal",
+                "v": "Hana",
+                "weight": 1.0
+              },
+              {
+                "u": "Bala",
+                "v": "Ezra",
+                "weight": 1.0
+              },
+              {
+                "u": "Chong",
+                "v": "Farah",
+                "weight": 1.0
+              }
+            ]
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "maxcut",
+          "sense": "minimize",
+          "original_sense": "maximize",
+          "variables": [
+            {
+              "name": "x_0",
+              "meaning": "node Aisyah is on side B"
+            },
+            {
+              "name": "x_1",
+              "meaning": "node Bala is on side B"
+            },
+            {
+              "name": "x_2",
+              "meaning": "node Chong is on side B"
+            },
+            {
+              "name": "x_3",
+              "meaning": "node Dinesh is on side B"
+            },
+            {
+              "name": "x_4",
+              "meaning": "node Ezra is on side B"
+            },
+            {
+              "name": "x_5",
+              "meaning": "node Farah is on side B"
+            },
+            {
+              "name": "x_6",
+              "meaning": "node Gopal is on side B"
+            },
+            {
+              "name": "x_7",
+              "meaning": "node Hana is on side B"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "x_0",
+                "coef": -2.0
+              },
+              {
+                "var": "x_1",
+                "coef": -3.0
+              },
+              {
+                "var": "x_2",
+                "coef": -3.0
+              },
+              {
+                "var": "x_3",
+                "coef": -2.0
+              },
+              {
+                "var": "x_4",
+                "coef": -3.0
+              },
+              {
+                "var": "x_5",
+                "coef": -3.0
+              },
+              {
+                "var": "x_6",
+                "coef": -2.0
+              },
+              {
+                "var": "x_7",
+                "coef": -2.0
+              }
+            ],
+            "quadratic": [
+              {
+                "var_a": "x_0",
+                "var_b": "x_1",
+                "coef": 2.0
+              },
+              {
+                "var_a": "x_0",
+                "var_b": "x_2",
+                "coef": 2.0
+              },
+              {
+                "var_a": "x_1",
+                "var_b": "x_3",
+                "coef": 2.0
+              },
+              {
+                "var_a": "x_1",
+                "var_b": "x_4",
+                "coef": 2.0
+              },
+              {
+                "var_a": "x_2",
+                "var_b": "x_4",
+                "coef": 2.0
+              },
+              {
+                "var_a": "x_2",
+                "var_b": "x_5",
+                "coef": 2.0
+              },
+              {
+                "var_a": "x_3",
+                "var_b": "x_5",
+                "coef": 2.0
+              },
+              {
+                "var_a": "x_4",
+                "var_b": "x_6",
+                "coef": 2.0
+              },
+              {
+                "var_a": "x_5",
+                "var_b": "x_7",
+                "coef": 2.0
+              },
+              {
+                "var_a": "x_6",
+                "var_b": "x_7",
+                "coef": 2.0
+              }
+            ],
+            "constant": -0.0
+          },
+          "constraints": [],
+          "decode_spec": {
+            "shape": "partition",
+            "labels": {
+              "nodes": [
+                "Aisyah",
+                "Bala",
+                "Chong",
+                "Dinesh",
+                "Ezra",
+                "Farah",
+                "Gopal",
+                "Hana"
+              ],
+              "var_name": "x_{node_index}",
+              "sides": {
+                "0": "A",
+                "1": "B"
+              }
+            }
+          },
+          "assumptions": [
+            "the text gives no link strengths, so every arguing pair is given weight 1",
+            "group sizes are unconstrained",
+            "edges are undirected; a cut edge counts its weight once",
+            "self-loops cannot be cut and are ignored",
+            "group sizes are not constrained"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "the text gives no link strengths, so every arguing pair is given weight 1",
+          "group sizes are unconstrained",
+          "edges are undirected; a cut edge counts its weight once",
+          "self-loops cannot be cut and are ignored",
+          "group sizes are not constrained"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 8,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "maxcut",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "the text gives no link strengths, so every arguing pair is given weight 1",
+          "group sizes are unconstrained"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 8,
+        "feasible_count": 256,
+        "optimum_original_sense": 9.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "node Bala is on side B",
+          "node Chong is on side B",
+          "node Farah is on side B",
+          "node Gopal is on side B"
+        ]
+      },
+      "optimum_note": "optimum 9 matches ground truth",
+      "n_binary_vars": 8,
+      "warnings": [],
+      "semantic_fingerprint": "[\"maxcut\", [[\"aisyah\", \"bala\", \"chong\", \"dinesh\", \"ezra\", \"farah\", \"gopal\", \"hana\"], [[\"aisyah\", \"bala\", 1.0], [\"aisyah\", \"chong\", 1.0], [\"bala\", \"dinesh\", 1.0], [\"bala\", \"ezra\", 1.0], [\"chong\", \"ezra\", 1.0], [\"chong\", \"farah\", 1.0], [\"dinesh\", \"farah\", 1.0], [\"ezra\", \"gopal\", 1.0], [\"farah\", \"hana\", 1.0], [\"gopal\", \"hana\", 1.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"edges\": [{\"u\": \"Aisyah\", \"v\": \"Bala\", \"weight\": 1.0}, {\"u\": \"Aisyah\", \"v\": \"Chong\", \"weight\": 1.0}, {\"u\": \"Bala\", \"v\": \"Dinesh\", \"weight\": 1.0}, {\"u\": \"Chong\", \"v\": \"Ezra\", \"weight\": 1.0}, {\"u\": \"Dinesh\", \"v\": \"Farah\", \"weight\": 1.0}, {\"u\": \"Ezra\", \"v\": \"Gopal\", \"weight\": 1.0}, {\"u\": \"Farah\", \"v\": \"Hana\", \"weight\": 1.0}, {\"u\": \"Gopal\", \"v\": \"Hana\", \"weight\": 1.0}, {\"u\": \"Bala\", \"v\": \"Ezra\", \"weight\": 1.0}, {\"u\": \"Chong\", \"v\": \"Farah\", \"weight\": 1.0}], \"nodes\": [\"Aisyah\", \"Bala\", \"Chong\", \"Dinesh\", \"Ezra\", \"Farah\", \"Gopal\", \"Hana\"]}, \"kind\": \"maxcut\"}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.028,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "maxcut",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "the text gives no link strengths, so every arguing pair is given weight 1",
+          "group sizes are unconstrained"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 8,
+        "feasible_count": 256,
+        "optimum_original_sense": 9.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "node Bala is on side B",
+          "node Chong is on side B",
+          "node Farah is on side B",
+          "node Gopal is on side B"
+        ]
+      },
+      "optimum_note": "optimum 9 matches ground truth",
+      "n_binary_vars": 8,
+      "warnings": [],
+      "semantic_fingerprint": "[\"maxcut\", [[\"aisyah\", \"bala\", \"chong\", \"dinesh\", \"ezra\", \"farah\", \"gopal\", \"hana\"], [[\"aisyah\", \"bala\", 1.0], [\"aisyah\", \"chong\", 1.0], [\"bala\", \"dinesh\", 1.0], [\"bala\", \"ezra\", 1.0], [\"chong\", \"ezra\", 1.0], [\"chong\", \"farah\", 1.0], [\"dinesh\", \"farah\", 1.0], [\"ezra\", \"gopal\", 1.0], [\"farah\", \"hana\", 1.0], [\"gopal\", \"hana\", 1.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"edges\": [{\"u\": \"Aisyah\", \"v\": \"Bala\", \"weight\": 1.0}, {\"u\": \"Aisyah\", \"v\": \"Chong\", \"weight\": 1.0}, {\"u\": \"Bala\", \"v\": \"Dinesh\", \"weight\": 1.0}, {\"u\": \"Chong\", \"v\": \"Ezra\", \"weight\": 1.0}, {\"u\": \"Dinesh\", \"v\": \"Farah\", \"weight\": 1.0}, {\"u\": \"Ezra\", \"v\": \"Gopal\", \"weight\": 1.0}, {\"u\": \"Farah\", \"v\": \"Hana\", \"weight\": 1.0}, {\"u\": \"Gopal\", \"v\": \"Hana\", \"weight\": 1.0}, {\"u\": \"Bala\", \"v\": \"Ezra\", \"weight\": 1.0}, {\"u\": \"Chong\", \"v\": \"Farah\", \"weight\": 1.0}], \"nodes\": [\"Aisyah\", \"Bala\", \"Chong\", \"Dinesh\", \"Ezra\", \"Farah\", \"Gopal\", \"Hana\"]}, \"kind\": \"maxcut\"}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.004,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.004,
+    "max": 0.028,
+    "mean": 0.019
+  },
+  "notes": "Tests the ONE documented numeric default in the prompt (unit link weight) AND the rule that using it must be recorded in assumptions. Weight 1 is on the global allowlist, so a silent default is caught by must_assume, not by the invented-number check."
+}

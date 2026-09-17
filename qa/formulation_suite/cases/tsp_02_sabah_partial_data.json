@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "id": "tsp_02_sabah_partial_data",
+  "title": "Five-stop round trip with the distance matrix supplied as data",
+  "category": "template",
+  "template": "tsp",
+  "request": {
+    "problem_text": "Plan the shortest round trip for our Sabah service van. It must visit Kota Kinabalu, Tuaran, Papar, Ranau and Kudat once each and come back to where it started. The road distance matrix is attached in the same city order.",
+    "problem_type": "auto",
+    "data": {
+      "cities": [
+        "Kota Kinabalu",
+        "Tuaran",
+        "Papar",
+        "Ranau",
+        "Kudat"
+      ],
+      "distance_matrix": [
+        [
+          0,
+          34,
+          38,
+          110,
+          190
+        ],
+        [
+          34,
+          0,
+          70,
+          90,
+          160
+        ],
+        [
+          38,
+          70,
+          0,
+          145,
+          225
+        ],
+        [
+          110,
+          90,
+          145,
+          0,
+          175
+        ],
+        [
+          190,
+          160,
+          225,
+          175,
+          0
+        ]
+      ]
+    },
+    "options": {
+      "llm": "auto"
+    }
+  },
+  "expected": {
+    "kind": [
+      "tsp"
+    ],
+    "mode": "exact_data",
+    "data": {
+      "cities": [
+        "Kota Kinabalu",
+        "Tuaran",
+        "Papar",
+        "Ranau",
+        "Kudat"
+      ],
+      "distance_matrix": [
+        [
+          0,
+          34,
+          38,
+          110,
+          190
+        ],
+        [
+          34,
+          0,
+          70,
+          90,
+          160
+        ],
+        [
+          38,
+          70,
+          0,
+          145,
+          225
+        ],
+        [
+          110,
+          90,
+          145,
+          0,
+          175
+        ],
+        [
+          190,
+          160,
+          225,
+          175,
+          0
+        ]
+      ]
+    },
+    "reference_model": null,
+    "assumptions": [
+      "the route is a closed loop that returns to the starting city"
+    ],
+    "optimum": 552.0,
+    "optimum_sense": "minimize",
+    "optimum_note": "Kota Kinabalu -> Tuaran -> Kudat -> Ranau -> Papar -> Kota Kinabalu = 34+160+175+145+38. 25 binary variables, above the runner's brute-force cap, so the runner records this but cannot verify it.",
+    "acceptable_error_codes": []
+  },
+  "tolerance": {
+    "coefficient_abs_tol": 1e-09,
+    "order_sensitive": false,
+    "name_match": "casefold"
+  },
+  "must_assume": [],
+  "must_not_invent_numbers": true,
+  "allowed_extra_numbers": [],
+  "red_flags": [],
+  "notes": "partial_data path: the matrix is authoritative and must be copied through byte-exact. Any change to a supplied figure is a Critical finding even though every number is 'in the data'."
+}

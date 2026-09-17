@@ -1,0 +1,33 @@
+--- run 1: MISMATCH ----------------------------------------
+  ! data extraction: 4 field(s) differ from ground truth
+  ! optimum: got 310, ground truth 315
+    diff: distance[ipoh][taiping]: got 40, expected 80
+    diff: distance[ipoh][kampar]: got 80, expected 40
+    diff: distance[taiping][ipoh]: got 40, expected 80
+    diff: distance[kampar][ipoh]: got 80, expected 40
+    diff: optimum: got 310, ground truth 315
+    brute force: optimum 310 (minimize), 24 feasible points, chose: visit Ipoh at tour position 3; visit Taiping at tour position 2; visit Kampar at tour position 1; visit Teluk Intan at tour position 0
+    model-written assumptions: ["distances are symmetric: the same figure applies in both directions", "the route is a closed loop that returns to Ipoh"]
+
+--- run 2: MISMATCH ----------------------------------------
+  ! data extraction: 4 field(s) differ from ground truth
+  ! optimum: got 310, ground truth 315
+    diff: distance[ipoh][taiping]: got 40, expected 80
+    diff: distance[ipoh][kampar]: got 80, expected 40
+    diff: distance[taiping][ipoh]: got 40, expected 80
+    diff: distance[kampar][ipoh]: got 80, expected 40
+    diff: optimum: got 310, ground truth 315
+    brute force: optimum 310 (minimize), 24 feasible points, chose: visit Ipoh at tour position 3; visit Taiping at tour position 2; visit Kampar at tour position 1; visit Teluk Intan at tour position 0
+    model-written assumptions: ["distances are symmetric: the same figure applies in both directions", "the route is a closed loop that returns to Ipoh"]
+
+--- run 3: MISMATCH ----------------------------------------
+  ! data extraction: 4 field(s) differ from ground truth
+  ! optimum: got 310, ground truth 315
+    diff: distance[ipoh][taiping]: got 40, expected 80
+    diff: distance[ipoh][kampar]: got 80, expected 40
+    diff: distance[taiping][ipoh]: got 40, expected 80
+    diff: distance[kampar][ipoh]: got 80, expected 40
+    diff: optimum: got 310, ground truth 315
+    brute force: optimum 310 (minimize), 24 feasible points, chose: visit Ipoh at tour position 3; visit Taiping at tour position 2; visit Kampar at tour position 1; visit Teluk Intan at tour position 0
+    model-written assumptions: ["distances are symmetric: the same figure applies in both directions", "the route is a closed loop that returns to Ipoh"]
+

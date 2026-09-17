@@ -1,0 +1,26 @@
+{
+  "id": "gen_04_rnd_precedence",
+  "title": "Budget + implication + mutual exclusion",
+  "category": "generic",
+  "template": "generic",
+  "expected_kind": [
+    "generic"
+  ],
+  "mode": "structural",
+  "label": "NOT RUN",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 0,
+  "runs": [],
+  "tokens": {
+    "input": 0,
+    "output": 0
+  },
+  "latency_s": {
+    "min": null,
+    "max": null,
+    "mean": null
+  },
+  "not_run_reason": "no ANTHROPIC_API_KEY was available in the build session; the server could not be booted in mode=llm",
+  "notes": "Looks like a knapsack until the implication and the exclusion arrive; both are outside the knapsack template, so the correct answer is generic. Returning kind 'knapsack' here means two stated constraints were silently dropped."
+}

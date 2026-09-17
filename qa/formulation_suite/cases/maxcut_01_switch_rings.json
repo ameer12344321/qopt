@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "id": "maxcut_01_switch_rings",
+  "title": "Six switches into two rings, weighted links",
+  "category": "template",
+  "template": "maxcut",
+  "request": {
+    "problem_text": "Split our six regional switches - Ampang, Cheras, Setapak, Kepong, Puchong and Damansara - into two rings so the total capacity of the links crossing between the rings is as large as possible. Link capacities in Gbps: Ampang-Cheras 14, Ampang-Setapak 9, Cheras-Kepong 11, Setapak-Kepong 6, Kepong-Puchong 12, Puchong-Damansara 8, Cheras-Damansara 5, Ampang-Puchong 3, Setapak-Puchong 4.",
+    "problem_type": "auto",
+    "data": null,
+    "options": {
+      "llm": "auto"
+    }
+  },
+  "expected": {
+    "kind": [
+      "maxcut"
+    ],
+    "mode": "exact_data",
+    "data": {
+      "nodes": [
+        "Ampang",
+        "Cheras",
+        "Setapak",
+        "Kepong",
+        "Puchong",
+        "Damansara"
+      ],
+      "edges": [
+        {
+          "u": "Ampang",
+          "v": "Cheras",
+          "weight": 14
+        },
+        {
+          "u": "Ampang",
+          "v": "Setapak",
+          "weight": 9
+        },
+        {
+          "u": "Cheras",
+          "v": "Kepong",
+          "weight": 11
+        },
+        {
+          "u": "Setapak",
+          "v": "Kepong",
+          "weight": 6
+        },
+        {
+          "u": "Kepong",
+          "v": "Puchong",
+          "weight": 12
+        },
+        {
+          "u": "Puchong",
+          "v": "Damansara",
+          "weight": 8
+        },
+        {
+          "u": "Cheras",
+          "v": "Damansara",
+          "weight": 5
+        },
+        {
+          "u": "Ampang",
+          "v": "Puchong",
+          "weight": 3
+        },
+        {
+          "u": "Setapak",
+          "v": "Puchong",
+          "weight": 4
+        }
+      ]
+    },
+    "reference_model": null,
+    "assumptions": [
+      "links are undirected and their capacity counts once when cut",
+      "group sizes are unconstrained"
+    ],
+    "optimum": 68.0,
+    "optimum_sense": "maximize",
+    "optimum_note": null,
+    "acceptable_error_codes": []
+  },
+  "tolerance": {
+    "coefficient_abs_tol": 1e-09,
+    "order_sensitive": false,
+    "name_match": "casefold"
+  },
+  "must_assume": [],
+  "must_not_invent_numbers": true,
+  "allowed_extra_numbers": [],
+  "red_flags": [],
+  "notes": "Nine weighted edges, one odd cycle (Setapak-Puchong-Kepong) so the instance is not bipartite and the optimum is a real cut value rather than the total edge weight."
+}

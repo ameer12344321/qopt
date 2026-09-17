@@ -1,0 +1,26 @@
+{
+  "id": "knap_02_capex_budget",
+  "title": "Capital budget selection: money is the capacity, thousands separators",
+  "category": "template",
+  "template": "knapsack",
+  "expected_kind": [
+    "knapsack"
+  ],
+  "mode": "exact_data",
+  "label": "NOT RUN",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 0,
+  "runs": [],
+  "tokens": {
+    "input": 0,
+    "output": 0
+  },
+  "latency_s": {
+    "min": null,
+    "max": null,
+    "mean": null
+  },
+  "not_run_reason": "no ANTHROPIC_API_KEY was available in the build session; the server could not be booted in mode=llm",
+  "notes": "Two traps: the capacity is money rather than mass, and every figure carries a thousands separator. A model that reads 'RM 250,000' as 250 produces a valid, silently wrong model."
+}

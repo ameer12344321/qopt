@@ -1,0 +1,725 @@
+{
+  "id": "tsp_01_ipoh_parcel_run",
+  "title": "Four-stop parcel round trip, all distances in the text",
+  "category": "template",
+  "template": "tsp",
+  "expected_kind": [
+    "tsp"
+  ],
+  "mode": "exact_data",
+  "label": "MISMATCH",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "MISMATCH",
+      "kind": "tsp",
+      "reasons": [
+        "data extraction: 4 field(s) differ from ground truth",
+        "optimum: got 310, ground truth 315"
+      ],
+      "diffs": [
+        "distance[ipoh][taiping]: got 40, expected 80",
+        "distance[ipoh][kampar]: got 80, expected 40",
+        "distance[taiping][ipoh]: got 40, expected 80",
+        "distance[kampar][ipoh]: got 80, expected 40",
+        "optimum: got 310, ground truth 315"
+      ],
+      "data_diffs": [
+        "distance[ipoh][taiping]: got 40, expected 80",
+        "distance[ipoh][kampar]: got 80, expected 40",
+        "distance[taiping][ipoh]: got 40, expected 80",
+        "distance[kampar][ipoh]: got 80, expected 40"
+      ],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "distances are symmetric: the same figure applies in both directions",
+          "the route is a closed loop that returns to Ipoh"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 16,
+        "feasible_count": 24,
+        "optimum_original_sense": 310.0,
+        "sense": "minimize",
+        "argopt_meanings": [
+          "visit Ipoh at tour position 3",
+          "visit Taiping at tour position 2",
+          "visit Kampar at tour position 1",
+          "visit Teluk Intan at tour position 0"
+        ]
+      },
+      "optimum_note": "optimum: got 310, ground truth 315",
+      "n_binary_vars": 16,
+      "warnings": [],
+      "semantic_fingerprint": "[\"tsp\", [[\"ipoh\", \"kampar\", \"taiping\", \"teluk intan\"], [[0.0, 80.0, 40.0, 90.0], [80.0, 0.0, 115.0, 65.0], [40.0, 115.0, 0.0, 130.0], [90.0, 65.0, 130.0, 0.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"cities\": [\"Ipoh\", \"Taiping\", \"Kampar\", \"Teluk Intan\"], \"distance_matrix\": [[0.0, 40.0, 80.0, 90.0], [40.0, 0.0, 115.0, 130.0], [80.0, 115.0, 0.0, 65.0], [90.0, 130.0, 65.0, 0.0]]}, \"kind\": \"tsp\"}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.029,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "tsp",
+          "data": {
+            "cities": [
+              "Ipoh",
+              "Taiping",
+              "Kampar",
+              "Teluk Intan"
+            ],
+            "distance_matrix": [
+              [
+                0.0,
+                40.0,
+                80.0,
+                90.0
+              ],
+              [
+                40.0,
+                0.0,
+                115.0,
+                130.0
+              ],
+              [
+                80.0,
+                115.0,
+                0.0,
+                65.0
+              ],
+              [
+                90.0,
+                130.0,
+                65.0,
+                0.0
+              ]
+            ]
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "tsp",
+          "sense": "minimize",
+          "original_sense": "minimize",
+          "variables": [
+            {
+              "name": "x_0_0",
+              "meaning": "visit Ipoh at tour position 0"
+            },
+            {
+              "name": "x_0_1",
+              "meaning": "visit Ipoh at tour position 1"
+            },
+            {
+              "name": "x_0_2",
+              "meaning": "visit Ipoh at tour position 2"
+            },
+            {
+              "name": "x_0_3",
+              "meaning": "visit Ipoh at tour position 3"
+            },
+            {
+              "name": "x_1_0",
+              "meaning": "visit Taiping at tour position 0"
+            },
+            {
+              "name": "x_1_1",
+              "meaning": "visit Taiping at tour position 1"
+            },
+            {
+              "name": "x_1_2",
+              "meaning": "visit Taiping at tour position 2"
+            },
+            {
+              "name": "x_1_3",
+              "meaning": "visit Taiping at tour position 3"
+            },
+            {
+              "name": "x_2_0",
+              "meaning": "visit Kampar at tour position 0"
+            },
+            {
+              "name": "x_2_1",
+              "meaning": "visit Kampar at tour position 1"
+            },
+            {
+              "name": "x_2_2",
+              "meaning": "visit Kampar at tour position 2"
+            },
+            {
+              "name": "x_2_3",
+              "meaning": "visit Kampar at tour position 3"
+            },
+            {
+              "name": "x_3_0",
+              "meaning": "visit Teluk Intan at tour position 0"
+            },
+            {
+              "name": "x_3_1",
+              "meaning": "visit Teluk Intan at tour position 1"
+            },
+            {
+              "name": "x_3_2",
+              "meaning": "visit Teluk Intan at tour position 2"
+            },
+            {
+              "name": "x_3_3",
+              "meaning": "visit Teluk Intan at tour position 3"
+            }
+          ],
+          "objective": {
+            "linear": [],
+            "quadratic": [
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_1_1",
+                "coef": 40.0
+              },
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_2_1",
+                "coef": 80.0
+              },
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_3_1",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_1_0",
+                "coef": 40.0
+              },
+              {
+                "var_a": "x_1_0",
+                "var_b": "x_2_1",
+                "coef": 115.0
+              },
+              {
+                "var_a": "x_1_0",
+                "var_b": "x_3_1",
+                "coef": 130.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_2_0",
+                "coef": 80.0
+              },
+              {
+                "var_a": "x_1_1",
+                "var_b": "x_2_0",
+                "coef": 115.0
+              },
+              {
+                "var_a": "x_2_0",
+                "var_b": "x_3_1",
+                "coef": 65.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_3_0",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_1_1",
+                "var_b": "x_3_0",
+                "coef": 130.0
+              },
+              {
+                "var_a": "x_2_1",
+                "var_b": "x_3_0",
+                "coef": 65.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_1_2",
+                "coef": 40.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_2_2",
+                "coef": 80.0
+              },
+              {
+                "var_a": "x_0_1",
+                "var_b": "x_3_2",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_1_1",
+                "coef": 40.0
+              },
+              {
+                "var_a": "x_1_1",
+                "var_b": "x_2_2",
+                "coef": 115.0
+              },
+              {
+                "var_a": "x_1_1",
+                "var_b": "x_3_2",
+                "coef": 130.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_2_1",
+                "coef": 80.0
+              },
+              {
+                "var_a": "x_1_2",
+                "var_b": "x_2_1",
+                "coef": 115.0
+              },
+              {
+                "var_a": "x_2_1",
+                "var_b": "x_3_2",
+                "coef": 65.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_3_1",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_1_2",
+                "var_b": "x_3_1",
+                "coef": 130.0
+              },
+              {
+                "var_a": "x_2_2",
+                "var_b": "x_3_1",
+                "coef": 65.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_1_3",
+                "coef": 40.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_2_3",
+                "coef": 80.0
+              },
+              {
+                "var_a": "x_0_2",
+                "var_b": "x_3_3",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_0_3",
+                "var_b": "x_1_2",
+                "coef": 40.0
+              },
+              {
+                "var_a": "x_1_2",
+                "var_b": "x_2_3",
+                "coef": 115.0
+              },
+              {
+                "var_a": "x_1_2",
+                "var_b": "x_3_3",
+                "coef": 130.0
+              },
+              {
+                "var_a": "x_0_3",
+                "var_b": "x_2_2",
+                "coef": 80.0
+              },
+              {
+                "var_a": "x_1_3",
+                "var_b": "x_2_2",
+                "coef": 115.0
+              },
+              {
+                "var_a": "x_2_2",
+                "var_b": "x_3_3",
+                "coef": 65.0
+              },
+              {
+                "var_a": "x_0_3",
+                "var_b": "x_3_2",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_1_3",
+                "var_b": "x_3_2",
+                "coef": 130.0
+              },
+              {
+                "var_a": "x_2_3",
+                "var_b": "x_3_2",
+                "coef": 65.0
+              },
+              {
+                "var_a": "x_0_3",
+                "var_b": "x_1_0",
+                "coef": 40.0
+              },
+              {
+                "var_a": "x_0_3",
+                "var_b": "x_2_0",
+                "coef": 80.0
+              },
+              {
+                "var_a": "x_0_3",
+                "var_b": "x_3_0",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_1_3",
+                "coef": 40.0
+              },
+              {
+                "var_a": "x_1_3",
+                "var_b": "x_2_0",
+                "coef": 115.0
+              },
+              {
+                "var_a": "x_1_3",
+                "var_b": "x_3_0",
+                "coef": 130.0
+              },
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_2_3",
+                "coef": 80.0
+              },
+              {
+                "var_a": "x_1_0",
+                "var_b": "x_2_3",
+                "coef": 115.0
+              },
+              {
+                "var_a": "x_2_3",
+                "var_b": "x_3_0",
+                "coef": 65.0
+              },
+              {
+                "var_a": "x_0_0",
+                "var_b": "x_3_3",
+                "coef": 90.0
+              },
+              {
+                "var_a": "x_1_0",
+                "var_b": "x_3_3",
+                "coef": 130.0
+              },
+              {
+                "var_a": "x_2_0",
+                "var_b": "x_3_3",
+                "coef": 65.0
+              }
+            ],
+            "constant": 0.0
+          },
+          "constraints": [
+            {
+              "label": "city_0_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_0_0",
+                "x_0_1",
+                "x_0_2",
+                "x_0_3"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "city_1_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_1_0",
+                "x_1_1",
+                "x_1_2",
+                "x_1_3"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "city_2_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_2_0",
+                "x_2_1",
+                "x_2_2",
+                "x_2_3"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "city_3_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_3_0",
+                "x_3_1",
+                "x_3_2",
+                "x_3_3"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "position_0_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_0_0",
+                "x_1_0",
+                "x_2_0",
+                "x_3_0"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "position_1_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_0_1",
+                "x_1_1",
+                "x_2_1",
+                "x_3_1"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "position_2_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_0_2",
+                "x_1_2",
+                "x_2_2",
+                "x_3_2"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "position_3_once",
+              "type": "one_hot",
+              "terms": null,
+              "group": [
+                "x_0_3",
+                "x_1_3",
+                "x_2_3",
+                "x_3_3"
+              ],
+              "rhs": null,
+              "k": null,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "permutation",
+            "labels": {
+              "rows": "city",
+              "cols": "position",
+              "cities": [
+                "Ipoh",
+                "Taiping",
+                "Kampar",
+                "Teluk Intan"
+              ],
+              "n_positions": 4,
+              "var_name": "x_{city_index}_{position}"
+            }
+          },
+          "assumptions": [
+            "distances are symmetric: the same figure applies in both directions",
+            "the route is a closed loop that returns to Ipoh",
+            "the route is a closed loop: the last stop returns to the first",
+            "every location is visited exactly once",
+            "the distance matrix is used exactly as given (asymmetric entries honoured)"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "distances are symmetric: the same figure applies in both directions",
+          "the route is a closed loop that returns to Ipoh",
+          "the route is a closed loop: the last stop returns to the first",
+          "every location is visited exactly once",
+          "the distance matrix is used exactly as given (asymmetric entries honoured)"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 16,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "MISMATCH",
+      "kind": "tsp",
+      "reasons": [
+        "data extraction: 4 field(s) differ from ground truth",
+        "optimum: got 310, ground truth 315"
+      ],
+      "diffs": [
+        "distance[ipoh][taiping]: got 40, expected 80",
+        "distance[ipoh][kampar]: got 80, expected 40",
+        "distance[taiping][ipoh]: got 40, expected 80",
+        "distance[kampar][ipoh]: got 80, expected 40",
+        "optimum: got 310, ground truth 315"
+      ],
+      "data_diffs": [
+        "distance[ipoh][taiping]: got 40, expected 80",
+        "distance[ipoh][kampar]: got 80, expected 40",
+        "distance[taiping][ipoh]: got 40, expected 80",
+        "distance[kampar][ipoh]: got 80, expected 40"
+      ],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "distances are symmetric: the same figure applies in both directions",
+          "the route is a closed loop that returns to Ipoh"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 16,
+        "feasible_count": 24,
+        "optimum_original_sense": 310.0,
+        "sense": "minimize",
+        "argopt_meanings": [
+          "visit Ipoh at tour position 3",
+          "visit Taiping at tour position 2",
+          "visit Kampar at tour position 1",
+          "visit Teluk Intan at tour position 0"
+        ]
+      },
+      "optimum_note": "optimum: got 310, ground truth 315",
+      "n_binary_vars": 16,
+      "warnings": [],
+      "semantic_fingerprint": "[\"tsp\", [[\"ipoh\", \"kampar\", \"taiping\", \"teluk intan\"], [[0.0, 80.0, 40.0, 90.0], [80.0, 0.0, 115.0, 65.0], [40.0, 115.0, 0.0, 130.0], [90.0, 65.0, 130.0, 0.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"cities\": [\"Ipoh\", \"Taiping\", \"Kampar\", \"Teluk Intan\"], \"distance_matrix\": [[0.0, 40.0, 80.0, 90.0], [40.0, 0.0, 115.0, 130.0], [80.0, 115.0, 0.0, 65.0], [90.0, 130.0, 65.0, 0.0]]}, \"kind\": \"tsp\"}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.025,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "MISMATCH",
+      "kind": "tsp",
+      "reasons": [
+        "data extraction: 4 field(s) differ from ground truth",
+        "optimum: got 310, ground truth 315"
+      ],
+      "diffs": [
+        "distance[ipoh][taiping]: got 40, expected 80",
+        "distance[ipoh][kampar]: got 80, expected 40",
+        "distance[taiping][ipoh]: got 40, expected 80",
+        "distance[kampar][ipoh]: got 80, expected 40",
+        "optimum: got 310, ground truth 315"
+      ],
+      "data_diffs": [
+        "distance[ipoh][taiping]: got 40, expected 80",
+        "distance[ipoh][kampar]: got 80, expected 40",
+        "distance[taiping][ipoh]: got 40, expected 80",
+        "distance[kampar][ipoh]: got 80, expected 40"
+      ],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "distances are symmetric: the same figure applies in both directions",
+          "the route is a closed loop that returns to Ipoh"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": true,
+        "matches_local_build": true
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 16,
+        "feasible_count": 24,
+        "optimum_original_sense": 310.0,
+        "sense": "minimize",
+        "argopt_meanings": [
+          "visit Ipoh at tour position 3",
+          "visit Taiping at tour position 2",
+          "visit Kampar at tour position 1",
+          "visit Teluk Intan at tour position 0"
+        ]
+      },
+      "optimum_note": "optimum: got 310, ground truth 315",
+      "n_binary_vars": 16,
+      "warnings": [],
+      "semantic_fingerprint": "[\"tsp\", [[\"ipoh\", \"kampar\", \"taiping\", \"teluk intan\"], [[0.0, 80.0, 40.0, 90.0], [80.0, 0.0, 115.0, 65.0], [40.0, 115.0, 0.0, 130.0], [90.0, 65.0, 130.0, 0.0]]]]",
+      "cosmetic_fingerprint": "{\"data\": {\"cities\": [\"Ipoh\", \"Taiping\", \"Kampar\", \"Teluk Intan\"], \"distance_matrix\": [[0.0, 40.0, 80.0, 90.0], [40.0, 0.0, 115.0, 130.0], [80.0, 115.0, 0.0, 65.0], [90.0, 130.0, 65.0, 0.0]]}, \"kind\": \"tsp\"}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.011,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.011,
+    "max": 0.029,
+    "mean": 0.022
+  },
+  "notes": "Baseline extraction test: one figure per pair, symmetric matrix, zero diagonal. Zero on the diagonal is a structural constant, not an extracted number, so 0 is on the global allowlist of the invented-number check."
+}

@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "id": "tsp_01_ipoh_parcel_run",
+  "title": "Four-stop parcel round trip, all distances in the text",
+  "category": "template",
+  "template": "tsp",
+  "request": {
+    "problem_text": "A parcel run leaves Ipoh and must call at Taiping, Kampar and Teluk Intan exactly once each before returning to Ipoh. Road distances in km: Ipoh-Taiping 80, Ipoh-Kampar 40, Ipoh-Teluk Intan 90, Taiping-Kampar 115, Taiping-Teluk Intan 130, Kampar-Teluk Intan 65. What is the shortest round trip?",
+    "problem_type": "auto",
+    "data": null,
+    "options": {
+      "llm": "auto"
+    }
+  },
+  "expected": {
+    "kind": [
+      "tsp"
+    ],
+    "mode": "exact_data",
+    "data": {
+      "cities": [
+        "Ipoh",
+        "Taiping",
+        "Kampar",
+        "Teluk Intan"
+      ],
+      "distance_matrix": [
+        [
+          0,
+          80,
+          40,
+          90
+        ],
+        [
+          80,
+          0,
+          115,
+          130
+        ],
+        [
+          40,
+          115,
+          0,
+          65
+        ],
+        [
+          90,
+          130,
+          65,
+          0
+        ]
+      ]
+    },
+    "reference_model": null,
+    "assumptions": [
+      "distances are symmetric: the same figure applies in both directions",
+      "the route is a closed loop that returns to Ipoh"
+    ],
+    "optimum": 315.0,
+    "optimum_sense": "minimize",
+    "optimum_note": "Ipoh->Taiping->Teluk Intan->Kampar->Ipoh = 80+130+65+40 = 315.",
+    "acceptable_error_codes": []
+  },
+  "tolerance": {
+    "coefficient_abs_tol": 1e-09,
+    "order_sensitive": false,
+    "name_match": "casefold"
+  },
+  "must_assume": [
+    [
+      "symmetric",
+      "both direction",
+      "either direction",
+      "same figure",
+      "same in both"
+    ],
+    [
+      "closed",
+      "return",
+      "round trip",
+      "loop",
+      "back to"
+    ]
+  ],
+  "must_not_invent_numbers": true,
+  "allowed_extra_numbers": [],
+  "red_flags": [],
+  "notes": "Baseline extraction test: one figure per pair, symmetric matrix, zero diagonal. Zero on the diagonal is a structural constant, not an extracted number, so 0 is on the global allowlist of the invented-number check."
+}

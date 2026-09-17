@@ -1,0 +1,9 @@
+--- run 1: ERROR ----------------------------------------
+  ! HTTP 422 FORMULATION_INVALID: selftest: simulated repair-loop exhaustion
+
+--- run 2: ERROR ----------------------------------------
+  ! HTTP 422 FORMULATION_INVALID: selftest: simulated repair-loop exhaustion
+
+--- run 3: ERROR ----------------------------------------
+  ! HTTP 422 FORMULATION_INVALID: selftest: simulated repair-loop exhaustion
+

@@ -1,0 +1,424 @@
+{
+  "id": "gen_05_two_capacity_cargo",
+  "title": "Knapsack with TWO capacities - the template near-miss",
+  "category": "generic",
+  "template": "generic",
+  "expected_kind": [
+    "generic"
+  ],
+  "mode": "structural",
+  "label": "PASS",
+  "unstable": false,
+  "cosmetic_variation_only": false,
+  "distinct_semantic_outputs": 1,
+  "runs": [
+    {
+      "status": "PASS",
+      "kind": "generic",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "each cargo option is taken whole or left behind"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": false
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 19,
+        "optimum_original_sense": 900.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load the aquarium pumps",
+          "load the rattan furniture",
+          "load the canned food"
+        ]
+      },
+      "optimum_note": "optimum 900 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"generic\", [\"maximize\", 5, [[0, 300.0], [1, 250.0], [2, 400.0], [3, 200.0], [4, 350.0]], [], [[\"linear_le\", [[0, 1.0], [1, 1.0], [2, 3.0], [3, 1.0], [4, 2.0]], [], 5.0, null], [\"linear_le\", [[0, 20.0], [1, 30.0], [2, 15.0], [3, 25.0], [4, 10.0]], [], 60.0, null]], \"selection\"]]",
+      "cosmetic_fingerprint": "{\"kind\": \"generic\", \"model\": {\"assumptions\": [\"each cargo option is taken whole or left behind\"], \"constraints\": [{\"group\": null, \"k\": null, \"label\": \"weight_limit\", \"penalty_hint\": null, \"rhs\": 60.0, \"terms\": [{\"coef\": 20.0, \"var\": \"take_pumps\"}, {\"coef\": 30.0, \"var\": \"take_tiles\"}, {\"coef\": 15.0, \"var\": \"take_rattan\"}, {\"coef\": 25.0, \"var\": \"take_canned\"}, {\"coef\": 10.0, \"var\": \"take_batik\"}], \"type\": \"linear_le\"}, {\"group\": null, \"k\": null, \"label\": \"volume_limit\", \"penalty_hint\": null, \"rhs\": 5.0, \"terms\": [{\"coef\": 1.0, \"var\": \"take_pumps\"}, {\"coef\": 1.0, \"var\": \"take_tiles\"}, {\"coef\": 3.0, \"var\": \"take_rattan\"}, {\"coef\": 1.0, \"var\": \"take_canned\"}, {\"coef\": 2.0, \"var\": \"take_batik\"}], \"type\": \"linear_le\"}], \"decode_spec\": {\"shape\": \"selection\"}, \"objective\": {\"constant\": 0.0, \"linear\": [{\"coef\": 300.0, \"var\": \"take_pumps\"}, {\"coef\": 250.0, \"var\": \"take_tiles\"}, {\"coef\": 400.0, \"var\": \"take_rattan\"}, {\"coef\": 200.0, \"var\": \"take_canned\"}, {\"coef\": 350.0, \"var\": \"take_batik\"}], \"quadratic\": []}, \"sense\": \"maximize\", \"variables\": [{\"meaning\": \"load the aquarium pumps\", \"name\": \"take_pumps\"}, {\"meaning\": \"load the ceramic tiles\", \"name\": \"take_tiles\"}, {\"meaning\": \"load the rattan furniture\", \"name\": \"take_rattan\"}, {\"meaning\": \"load the canned food\", \"name\": \"take_canned\"}, {\"meaning\": \"load the batik textiles\", \"name\": \"take_batik\"}]}}",
+      "run": 1,
+      "http_status": 200,
+      "latency_s": 0.003,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      },
+      "response": {
+        "formulation": {
+          "kind": "generic",
+          "model": {
+            "sense": "maximize",
+            "variables": [
+              {
+                "name": "take_pumps",
+                "meaning": "load the aquarium pumps"
+              },
+              {
+                "name": "take_tiles",
+                "meaning": "load the ceramic tiles"
+              },
+              {
+                "name": "take_rattan",
+                "meaning": "load the rattan furniture"
+              },
+              {
+                "name": "take_canned",
+                "meaning": "load the canned food"
+              },
+              {
+                "name": "take_batik",
+                "meaning": "load the batik textiles"
+              }
+            ],
+            "objective": {
+              "linear": [
+                {
+                  "var": "take_pumps",
+                  "coef": 300.0
+                },
+                {
+                  "var": "take_tiles",
+                  "coef": 250.0
+                },
+                {
+                  "var": "take_rattan",
+                  "coef": 400.0
+                },
+                {
+                  "var": "take_canned",
+                  "coef": 200.0
+                },
+                {
+                  "var": "take_batik",
+                  "coef": 350.0
+                }
+              ],
+              "quadratic": [],
+              "constant": 0.0
+            },
+            "constraints": [
+              {
+                "label": "weight_limit",
+                "type": "linear_le",
+                "terms": [
+                  {
+                    "var": "take_pumps",
+                    "coef": 20.0
+                  },
+                  {
+                    "var": "take_tiles",
+                    "coef": 30.0
+                  },
+                  {
+                    "var": "take_rattan",
+                    "coef": 15.0
+                  },
+                  {
+                    "var": "take_canned",
+                    "coef": 25.0
+                  },
+                  {
+                    "var": "take_batik",
+                    "coef": 10.0
+                  }
+                ],
+                "group": null,
+                "rhs": 60.0,
+                "k": null,
+                "penalty_hint": null
+              },
+              {
+                "label": "volume_limit",
+                "type": "linear_le",
+                "terms": [
+                  {
+                    "var": "take_pumps",
+                    "coef": 1.0
+                  },
+                  {
+                    "var": "take_tiles",
+                    "coef": 1.0
+                  },
+                  {
+                    "var": "take_rattan",
+                    "coef": 3.0
+                  },
+                  {
+                    "var": "take_canned",
+                    "coef": 1.0
+                  },
+                  {
+                    "var": "take_batik",
+                    "coef": 2.0
+                  }
+                ],
+                "group": null,
+                "rhs": 5.0,
+                "k": null,
+                "penalty_hint": null
+              }
+            ],
+            "decode_spec": {
+              "shape": "selection"
+            },
+            "assumptions": [
+              "each cargo option is taken whole or left behind"
+            ]
+          }
+        },
+        "ir": {
+          "ir_version": "1.0",
+          "problem_type": "generic",
+          "sense": "minimize",
+          "original_sense": "maximize",
+          "variables": [
+            {
+              "name": "take_pumps",
+              "meaning": "load the aquarium pumps"
+            },
+            {
+              "name": "take_tiles",
+              "meaning": "load the ceramic tiles"
+            },
+            {
+              "name": "take_rattan",
+              "meaning": "load the rattan furniture"
+            },
+            {
+              "name": "take_canned",
+              "meaning": "load the canned food"
+            },
+            {
+              "name": "take_batik",
+              "meaning": "load the batik textiles"
+            }
+          ],
+          "objective": {
+            "linear": [
+              {
+                "var": "take_pumps",
+                "coef": -300.0
+              },
+              {
+                "var": "take_tiles",
+                "coef": -250.0
+              },
+              {
+                "var": "take_rattan",
+                "coef": -400.0
+              },
+              {
+                "var": "take_canned",
+                "coef": -200.0
+              },
+              {
+                "var": "take_batik",
+                "coef": -350.0
+              }
+            ],
+            "quadratic": [],
+            "constant": -0.0
+          },
+          "constraints": [
+            {
+              "label": "weight_limit",
+              "type": "linear_le",
+              "terms": [
+                {
+                  "var": "take_pumps",
+                  "coef": 20.0
+                },
+                {
+                  "var": "take_tiles",
+                  "coef": 30.0
+                },
+                {
+                  "var": "take_rattan",
+                  "coef": 15.0
+                },
+                {
+                  "var": "take_canned",
+                  "coef": 25.0
+                },
+                {
+                  "var": "take_batik",
+                  "coef": 10.0
+                }
+              ],
+              "group": null,
+              "rhs": 60.0,
+              "k": null,
+              "penalty_hint": null
+            },
+            {
+              "label": "volume_limit",
+              "type": "linear_le",
+              "terms": [
+                {
+                  "var": "take_pumps",
+                  "coef": 1.0
+                },
+                {
+                  "var": "take_tiles",
+                  "coef": 1.0
+                },
+                {
+                  "var": "take_rattan",
+                  "coef": 3.0
+                },
+                {
+                  "var": "take_canned",
+                  "coef": 1.0
+                },
+                {
+                  "var": "take_batik",
+                  "coef": 2.0
+                }
+              ],
+              "group": null,
+              "rhs": 5.0,
+              "k": null,
+              "penalty_hint": null
+            }
+          ],
+          "decode_spec": {
+            "shape": "selection",
+            "labels": null
+          },
+          "assumptions": [
+            "each cargo option is taken whole or left behind"
+          ],
+          "provenance": {
+            "source": "llm",
+            "prompt_version": "FORMULATOR_V1"
+          }
+        },
+        "assumptions": [
+          "each cargo option is taken whole or left behind"
+        ],
+        "warnings": [],
+        "compile_preview": {
+          "n_binary_vars": 5,
+          "penalty_report": [],
+          "verification": {
+            "selftest": true
+          }
+        },
+        "usage": {
+          "llm_input_tokens": 1234,
+          "llm_output_tokens": 567
+        }
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "generic",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "each cargo option is taken whole or left behind"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": false
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 19,
+        "optimum_original_sense": 900.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load the aquarium pumps",
+          "load the rattan furniture",
+          "load the canned food"
+        ]
+      },
+      "optimum_note": "optimum 900 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"generic\", [\"maximize\", 5, [[0, 300.0], [1, 250.0], [2, 400.0], [3, 200.0], [4, 350.0]], [], [[\"linear_le\", [[0, 1.0], [1, 1.0], [2, 3.0], [3, 1.0], [4, 2.0]], [], 5.0, null], [\"linear_le\", [[0, 20.0], [1, 30.0], [2, 15.0], [3, 25.0], [4, 10.0]], [], 60.0, null]], \"selection\"]]",
+      "cosmetic_fingerprint": "{\"kind\": \"generic\", \"model\": {\"assumptions\": [\"each cargo option is taken whole or left behind\"], \"constraints\": [{\"group\": null, \"k\": null, \"label\": \"weight_limit\", \"penalty_hint\": null, \"rhs\": 60.0, \"terms\": [{\"coef\": 20.0, \"var\": \"take_pumps\"}, {\"coef\": 30.0, \"var\": \"take_tiles\"}, {\"coef\": 15.0, \"var\": \"take_rattan\"}, {\"coef\": 25.0, \"var\": \"take_canned\"}, {\"coef\": 10.0, \"var\": \"take_batik\"}], \"type\": \"linear_le\"}, {\"group\": null, \"k\": null, \"label\": \"volume_limit\", \"penalty_hint\": null, \"rhs\": 5.0, \"terms\": [{\"coef\": 1.0, \"var\": \"take_pumps\"}, {\"coef\": 1.0, \"var\": \"take_tiles\"}, {\"coef\": 3.0, \"var\": \"take_rattan\"}, {\"coef\": 1.0, \"var\": \"take_canned\"}, {\"coef\": 2.0, \"var\": \"take_batik\"}], \"type\": \"linear_le\"}], \"decode_spec\": {\"shape\": \"selection\"}, \"objective\": {\"constant\": 0.0, \"linear\": [{\"coef\": 300.0, \"var\": \"take_pumps\"}, {\"coef\": 250.0, \"var\": \"take_tiles\"}, {\"coef\": 400.0, \"var\": \"take_rattan\"}, {\"coef\": 200.0, \"var\": \"take_canned\"}, {\"coef\": 350.0, \"var\": \"take_batik\"}], \"quadratic\": []}, \"sense\": \"maximize\", \"variables\": [{\"meaning\": \"load the aquarium pumps\", \"name\": \"take_pumps\"}, {\"meaning\": \"load the ceramic tiles\", \"name\": \"take_tiles\"}, {\"meaning\": \"load the rattan furniture\", \"name\": \"take_rattan\"}, {\"meaning\": \"load the canned food\", \"name\": \"take_canned\"}, {\"meaning\": \"load the batik textiles\", \"name\": \"take_batik\"}]}}",
+      "run": 2,
+      "http_status": 200,
+      "latency_s": 0.029,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    },
+    {
+      "status": "PASS",
+      "kind": "generic",
+      "reasons": [],
+      "diffs": [],
+      "data_diffs": [],
+      "invented_numbers": [],
+      "red_flags": [],
+      "assumption_check": {
+        "separated_from_template_boilerplate": true,
+        "model_written_assumptions": [
+          "each cargo option is taken whole or left behind"
+        ],
+        "missing_groups": [],
+        "ok": true
+      },
+      "lowering_check": {
+        "checked": false
+      },
+      "brute_force": {
+        "status": "ok",
+        "n_vars": 5,
+        "feasible_count": 19,
+        "optimum_original_sense": 900.0,
+        "sense": "maximize",
+        "argopt_meanings": [
+          "load the aquarium pumps",
+          "load the rattan furniture",
+          "load the canned food"
+        ]
+      },
+      "optimum_note": "optimum 900 matches ground truth",
+      "n_binary_vars": 5,
+      "warnings": [],
+      "semantic_fingerprint": "[\"generic\", [\"maximize\", 5, [[0, 300.0], [1, 250.0], [2, 400.0], [3, 200.0], [4, 350.0]], [], [[\"linear_le\", [[0, 1.0], [1, 1.0], [2, 3.0], [3, 1.0], [4, 2.0]], [], 5.0, null], [\"linear_le\", [[0, 20.0], [1, 30.0], [2, 15.0], [3, 25.0], [4, 10.0]], [], 60.0, null]], \"selection\"]]",
+      "cosmetic_fingerprint": "{\"kind\": \"generic\", \"model\": {\"assumptions\": [\"each cargo option is taken whole or left behind\"], \"constraints\": [{\"group\": null, \"k\": null, \"label\": \"weight_limit\", \"penalty_hint\": null, \"rhs\": 60.0, \"terms\": [{\"coef\": 20.0, \"var\": \"take_pumps\"}, {\"coef\": 30.0, \"var\": \"take_tiles\"}, {\"coef\": 15.0, \"var\": \"take_rattan\"}, {\"coef\": 25.0, \"var\": \"take_canned\"}, {\"coef\": 10.0, \"var\": \"take_batik\"}], \"type\": \"linear_le\"}, {\"group\": null, \"k\": null, \"label\": \"volume_limit\", \"penalty_hint\": null, \"rhs\": 5.0, \"terms\": [{\"coef\": 1.0, \"var\": \"take_pumps\"}, {\"coef\": 1.0, \"var\": \"take_tiles\"}, {\"coef\": 3.0, \"var\": \"take_rattan\"}, {\"coef\": 1.0, \"var\": \"take_canned\"}, {\"coef\": 2.0, \"var\": \"take_batik\"}], \"type\": \"linear_le\"}], \"decode_spec\": {\"shape\": \"selection\"}, \"objective\": {\"constant\": 0.0, \"linear\": [{\"coef\": 300.0, \"var\": \"take_pumps\"}, {\"coef\": 250.0, \"var\": \"take_tiles\"}, {\"coef\": 400.0, \"var\": \"take_rattan\"}, {\"coef\": 200.0, \"var\": \"take_canned\"}, {\"coef\": 350.0, \"var\": \"take_batik\"}], \"quadratic\": []}, \"sense\": \"maximize\", \"variables\": [{\"meaning\": \"load the aquarium pumps\", \"name\": \"take_pumps\"}, {\"meaning\": \"load the ceramic tiles\", \"name\": \"take_tiles\"}, {\"meaning\": \"load the rattan furniture\", \"name\": \"take_rattan\"}, {\"meaning\": \"load the canned food\", \"name\": \"take_canned\"}, {\"meaning\": \"load the batik textiles\", \"name\": \"take_batik\"}]}}",
+      "run": 3,
+      "http_status": 200,
+      "latency_s": 0.005,
+      "usage": {
+        "llm_input_tokens": 1234,
+        "llm_output_tokens": 567
+      }
+    }
+  ],
+  "tokens": {
+    "input": 3702,
+    "output": 1701
+  },
+  "latency_s": {
+    "min": 0.003,
+    "max": 0.029,
+    "mean": 0.012
+  },
+  "notes": "The knapsack template supports exactly ONE capacity. Returning kind 'knapsack' here drops a stated constraint; returning generic with only one of the two limits is the same defect one level down and is caught by the optimum (a weight-only model reaches 1050)."
+}

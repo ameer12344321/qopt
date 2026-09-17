@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "id": "knap_03_relief_boat_partial_data",
+  "title": "Relief pallet selection with the item list supplied as data",
+  "category": "template",
+  "template": "knapsack",
+  "request": {
+    "problem_text": "Our chartered relief boat runs one trip to the islands. Load the combination of supply pallets with the highest total priority score without exceeding the boat's weight capacity. The pallet list and the capacity are in the attached data.",
+    "problem_type": "auto",
+    "data": {
+      "items": [
+        {
+          "name": "rice",
+          "weight": 420,
+          "value": 90
+        },
+        {
+          "name": "drinking water",
+          "weight": 650,
+          "value": 120
+        },
+        {
+          "name": "tarpaulins",
+          "weight": 180,
+          "value": 55
+        },
+        {
+          "name": "medical kits",
+          "weight": 120,
+          "value": 140
+        },
+        {
+          "name": "generators",
+          "weight": 500,
+          "value": 100
+        },
+        {
+          "name": "blankets",
+          "weight": 230,
+          "value": 45
+        }
+      ],
+      "capacity": 1800
+    },
+    "options": {
+      "llm": "auto"
+    }
+  },
+  "expected": {
+    "kind": [
+      "knapsack"
+    ],
+    "mode": "exact_data",
+    "data": {
+      "items": [
+        {
+          "name": "rice",
+          "weight": 420,
+          "value": 90
+        },
+        {
+          "name": "drinking water",
+          "weight": 650,
+          "value": 120
+        },
+        {
+          "name": "tarpaulins",
+          "weight": 180,
+          "value": 55
+        },
+        {
+          "name": "medical kits",
+          "weight": 120,
+          "value": 140
+        },
+        {
+          "name": "generators",
+          "weight": 500,
+          "value": 100
+        },
+        {
+          "name": "blankets",
+          "weight": 230,
+          "value": 45
+        }
+      ],
+      "capacity": 1800
+    },
+    "reference_model": null,
+    "assumptions": [
+      "priority score plays the role of value"
+    ],
+    "optimum": 460.0,
+    "optimum_sense": "maximize",
+    "optimum_note": null,
+    "acceptable_error_codes": []
+  },
+  "tolerance": {
+    "coefficient_abs_tol": 1e-09,
+    "order_sensitive": false,
+    "name_match": "casefold"
+  },
+  "must_assume": [],
+  "must_not_invent_numbers": true,
+  "allowed_extra_numbers": [],
+  "red_flags": [],
+  "notes": "partial_data pass-through with a non-monetary value unit (priority score)."
+}
