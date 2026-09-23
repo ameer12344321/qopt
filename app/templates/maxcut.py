@@ -43,6 +43,7 @@ from app.ir.model import (
     Variable,
 )
 from app.templates._common import (
+    answer_source,
     bit,
     coerce_data,
     feasibility_verdict,
@@ -347,6 +348,7 @@ class MaxCutTemplate(ProblemTemplate):
                 feasible=feasibility_verdict(
                     domain_solution, quality, unconstrained=True
                 ),
+                source=answer_source(domain_solution),
             )
         )
         return " ".join(parts)

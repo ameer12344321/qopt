@@ -1,0 +1,190 @@
+"""Explanation prose for the exact reference, and audit finding H-16.
+
+* A copied answer names its source and is never narrated as "matching" the
+  method it was copied from (H-16); an answer the solver found keeps today's
+  wording, which other tests pin.
+* ``optimal_milp`` says it is a floating-point solver's proof; ``bounded``
+  states the proven bound from the payload and never claims optimality.
+* The H-15 veto ("the solver and the baseline both failed, so nothing
+  feasible was returned") no longer fires when a feasible exact reference
+  rescued the answer, so a rescued answer is not narrated as infeasible.
+* Every printed number is a payload number (the numeral post-check).
+"""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from app.llm.explainer import CAVEAT, explain, numeral_post_check, render_generic
+from app.templates._common import (
+    AUDIT_FLAG,
+    SOURCE_FLAG,
+    answer_source,
+    feasibility_verdict,
+    quality_sentences,
+)
+from app.templates.registry import get_template
+from scripts.reference_goldens import knapsack24_data
+
+AFFIRMATIVE = re.compile(r"passed the feasibility audit|certified optimal|\bis optimal\b|optimal objective value")
+
+REFERENCE = {"method": "knapsack_dp", "status": "proven_optimal", "objective": 1033.0,
+             "bound": 1033.0, "time_s": 0.0012, "reason": None}
+SWAPPED = {
+    "certificate": "optimal", "baseline_method": "ratio_greedy", "baseline_objective": 1021.0,
+    "gap_vs_baseline": 12.0, "gap_vs_baseline_pct": 1.1753183153770812, "optimal_objective": 1033.0,
+    "baseline_feasible": True, "solver_feasible": True, "reference": REFERENCE,
+    "gap_vs_exact": 0.0, "gap_vs_exact_pct": 0.0, "optimality_gap_bound": 0.0, "optimality_gap_bound_pct": 0.0,
+    "solver_objective": 952.0, "solver_gap_vs_exact": 81.0, "solver_gap_vs_exact_pct": 7.841239109390126,
+}
+BASELINE_COPIED = {
+    "certificate": "heuristic", "baseline_method": "ratio_greedy", "baseline_objective": 1021.0,
+    "gap_vs_baseline": 0.0, "gap_vs_baseline_pct": 0.0, "optimal_objective": None,
+    "baseline_feasible": True, "solver_feasible": True,
+    "reference": {"method": None, "status": "skipped", "objective": None, "bound": None, "time_s": None,
+                  "reason": "no exact reference was run for this result"},
+    "gap_vs_exact": None, "gap_vs_exact_pct": None, "optimality_gap_bound": None,
+    "optimality_gap_bound_pct": None, "solver_objective": 952.0, "solver_gap_vs_exact": None,
+    "solver_gap_vs_exact_pct": None,
+}
+
+
+def body(outcome) -> str:
+    return outcome.text[: -len(CAVEAT)]
+
+
+# ---------------------------------------------------------------------------
+# H-16
+# ---------------------------------------------------------------------------
+
+
+def test_a_copied_baseline_answer_is_never_said_to_match_the_baseline():
+    text = " ".join(quality_sentences(BASELINE_COPIED, True, source="classical_baseline"))
+    assert "matches" not in text
+    assert "is the classical baseline's own answer" in text and "scored worse" in text
+    no_solver = {**BASELINE_COPIED, "solver_feasible": False, "solver_objective": None}
+    text = " ".join(quality_sentences(no_solver, True, source="classical_baseline"))
+    assert "matches" not in text and "the solver returned no feasible answer" in text
+
+
+def test_an_answer_the_solver_found_keeps_its_wording():
+    for source in ("solver", "repaired_solver", None):
+        assert "The returned solution matches the classical baseline." in quality_sentences(
+            BASELINE_COPIED, True, source=source)
+
+
+def test_a_swapped_in_reference_names_itself_and_the_qubo_path_score():
+    sentences = quality_sentences(SWAPPED, True, source="exact_reference")
+    text = " ".join(sentences)
+    assert "matches" not in text
+    assert "The exact classical reference found a better solution than the QUBO path" in text
+    assert "the QUBO path's own best feasible answer scored 952, 81 worse (7.84%)" in text
+    assert sentences[-1] == "The certified optimal objective value is 1033."
+    assert numeral_post_check(text, {"quality": SWAPPED}) == []
+
+
+def test_the_qubo_path_shortfall_is_reported_when_something_else_was_returned():
+    tsp = {**SWAPPED, "baseline_objective": 2819.0, "gap_vs_baseline": 0.0, "gap_vs_baseline_pct": 0.0,
+           "optimal_objective": 2819.0, "reference": {**REFERENCE, "method": "held_karp", "objective": 2819.0,
+                                                      "bound": 2819.0},
+           "solver_objective": 3823.0, "solver_gap_vs_exact": 1004.0, "solver_gap_vs_exact_pct": 35.6154664774743}
+    text = " ".join(quality_sentences(tsp, True, source="classical_baseline"))
+    assert "The QUBO path's own best feasible answer scored 3823, 1004 short of the exact classical reference (35.62%)." in text
+    assert "matches" not in text
+    assert numeral_post_check(text, {"quality": tsp}) == []
+
+
+# ---------------------------------------------------------------------------
+# the new certificates
+# ---------------------------------------------------------------------------
+
+
+def test_optimal_milp_says_what_kind_of_proof_it_is():
+    q = {**SWAPPED, "certificate": "optimal_milp", "optimal_objective": None}
+    text = " ".join(quality_sentences(q, True, source="solver"))
+    assert "passed the feasibility audit" in text and "floating-point arithmetic, not exact arithmetic" in text
+    assert "certified optimal" not in text  # "certified" stays with the exact-arithmetic proofs
+    unknown = " ".join(quality_sentences(q, None, source="solver"))
+    assert "floating-point" in unknown and "passed the feasibility audit" not in unknown
+
+
+def test_bounded_states_the_bound_and_claims_no_optimum():
+    q = {**BASELINE_COPIED, "certificate": "bounded", "optimality_gap_bound": 312.5,
+         "optimality_gap_bound_pct": 2.46,
+         "reference": {"method": "milp", "status": "time_limit", "objective": 12700.0, "bound": 13012.5,
+                       "time_s": 2.5, "reason": "HiGHS stopped at the time limit before proving optimality"}}
+    text = " ".join(quality_sentences(q, True, source="solver"))
+    assert "optimality is not certified" in text
+    assert "no solution is better than this one by more than 312.50 (2.46%)" in text
+    assert not re.search(r"certified optimal|\bis optimal\b|optimal objective value", text)
+    assert numeral_post_check(text, {"quality": q}) == []
+
+
+def test_new_certificates_never_claim_anything_on_an_infeasible_answer():
+    for certificate in ("optimal_milp", "bounded"):
+        text = " ".join(quality_sentences({**SWAPPED, "certificate": certificate}, False))
+        assert not AFFIRMATIVE.search(text) and "NOT feasible" in text
+
+
+# ---------------------------------------------------------------------------
+# H-15 veto and the rescue
+# ---------------------------------------------------------------------------
+
+
+def test_the_veto_ignores_a_rescue_by_the_exact_reference():
+    failed = {"solver_feasible": False, "baseline_feasible": False}
+    assert feasibility_verdict({}, failed) is False  # unchanged without a reference
+    rescued = {**failed, "reference": REFERENCE}
+    assert feasibility_verdict({}, rescued) is None
+    assert feasibility_verdict({AUDIT_FLAG: True}, rescued) is True
+    assert feasibility_verdict({AUDIT_FLAG: False}, rescued) is False
+    voided = {**failed, "reference": {**REFERENCE, "status": "error", "objective": None}}
+    assert feasibility_verdict({}, voided) is False
+
+
+@pytest.mark.parametrize("use_template", [True, False])
+def test_a_rescued_answer_is_narrated_as_feasible(use_template):
+    template = get_template("knapsack")
+    data = knapsack24_data(42)
+    picked = [0, 1, 2]
+    domain = template.decode({f"x_{i}": (1 if i in picked else 0) for i in range(24)}, data)
+    kpis = template.kpis(domain, data)
+    quality = {**SWAPPED, "solver_feasible": False, "baseline_feasible": False, "baseline_objective": None,
+               "gap_vs_baseline": None, "gap_vs_baseline_pct": None, "solver_objective": None,
+               "solver_gap_vs_exact": None, "solver_gap_vs_exact_pct": None}
+    solution = {"domain": domain, "assignments": {f"x_{i}": (1 if i in picked else 0) for i in range(24)},
+                "source": "exact_reference", "feasible": True, "violations": []}
+    out = explain(problem_text="pack the van", solution=solution, objective_value=1033.0, kpis=kpis,
+                  quality=quality, violations=[], template=template if use_template else None, feasible=True)
+    text = body(out)
+    assert not text.startswith("Note:") and "NOT feasible" not in text
+    assert "passed the feasibility audit" in text
+    assert "the QUBO path found no feasible answer" in text
+
+
+def test_the_source_reaches_template_renderers_only_as_a_string():
+    template = get_template("knapsack")
+    data = knapsack24_data(42)
+    assignments = {f"x_{i}": 0 for i in range(24)}
+    domain = template.decode(assignments, data)
+    kpis = template.kpis(domain, data)
+    assert answer_source({SOURCE_FLAG: "exact_reference"}) == "exact_reference"
+    assert answer_source({SOURCE_FLAG: 3}) is None and answer_source(None) is None
+    no_source = explain(problem_text="x", solution={"domain": domain, "feasible": True}, objective_value=0.0,
+                        kpis=kpis, quality=BASELINE_COPIED, violations=[], template=template, feasible=True)
+    # without a source the explainer adds nothing beyond the audit flag
+    assert no_source.text == template.render_explanation({**domain, AUDIT_FLAG: True}, kpis, BASELINE_COPIED) + \
+        "\n\n" + CAVEAT
+    copied = explain(problem_text="x", solution={"domain": domain, "feasible": True, "source": "classical_baseline"},
+                     objective_value=0.0, kpis=kpis, quality=BASELINE_COPIED, violations=[], template=template,
+                     feasible=True)
+    assert "matches" not in copied.text and "the classical baseline's own answer" in copied.text
+
+
+def test_render_generic_uses_the_same_source_aware_sentences():
+    solution = {"assignments": {"a": 1}, "source": "classical_baseline", "feasible": True}
+    prose = render_generic(solution, 1021.0, {}, BASELINE_COPIED, [], True)
+    assert "matches" not in prose and "the classical baseline's own answer" in prose
+    assert prose.count("classical baseline's own answer") == 1

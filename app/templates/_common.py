@@ -83,6 +83,21 @@ def join_names(names: list) -> str:
 #: having passed the audit while the server prepends its infeasibility notice.
 AUDIT_FLAG = "audit_feasible"
 
+#: Set by the explainer next to ``AUDIT_FLAG`` when the result says where the
+#: returned answer came from (``solution.source``): an answer copied from the
+#: classical baseline or the exact reference is then never narrated as
+#: "matching" the method it was copied from (external audit finding H-16).
+SOURCE_FLAG = "answer_source"
+
+
+def answer_source(domain_solution: Any) -> Optional[str]:
+    """The ``SOURCE_FLAG`` the explainer set on the domain, or None."""
+    if isinstance(domain_solution, dict):
+        value = domain_solution.get(SOURCE_FLAG)
+        if isinstance(value, str):
+            return value
+    return None
+
 #: Domain-solution keys whose ``False`` value means the returned answer breaks
 #: one of the template's own IR constraints (tsp row/column one_hot, knapsack
 #: capacity, portfolio exactly_k, scheduling per-task one_hot), plus
@@ -112,7 +127,10 @@ def feasibility_verdict(
     cover exactly that template's IR constraints.  ``quality`` adds one
     conclusive negative: when neither the solver candidate nor the classical
     baseline was feasible (``solver_feasible`` and ``baseline_feasible`` both
-    false) no feasible answer can have been returned.
+    false) no feasible answer can have been returned -- unless a feasible
+    exact reference was in hand (``quality.reference.objective`` set), which
+    is swapped in exactly then, so the two failures say nothing about the
+    answer returned.
 
     Any evidence of infeasibility wins over evidence of feasibility, so the
     renderer can never upgrade a broken answer to "audit passed".  ``None``
@@ -127,11 +145,14 @@ def feasibility_verdict(
     if isinstance(quality, dict):
         solver_feasible = quality.get("solver_feasible")
         baseline_feasible = quality.get("baseline_feasible")
+        reference = quality.get("reference")
+        rescued = isinstance(reference, dict) and is_number(reference.get("objective"))
         if (
             isinstance(solver_feasible, bool)
             and isinstance(baseline_feasible, bool)
             and not solver_feasible
             and not baseline_feasible
+            and not rescued
         ):
             evidence.append(False)
     if False in evidence:
@@ -141,15 +162,88 @@ def feasibility_verdict(
     return None
 
 
+def _bounded_sentence(quality: dict, feasible: Optional[bool]) -> str:
+    """``bounded``: the exact reference ran out of time but proved a bound;
+    say how far the answer can be from the best, and never that it is best."""
+    head = (
+        "This result passed the feasibility audit, but optimality is not certified: "
+        if feasible is True
+        else "Optimality is not certified for this result: "
+    )
+    gap = quality.get("optimality_gap_bound")
+    if is_number(gap):
+        text = (
+            head + "the exact reference ran out of time and proved only that no "
+            f"solution is better than this one by more than {fmt_number(gap)}"
+        )
+        pct = quality.get("optimality_gap_bound_pct")
+        if is_number(pct):
+            text += f" ({fmt_number(pct)}%)"
+        text += "."
+    else:
+        text = head + "the exact reference ran out of time before proving optimality."
+    if feasible is None:
+        text += (
+            " See the feasibility audit in the result payload for whether every "
+            "constraint is satisfied."
+        )
+    return text
+
+
+def _reference_sentence(quality: dict, source: Optional[str]) -> Optional[str]:
+    """How the QUBO path's own answer compares with the exact reference --
+    only when a reference objective exists; the method string is not printed
+    (renderer policy above)."""
+    reference = quality.get("reference")
+    if not (isinstance(reference, dict) and is_number(reference.get("objective"))):
+        return None
+    own = quality.get("solver_objective")
+    short = quality.get("solver_gap_vs_exact")
+    pct = quality.get("solver_gap_vs_exact_pct")
+    if source == "exact_reference":
+        text = (
+            "The exact classical reference found a better solution than the QUBO "
+            "path, so its solution is the one returned"
+        )
+        if is_number(own) and is_number(short):
+            text += (
+                f"; the QUBO path's own best feasible answer scored {fmt_number(own)}, "
+                f"{fmt_number(short)} worse"
+            )
+            if is_number(pct):
+                text += f" ({fmt_number(pct)}%)"
+        elif own is None:
+            text += "; the QUBO path found no feasible answer"
+        return text + "."
+    if is_number(own) and is_number(short) and short > 0:
+        text = (
+            f"The QUBO path's own best feasible answer scored {fmt_number(own)}, "
+            f"{fmt_number(short)} short of the exact classical reference"
+        )
+        if is_number(pct):
+            text += f" ({fmt_number(pct)}%)"
+        return text + "."
+    return None
+
+
 def quality_sentences(
-    quality: Optional[dict], feasible: Optional[bool] = None
+    quality: Optional[dict], feasible: Optional[bool] = None, source: Optional[str] = None
 ) -> list[str]:
     """Deterministic prose for the ``quality`` dict of SPEC section 4.4.
 
     Only documented keys are read (``certificate``, ``baseline_objective``,
-    ``gap_vs_baseline``, ``optimal_objective``); every number printed comes
-    from that dict.  ``gap_vs_baseline`` follows the SPEC invariant "positive
-    means the returned solution beat the baseline" in both senses.
+    ``gap_vs_baseline``, ``optimal_objective``, ``solver_feasible``, the
+    exact-reference fields); every number printed comes from that dict.
+    ``gap_vs_baseline`` follows the SPEC invariant "positive means the
+    returned solution beat the baseline" in both senses; the exact-reference
+    gaps are "positive = worse".
+
+    ``source`` is where the returned answer came from (``solution.source``,
+    ``answer_source``): an answer copied from the classical baseline or the
+    exact reference is said to be that method's own answer, never to "match"
+    it (external audit finding H-16).  ``optimal_milp`` is described as the
+    floating-point proof it is; ``bounded`` states the proven bound and never
+    claims optimality.
 
     ``feasible`` is the audited outcome for the RETURNED answer (see
     ``feasibility_verdict``) and gates every feasibility and optimality claim
@@ -195,6 +289,22 @@ def quality_sentences(
             "See the feasibility audit in the result payload for whether every "
             "constraint is satisfied."
         )
+    elif certificate == "optimal_milp" and feasible is True:
+        out.append(
+            "This result passed the feasibility audit, and a mixed-integer "
+            "programming solver (HiGHS) proved that no better solution exists under "
+            "these constraints. That proof was computed in floating-point arithmetic, "
+            "not exact arithmetic; the answer's feasibility and objective value were "
+            "re-checked exactly."
+        )
+    elif certificate == "optimal_milp":
+        out.append(
+            "A mixed-integer programming solver (HiGHS) reports this result as optimal "
+            "for the stated model, a floating-point proof rather than an exact one; "
+            "check the feasibility audit in the result payload before acting on it."
+        )
+    elif certificate == "bounded":
+        out.append(_bounded_sentence(quality, feasible))
     baseline = quality.get("baseline_objective")
     if is_number(baseline):
         out.append(
@@ -208,6 +318,20 @@ def quality_sentences(
                     "The returned solution improves on that baseline by "
                     f"{fmt_number(gap)}."
                 )
+            elif gap == 0 and source == "classical_baseline":
+                # the baseline's answer WAS returned: say so, never "matches"
+                if quality.get("solver_feasible") is False:
+                    out.append(
+                        "The returned solution is the classical baseline's own answer: "
+                        "the solver returned no feasible answer."
+                    )
+                else:
+                    out.append(
+                        "The returned solution is the classical baseline's own answer: "
+                        "the solver's best answer scored worse, so it was replaced."
+                    )
+            elif gap == 0 and source == "exact_reference":
+                out.append("The returned solution scored the same as the classical baseline.")
             elif gap == 0:
                 out.append("The returned solution matches the classical baseline.")
             else:
@@ -215,6 +339,9 @@ def quality_sentences(
                     f"The gap versus the baseline is {fmt_number(gap)}; the "
                     "classical baseline performed better on this run."
                 )
+    compared = _reference_sentence(quality, source)
+    if compared:
+        out.append(compared)
     optimal = quality.get("optimal_objective")
     if is_number(optimal) and certificate == "optimal" and feasible is not False:
         out.append(f"The certified optimal objective value is {fmt_number(optimal)}.")

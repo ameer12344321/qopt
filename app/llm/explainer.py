@@ -28,7 +28,7 @@ from app.llm.prompts import build_explainer_system_blocks
 # finding H-15, round 2): the five template renderers gate every feasibility
 # and optimality claim through these two helpers, so this one uses the very
 # same functions rather than a parallel copy that can drift out of step.
-from app.templates._common import AUDIT_FLAG, feasibility_verdict, quality_sentences
+from app.templates._common import AUDIT_FLAG, SOURCE_FLAG, feasibility_verdict, quality_sentences
 
 _log = logging.getLogger("qopt.llm")
 
@@ -286,11 +286,6 @@ def render_generic(
             parts.append(f"Decision variables set to one: {shown}.")
         else:
             parts.append("No decision variable is set to one in this solution.")
-    if isinstance(solution, dict) and solution.get("source") == "classical_baseline":
-        parts.append(
-            "The classical baseline outperformed the solver run, so the baseline "
-            "solution is the one returned."
-        )
     if isinstance(kpis, dict):
         metrics = [
             f"{_humanize(k)} {_fmt(v)}" for k, v in kpis.items() if _is_number(v)
@@ -299,8 +294,11 @@ def render_generic(
             parts.append("Key metrics: " + "; ".join(metrics) + ".")
     # certificate / baseline / gap prose: the SAME helper the five template
     # renderers call, given the same audited verdict (audit finding H-15).
+    source = solution.get("source") if isinstance(solution, dict) else None
     quality_prose = quality_sentences(
-        quality if isinstance(quality, dict) else None, verdict
+        quality if isinstance(quality, dict) else None,
+        verdict,
+        source=source if isinstance(source, str) else None,
     )
     parts.extend(quality_prose)
     if verdict is False and violations:
@@ -353,6 +351,11 @@ def _render_deterministic(
             # the audit's verdict over every IR constraint, so a side constraint
             # the template knows nothing about still gates the prose
             domain = {**domain, AUDIT_FLAG: feasible}
+        source = solution.get("source") if isinstance(solution, dict) else None
+        if isinstance(domain, dict) and isinstance(source, str):
+            # where the answer came from, so a copied answer is never said to
+            # "match" the method it was copied from (audit finding H-16)
+            domain = {**domain, SOURCE_FLAG: source}
         try:
             text = template.render_explanation(domain, kpis or {}, quality or {})
             if isinstance(text, str) and text.strip():

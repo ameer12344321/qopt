@@ -43,6 +43,7 @@ from app.ir.model import (
     Variable,
 )
 from app.templates._common import (
+    answer_source,
     bit,
     coerce_data,
     feasibility_verdict,
@@ -348,7 +349,9 @@ class TspTemplate(ProblemTemplate):
             )
         parts.extend(
             quality_sentences(
-                quality, feasible=feasibility_verdict(domain_solution, quality)
+                quality,
+                feasible=feasibility_verdict(domain_solution, quality),
+                source=answer_source(domain_solution),
             )
         )
         return " ".join(parts)
