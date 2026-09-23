@@ -1261,3 +1261,78 @@ def test_the_result_panel_puts_the_producer_beside_the_solver():
     for retired in ("it scored strictly better than the solver", "found a better answer than the QUBO path",
                     "is a classical simulation of the quantum algorithms"):
         assert retired not in INDEX_HTML.read_text(encoding="utf-8"), retired
+
+
+# ---------------------------------------------------------------------------
+# honest attribution in the Solver comparison
+# ---------------------------------------------------------------------------
+
+_ROW_FUNCS = ("isFiniteNum", "fmtNum", "fmtMs", "solverName", "runLabel", "runValue", "bestRunIndex",
+              "runReplaced", "runSourceText", "runRows")
+REPLACED_RUN = {"n": 1, "backend": "annealer", "requested": "annealer", "sense": "minimize",
+                "source": "classical_baseline", "producedBy": "nearest-neighbour + 2-opt", "feasible": True,
+                "objective": 2819.0, "solverObjective": 3823.0, "ownGapPct": 35.61546647747428,
+                "wallMs": 11665, "baselineMs": 12, "certificate": "optimal"}
+OWN_RUN = {"n": 2, "backend": "annealer", "requested": "annealer", "sense": "minimize", "source": "solver",
+           "producedBy": "annealer", "feasible": True, "objective": 2900.0, "solverObjective": 2900.0,
+           "ownGapPct": None, "wallMs": 9000, "baselineMs": 12, "certificate": "heuristic"}
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed; JS behaviour not executed")
+def test_a_replaced_run_says_answer_from_classical_baseline_and_plots_the_solvers_own_answer():
+    runs = [REPLACED_RUN, OWN_RUN]
+    script = (
+        _RUN_STUB + _extract_js(_ROW_FUNCS)
+        + "\nconst runs = " + json.dumps(runs) + ";"
+        "\nconsole.log(JSON.stringify({rows: runRows(runs, runValue), src: runs.map(runSourceText),"
+        " rep: runs.map(runReplaced), none: runSourceText(null)}));"
+    )
+    out = _run_js(script)
+    replaced, own = out["rows"]
+    # the bar is the solver's own answer, never the classical answer that was returned
+    assert replaced["value"] == 3823.0 and own["value"] == 2900.0
+    assert out["src"][0] == "Answer from: classical baseline (nearest-neighbour + 2-opt) 2819"
+    assert "Answer from: classical baseline (nearest-neighbour + 2-opt) 2819, which replaced the solver's answer" \
+        in replaced["title"]
+    assert "solver's own answer 3823 (35.62 % worse)" in replaced["title"]
+    assert replaced["cls"] == "other replaced" and replaced["tag"] == "answer replaced"
+    # the run whose own answer was returned is the best solver answer, and is not marked
+    assert own["cls"] == "best" and own["tag"] is None and "Answer from: solver 2900" in own["title"]
+    assert out["rep"] == [True, False] and out["none"] == "Answer from: not reported"
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed; JS behaviour not executed")
+def test_the_run_record_keeps_who_produced_the_answer():
+    result = {
+        "job_id": "job_x", "objective_value": 1033.0,
+        "solution": {"feasible": True, "source": "exact_reference", "produced_by": "knapsack dynamic programming",
+                     "violations": [], "assignments": {"x_0": 1}},
+        "quality": {"certificate": "optimal", "baseline_objective": 1021.0, "solver_objective": 952.0,
+                    "solver_gap_vs_exact_pct": 7.841239109390126, "solver_gap_vs_baseline_pct": 6.758080313418217,
+                    "reference": {"method": "knapsack_dp", "objective": 1033.0}},
+        "formulation": {"ir": {"original_sense": "maximize"}}, "solver": {"backend": "annealer", "params": {"seed": 42}},
+    }
+    script = (
+        _RUN_STUB + _extract_js(_RUN_FUNCS)
+        + "\nconsole.log(JSON.stringify(runSummary(" + json.dumps(result) + ", {jobId: 'job_x'}, 1)));"
+    )
+    run = _run_js(script)
+    # the gap that applies to where the answer came from: the exact reference's here
+    assert (run["source"], run["producedBy"], run["ownGapPct"]) == (
+        "exact_reference", "knapsack dynamic programming", 7.841239109390126)
+    assert len(json.dumps(run)) < 1000
+
+
+def test_the_comparison_draws_both_lines_and_the_attribution_columns():
+    overview = _extract_js(("renderRunsOverview",))
+    assert "runRows(runs, runValue)" in overview and "'Solver\\'s own answer per run'" in overview
+    assert "label: 'exact reference'" in overview and "label: 'classical baseline', dash: true" in overview
+    table_js = _extract_js(("runsTable",))
+    for column in ("label: 'Solver\\'s own answer'", "label: 'Answer from'", "label: 'Answer shown'"):
+        assert column in table_js, column
+    assert "pill('replaced', 'warn')" in table_js
+    chart = _extract_js(("barChart",))
+    assert "spec.refs" in chart and "ref.dash" in chart and "r.tag" in chart
+    legend = _extract_js(("renderRunComparison",))
+    assert "'Answer replaced by a classical method'" in legend
+    assert "Every run is a classical simulation" not in INDEX_HTML.read_text(encoding="utf-8")

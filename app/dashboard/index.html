@@ -306,6 +306,10 @@ details.tech > summary{color:var(--faint);font-size:12.5px}
 .rc-chart text.val{font-variant-numeric:tabular-nums}
 .rc-chart .axis{stroke:var(--border-soft);stroke-width:1}
 .rc-chart .ref{stroke:var(--border);stroke-width:1}
+.rc-chart .ref.dash{stroke-dasharray:4 3}
+.rc-chart text.tag{fill:var(--warn);font-size:11px}
+.rc-bar.replaced .bar{stroke:var(--warn);stroke-width:1.5}
+.sw.rep{background:transparent;border:1.5px solid var(--warn)}
 .rc-bar .bar{fill:var(--faint)}
 .rc-bar.best .bar{fill:var(--accent)}
 .rc-bar:hover .bar{opacity:.8}
@@ -2822,6 +2826,7 @@ function runSummary(res, meta, n) {
     baselineObjective: num(q.baseline_objective), baselineMethod: q.baseline_method || null, baselineFeasible: bool(q.baseline_feasible),
     gap: num(q.gap_vs_baseline), gapPct: num(q.gap_vs_baseline_pct), baselineMs: num(q.baseline_wall_ms),
     solverObjective: num(q.solver_objective), refObjective: num((q.reference || {}).objective), refMethod: (q.reference || {}).method || null,
+    producedBy: sol.produced_by || null, ownGapPct: num({classical_baseline: q.solver_gap_vs_baseline_pct, exact_reference: q.solver_gap_vs_exact_pct}[sol.source]),
     wallMs: num(sv.wall_ms), answerHash: hashAssignments(sol.assignments), fingerprint: meta.fingerprint || null,
   };
 }
@@ -2859,10 +2864,11 @@ function barPath(a, b, y, hgt, r, roundLeft) {
 // optional solid hairline reference (the baseline) and a <title> per row.  Every
 // value is also in the table twin, so hovering is never the only way to read it.
 function barChart(spec) {
-  const rows = spec.rows || []; const W = spec.width || 520; const ROW = 26, BAR = 14, LBL = 150, GUT = 76, AXIS = 16, TOP = 4;
+  const rows = spec.rows || []; const W = spec.width || 520; const refs = (spec.refs || (spec.ref ? [spec.ref] : [])).filter(r => r && isFiniteNum(r.value));
+  const tagged = rows.some(r => r.tag); const ROW = 26, BAR = 14, LBL = 150, GUT = tagged ? 150 : 76, AXIS = 16 * Math.max(1, refs.length), TOP = 4;
   const H = TOP + rows.length * ROW + AXIS;
   const x0 = LBL + 8, x1 = W - GUT;
-  const vals = rows.map(r => r.value).filter(isFiniteNum); if (spec.ref && isFiniteNum(spec.ref.value)) vals.push(spec.ref.value);
+  const vals = rows.map(r => r.value).filter(isFiniteNum); refs.forEach(r => vals.push(r.value));
   let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals); if (hi === lo) hi = lo + 1;
   const sx = v => Math.round((x0 + (v - lo) / (hi - lo) * (x1 - x0)) * 100) / 100;
   const fmtV = spec.fmtValue || (v => fmtNum(v));
@@ -2878,18 +2884,18 @@ function barChart(spec) {
     if (isFiniteNum(r.value)) {
       const a = Math.min(zero, sx(r.value)), b = Math.max(zero, sx(r.value)); const rtl = r.value < 0;
       g.appendChild(svgEl('path', {class: 'bar', d: barPath(a, b, y + (ROW - BAR) / 2, BAR, 4, rtl)}));
-      g.appendChild(svgEl('text', {class: 'val', x: rtl ? a - 6 : b + 6, y: y + ROW / 2 + 4, 'text-anchor': rtl ? 'end' : 'start'}, fmtV(r.value)));
+      g.appendChild(svgEl('text', {class: 'val', x: rtl ? a - 6 : b + 6, y: y + ROW / 2 + 4, 'text-anchor': rtl ? 'end' : 'start'}, fmtV(r.value), r.tag ? svgEl('tspan', {class: 'tag', dx: 6}, r.tag) : null));
     } else {
       g.appendChild(svgEl('rect', {class: 'bar', x: zero, y: y + (ROW - BAR) / 2, width: 2, height: BAR}));
-      g.appendChild(svgEl('text', {class: 'val', x: zero + 8, y: y + ROW / 2 + 4}, '—'));
+      g.appendChild(svgEl('text', {class: 'val', x: zero + 8, y: y + ROW / 2 + 4}, '—', r.tag ? svgEl('tspan', {class: 'tag', dx: 6}, r.tag) : null));
     }
     svg.appendChild(g);
   });
-  if (spec.ref && isFiniteNum(spec.ref.value)) {
-    const rx = sx(spec.ref.value);
-    svg.appendChild(svgEl('line', {class: 'ref', x1: rx, x2: rx, y1: TOP, y2: TOP + rows.length * ROW + 3}));
-    svg.appendChild(svgEl('text', {class: 'lbl', x: rx, y: H - 3, 'text-anchor': rx > W / 2 ? 'end' : 'start'}, spec.ref.label + ' ' + fmtV(spec.ref.value)));
-  }
+  refs.forEach((ref, i) => {
+    const rx = sx(ref.value);
+    svg.appendChild(svgEl('line', {class: 'ref' + (ref.dash ? ' dash' : ''), x1: rx, x2: rx, y1: TOP, y2: TOP + rows.length * ROW + 3}));
+    svg.appendChild(svgEl('text', {class: 'lbl', x: rx, y: TOP + rows.length * ROW + 13 + 16 * i, 'text-anchor': rx > W / 2 ? 'end' : 'start'}, ref.label + ' ' + fmtV(ref.value)));
+  });
   return svg;
 }
 // the QUBO path's own answer, never a classical one that was returned instead: the
@@ -2899,6 +2905,24 @@ function runValue(r) {
   if (!r) return null;
   if ('solverObjective' in r) return isFiniteNum(r.solverObjective) ? r.solverObjective : null;
   return (r.source === 'solver' || r.source === 'repaired_solver') && r.feasible !== false && isFiniteNum(r.objective) ? r.objective : null;
+}
+// "Answer from: classical baseline (nearest-neighbour + 2-opt) 2819" -- where a run's
+// returned answer came from, and whether a classical method replaced the solver's.
+function runReplaced(run) { return !!run && (run.source === 'classical_baseline' || run.source === 'exact_reference'); }
+function runSourceText(run) {
+  if (!run || !run.source) return 'Answer from: not reported';
+  const kind = {solver: 'solver', repaired_solver: 'solver, then a classical repair', classical_baseline: 'classical baseline', exact_reference: 'exact reference'}[run.source] || String(run.source).replace(/_/g, ' ');
+  return 'Answer from: ' + kind + (runReplaced(run) && run.producedBy ? ' (' + run.producedBy + ')' : '') + (isFiniteNum(run.objective) ? ' ' + fmtNum(run.objective) : '');
+}
+// The rows of the objective chart: each run's own solver answer (runValue), never the
+// returned one; the tooltip says where the returned answer came from, and a run whose
+// answer a classical method replaced is outlined and tagged.
+function runRows(runs, value) {
+  const best = bestRunIndex(runs);
+  return runs.map((r, i) => ({label: runLabel(r), value: value(r), cls: (i === best ? 'best' : 'other') + (runReplaced(r) ? ' replaced' : ''),
+    tag: runReplaced(r) ? 'answer replaced' : null,
+    title: runLabel(r) + ' · solver\'s own answer ' + (isFiniteNum(runValue(r)) ? fmtNum(runValue(r)) : 'none feasible') + (isFiniteNum(r.ownGapPct) && runReplaced(r) ? ' (' + fmtNum(Math.round(Math.abs(r.ownGapPct) * 100) / 100) + ' % ' + (r.ownGapPct > 0 ? 'worse' : 'better') + ')' : '')
+      + ' · ' + runSourceText(r) + (runReplaced(r) ? ', which replaced the solver\'s answer' : '') + ' · ' + fmtMs(r.wallMs) + (isFiniteNum(r.baselineMs) ? ' · baseline ' + fmtMs(r.baselineMs) : '') + (r.feasible === false ? ' · infeasible' : '') + (r.certificate ? ' · ' + r.certificate : '')}));
 }
 function bestRunIndex(runs) {
   let best = -1;
@@ -2912,19 +2936,21 @@ function bestRunIndex(runs) {
   return best;
 }
 function renderRunsOverview(runs) {
-  const best = bestRunIndex(runs); const last = runs[runs.length - 1];
-  const rowsFor = val => runs.map((r, i) => ({label: runLabel(r), value: val(r), cls: i === best ? 'best' : 'other',
-    title: runLabel(r) + ' · QUBO path ' + (isFiniteNum(runValue(r)) ? fmtNum(runValue(r)) : '—') + ' · ' + fmtMs(r.wallMs) + (isFiniteNum(r.baselineMs) ? ' · baseline ' + fmtMs(r.baselineMs) : '') + (r.feasible === false ? ' · infeasible' : '') + (r.certificate ? ' · ' + r.certificate : '')}));
-  const ref = last && isFiniteNum(last.refObjective) ? {value: last.refObjective, label: 'exact reference'}
-    : (last && isFiniteNum(last.baselineObjective) ? {value: last.baselineObjective, label: 'classical baseline'} : null);
+  const last = runs[runs.length - 1];
+  // the exact reference and the classical baseline, each as its own line
+  const refs = [last && isFiniteNum(last.refObjective) ? {value: last.refObjective, label: 'exact reference'} : null,
+    last && isFiniteNum(last.baselineObjective) ? {value: last.baselineObjective, label: 'classical baseline', dash: true} : null].filter(Boolean);
   const timeRef = last && isFiniteNum(last.baselineMs) ? {value: last.baselineMs, label: 'classical baseline'} : null;
+  const timeRows = runRows(runs, r => r.wallMs).map(r => Object.assign(r, {tag: null}));
   return h('div', {class: 'grid2'},
-    h('div', null, h('h4', null, 'QUBO path objective per run'), barChart({rows: rowsFor(runValue), ref, label: 'QUBO path objective per run'})),
-    h('div', null, h('h4', null, 'Solver time per run'), barChart({rows: rowsFor(r => r.wallMs), ref: timeRef, fmtValue: fmtMs, label: 'Solver time per run'})));
+    h('div', null, h('h4', null, 'Solver\'s own answer per run'), barChart({rows: runRows(runs, runValue), refs, label: 'Solver\'s own answer per run'})),
+    h('div', null, h('h4', null, 'Solver time per run'), barChart({rows: timeRows, ref: timeRef, fmtValue: fmtMs, label: 'Solver time per run'})));
 }
 function runsTable(runs) {
   return table([{key: 'n', label: 'Run', num: true}, {key: 'backend', label: 'Solver', render: r => solverName(r.backend) + (r.requested === 'auto' ? ' (automatic)' : '')},
-    {key: 'solverObjective', label: 'QUBO path', render: r => fmtNum(runValue(r)), num: true}, {key: 'objective', label: 'Returned', num: true},
+    {key: 'solverObjective', label: 'Solver\'s own answer', render: r => (isFiniteNum(runValue(r)) ? fmtNum(runValue(r)) : ('solverObjective' in r ? 'none feasible' : '—')), num: true},
+    {key: 'source', label: 'Answer from', render: r => h('span', null, runSourceText(r).replace(/^Answer from: /, '').replace(/ -?[0-9.]+$/, ''), runReplaced(r) ? [' ', pill('replaced', 'warn')] : null)},
+    {key: 'objective', label: 'Answer shown', num: true},
     {key: 'refObjective', label: 'Exact reference', render: r => (isFiniteNum(r.refObjective) ? fmtNum(r.refObjective) : '—'), num: true},
     {key: 'feasible', label: 'Feasible', render: r => pill(r.feasible === false ? 'No' : 'Yes', r.feasible === false ? 'bad' : 'ok')},
     {key: 'certificate', label: 'Certificate', render: r => pill({optimal: 'Optimal', optimal_milp: 'Optimal (MILP)', bounded: 'Bounded'}[r.certificate] || 'Heuristic', r.certificate === 'optimal' || r.certificate === 'optimal_milp' ? 'ok' : 'warn')},
@@ -2937,13 +2963,14 @@ function renderRunComparison() {
   const head = h('div', {class: 'row', style: 'margin:0 0 4px'},
     h('h3', {style: 'margin:0'}, 'Solver comparison ', h('span', {class: 'muted'}, runs.length ? runs.length + (runs.length === 1 ? ' run' : ' runs') : '')), h('span', {class: 'spacer'}),
     runs.length ? h('button', {class: 'btn sm ghost', type: 'button', onclick: () => { if (!window.confirm('Clear the run history of this session? The jobs themselves stay on the server.')) return; S.runs = []; S.pendingRun = null; saveSession(); renderRunComparison(); toast('Run history cleared'); }}, 'Clear history') : null);
-  if (!runs.length) { setContent(box, head, h('p', {class: 'muted'}, 'Each run you start with Run is charted here beside the runs before it and beside the exact classical reference the server computes for every job (or the classical baseline when no reference ran). The chart shows the QUBO path\'s own answer, even when a better classical answer was returned. A result opened from the Jobs list is shown above but not added.')); return; }
+  if (!runs.length) { setContent(box, head, h('p', {class: 'muted'}, 'Each run you start with Run is charted here beside the runs before it, the exact classical reference the server computes for every job, and the classical baseline. The chart shows the solver\'s own answer, even when a classical method\'s better answer was returned instead; such runs are outlined and tagged. A result opened from the Jobs list is shown above but not added.')); return; }
   setContent(box, head,
     S.jobId && !runs.some(r => r.jobId === S.jobId) ? h('p', {class: 'muted'}, 'The result shown above was opened from the Jobs list; it is not part of this history.') : null,
-    h('div', {class: 'rc-legend'}, h('span', null, h('i', {class: 'sw cur'}), 'Best objective so far'), h('span', null, h('i', {class: 'sw prev'}), 'Other runs')),
+    h('div', {class: 'rc-legend'}, h('span', null, h('i', {class: 'sw cur'}), 'Best solver answer so far'), h('span', null, h('i', {class: 'sw prev'}), 'Other runs'),
+      runs.some(runReplaced) ? h('span', null, h('i', {class: 'sw rep'}), 'Answer replaced by a classical method') : null),
     renderRunsOverview(runs),
     details('As a table', runsTable(runs), false, 'tech'),
-    h('div', {class: 'note info'}, 'Time is the solver\'s own wall time for that run, not the whole job; the classical baseline line on the time chart is how long the server\'s baseline took to find its answer for the latest run. and it depends on the time limit and the machine, so small differences are noise. Heuristic solvers (every solver except Exact) can give a different answer on another run; the same solver with the same seed repeats its answer. Every run is a classical simulation, and a comparison here says which run did better on this problem, nothing more.'));
+    h('div', {class: 'note info'}, 'Time is the solver\'s own wall time for that run, not the whole job; the classical baseline line on the time chart is how long the server\'s baseline took to find its answer for the latest run. Time depends on the time limit and the machine, so small differences are noise. Heuristic solvers (every solver except Exact) can give a different answer on another run; the same solver with the same seed repeats its answer unless the time limit cut its reads short. Every run is classical computation, and a comparison here says which run did better on this problem, nothing more.'));
 }
 
 // ================================================================ I. JOBS LIST
