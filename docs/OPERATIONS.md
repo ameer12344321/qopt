@@ -486,7 +486,9 @@ caveat above).
 **In LLM mode, your customers' problem text is sent to Anthropic.** When `ANTHROPIC_API_KEY` is set
 (and the request did not ask for `"llm": "offline"`), the formulation call transmits the submitted
 `problem_text` with a summary of the uploaded table (below) to the Anthropic API, and the explanation
-call transmits the decoded solution and its KPIs. Handle that in your privacy notice and your customer contracts before
+call transmits the `problem_text` and the result payload: the decoded solution, the objective, the
+KPIs, the quality block, any violations, the solver backend and device that ran, and an attribution
+summary of who produced the answer (copies of those same numbers). Handle that in your privacy notice and your customer contracts before
 you enable a key.
 
 **A traced formulation also sends a summary of the uploaded table.** When `POST /v1/formulate` reads
