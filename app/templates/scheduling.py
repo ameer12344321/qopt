@@ -60,7 +60,7 @@ from app.ir.model import (
     Variable,
 )
 from app.templates._common import (
-    answer_source,
+    answer_attribution,
     bit,
     coerce_data,
     feasibility_verdict,
@@ -422,6 +422,15 @@ class SchedulingTemplate(ProblemTemplate):
         self, domain_solution: dict, kpis: dict, quality: dict
     ) -> str:
         parts: list[str] = []
+        conflicts = kpis.get("conflicts")
+        if is_number(conflicts) and conflicts > 0:
+            # a broken rule is the first thing the customer reads, before the
+            # schedule and before any "passed the feasibility audit"
+            parts.append(
+                f"This schedule breaks {fmt_number(conflicts)} stated rule(s): "
+                f"{fmt_number(conflicts)} pair(s) of tasks that must not share a slot "
+                "are in the same slot."
+            )
         slots = list(domain_solution.get("slots", []))
         if slots:
             listing = "; ".join(
@@ -440,15 +449,15 @@ class SchedulingTemplate(ProblemTemplate):
                 f"slots, using {fmt_number(used)} of the {fmt_number(n_slots)} "
                 "available slots."
             )
-        conflicts = kpis.get("conflicts")
         if is_number(conflicts):
             if conflicts == 0:
                 parts.append("No conflicting tasks share a slot.")
             else:
                 parts.append(
-                    f"Warning: {fmt_number(conflicts)} conflicting pair(s) still "
-                    "share a slot - no schedule found within the allowed slots "
-                    "avoids them all; see the conflicts list."
+                    "No schedule found within the allowed slots avoids every "
+                    "conflict. Conflicts are modelled as penalties rather than hard "
+                    "constraints, so the feasibility audit does not count them; see "
+                    "the conflicts list."
                 )
         latest, slot_sum = kpis.get("latest_slot_index"), kpis.get("slot_index_sum")
         if is_number(latest) and is_number(slot_sum):
@@ -467,7 +476,7 @@ class SchedulingTemplate(ProblemTemplate):
             quality_sentences(
                 quality,
                 feasible=feasibility_verdict(domain_solution, quality),
-                source=answer_source(domain_solution),
+                **answer_attribution(domain_solution),
             )
         )
         return " ".join(parts)

@@ -9,8 +9,13 @@ or quality payload, rendered at 0-4 decimal places.  ``fmt_number`` therefore
 prints integers (and integral floats) plainly and every other float at exactly
 2 decimals, with no thousands separators and no exponent notation, so the
 printed token equals the payload value formatted with ``f"{v:.0f}"`` or
-``f"{v:.2f}"``.  Renderers never print the baseline method string (it may carry
-digits such as ``2opt``) and describe non-numeric facts in words.
+``f"{v:.2f}"``.  Renderers never print a raw method identifier (it may carry
+digits such as ``2opt``).  A method is named by its readable label from
+``app.attribution``: the method that produced the answer by
+``solution.produced_by`` itself (a payload string, so the "2" of "2-opt" is a
+payload token), the exact reference and the solver by labels that carry no
+digits; the classical baseline is named only when it produced the answer.
+Every other non-numeric fact is described in words.
 """
 
 from __future__ import annotations
@@ -19,6 +24,17 @@ import math
 from typing import Any, Optional, Type, TypeVar
 
 from pydantic import BaseModel
+
+from app.attribution import (
+    NO_METHOD,
+    SOURCE_BASELINE,
+    SOURCE_REFERENCE,
+    SOURCE_REPAIRED,
+    SOURCE_SOLVER,
+    backend_of,
+    reference_label,
+    solver_noun,
+)
 
 M = TypeVar("M", bound=BaseModel)
 
@@ -90,13 +106,35 @@ AUDIT_FLAG = "audit_feasible"
 SOURCE_FLAG = "answer_source"
 
 
-def answer_source(domain_solution: Any) -> Optional[str]:
-    """The ``SOURCE_FLAG`` the explainer set on the domain, or None."""
+#: Set by the explainer next to ``SOURCE_FLAG``: ``solution.produced_by`` (the
+#: readable name of the method that produced the answer) and the solver
+#: backend that ran (``solver.backend``), so every renderer can say who
+#: produced the answer shown and what the QUBO path's own best answer was.
+PRODUCED_BY_FLAG = "answer_produced_by"
+SOLVER_FLAG = "solver_backend"
+
+
+def _flag(domain_solution: Any, key: str) -> Optional[str]:
     if isinstance(domain_solution, dict):
-        value = domain_solution.get(SOURCE_FLAG)
+        value = domain_solution.get(key)
         if isinstance(value, str):
             return value
     return None
+
+
+def answer_source(domain_solution: Any) -> Optional[str]:
+    """The ``SOURCE_FLAG`` the explainer set on the domain, or None."""
+    return _flag(domain_solution, SOURCE_FLAG)
+
+
+def answer_attribution(domain_solution: Any) -> dict[str, Optional[str]]:
+    """``source``, ``produced_by`` and ``solver`` for ``quality_sentences``,
+    read from the flags the explainer set on the domain (None when absent)."""
+    return {
+        "source": _flag(domain_solution, SOURCE_FLAG),
+        "produced_by": _flag(domain_solution, PRODUCED_BY_FLAG),
+        "solver": _flag(domain_solution, SOLVER_FLAG),
+    }
 
 #: Domain-solution keys whose ``False`` value means the returned answer breaks
 #: one of the template's own IR constraints (tsp row/column one_hot, knapsack
@@ -190,60 +228,177 @@ def _bounded_sentence(quality: dict, feasible: Optional[bool]) -> str:
     return text
 
 
-def _reference_sentence(quality: dict, source: Optional[str]) -> Optional[str]:
-    """How the QUBO path's own answer compares with the exact reference --
-    only when a reference objective exists; the method string is not printed
-    (renderer policy above)."""
+def _amount(gap: Any, pct: Any) -> str:
+    """'1004 (35.62%)' -- the size of a gap, with its percentage when known.
+    Absolute values: the sign is said in words (the numeral post-check
+    ignores signs)."""
+    text = fmt_number(abs(gap))
+    if is_number(pct):
+        text += f" ({fmt_number(abs(pct))}%)"
+    return text
+
+
+def _versus(gap: Any, pct: Any) -> Optional[str]:
+    """How a value compares, from a "positive = worse" gap: 'the same as',
+    '1004 (35.62%) worse than', '5 (0.40%) better than'; None when unknown."""
+    if not is_number(gap):
+        return None
+    if gap == 0:
+        return "the same as"
+    return f"{_amount(gap, pct)} {'worse' if gap > 0 else 'better'} than"
+
+
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _attribution_sentences(
+    quality: dict, source: Optional[str], produced_by: Optional[str], noun: str
+) -> list[str]:
+    """Which method produced the answer shown, and what the QUBO path's own
+    best feasible answer was against it -- with numbers, and never in words
+    that credit the solver with an answer it did not produce."""
+    own = quality.get("solver_objective")
+
+    def own_answer(gap_key: str, versus: str) -> str:
+        if not is_number(own):
+            return f"{_capital(noun)} found no feasible answer."
+        text = f"The best feasible answer {noun} found was {fmt_number(own)}"
+        words = _versus(quality.get(gap_key), quality.get(gap_key + "_pct"))
+        return text + (f", {words} {versus}." if words else ".")
+
+    if produced_by == NO_METHOD:
+        return [
+            "No method produced an answer for this job: the all-zero assignment is "
+            "shown as a placeholder.",
+            own_answer("solver_gap_vs_baseline", "the baseline's answer"),
+        ]
+    if source == SOURCE_BASELINE:
+        who = f"the classical {produced_by} baseline" if produced_by else "the classical baseline"
+        score = quality.get("baseline_objective")
+        scoring = f", scoring {fmt_number(score)}," if is_number(score) else ""
+        return [
+            f"The answer shown{scoring} was produced by {who}, not by {noun}.",
+            own_answer("solver_gap_vs_baseline", "the baseline's answer"),
+        ]
+    if source == SOURCE_REFERENCE:
+        reference = quality.get("reference")
+        reference = reference if isinstance(reference, dict) else {}
+        label = produced_by or (reference_label(reference.get("method")) if reference.get("method") else None)
+        who = f"the exact classical reference ({label})" if label else "the exact classical reference"
+        score = reference.get("objective")
+        scoring = f", scoring {fmt_number(score)}," if is_number(score) else ""
+        return [
+            f"The answer shown{scoring} was produced by {who}, not by {noun}.",
+            own_answer("solver_gap_vs_exact", "the reference's answer"),
+        ]
+    if source == SOURCE_REPAIRED:
+        return [
+            f"The answer shown was produced by {noun} and then repaired: none of its "
+            "samples satisfied every constraint, so QOPT's classical repair step "
+            "changed one until every constraint held."
+        ]
+    if source == SOURCE_SOLVER:
+        return [f"The answer shown was produced by {noun}."]
+    return []
+
+
+def _baseline_sentence(quality: dict, source: Optional[str]) -> Optional[str]:
+    """The classical baseline's score against the answer shown; None when the
+    baseline's own answer is the one shown (the attribution said so)."""
+    baseline = quality.get("baseline_objective")
+    if not is_number(baseline) or source == SOURCE_BASELINE:
+        return None
+    # not named here: the method string may carry digits ("2opt") no payload
+    # number backs; it is named (by produced_by) only when it produced the answer
+    text = f"The classical baseline scored {fmt_number(baseline)}"
+    gap = quality.get("gap_vs_baseline")  # positive = the answer shown beat it
+    if is_number(gap):
+        if gap > 0:
+            text += (
+                "; the answer shown improves on it by "
+                + _amount(gap, quality.get("gap_vs_baseline_pct"))
+            )
+        elif gap == 0:
+            text += ", the same as the answer shown"
+        else:
+            # signed, as in the payload: the baseline won but was not swapped in
+            text += (
+                f"; the gap versus the baseline is {fmt_number(gap)}: the classical "
+                "baseline performed better on this run"
+            )
+    return text + "."
+
+
+def _reference_sentence(quality: dict, source: Optional[str], noun: str) -> Optional[str]:
+    """How the answer shown and the QUBO path's own answer compare with the
+    exact reference -- only when a reference objective exists, and not when
+    the reference's own answer is the one shown (the attribution said so)."""
     reference = quality.get("reference")
     if not (isinstance(reference, dict) and is_number(reference.get("objective"))):
         return None
-    own = quality.get("solver_objective")
-    short = quality.get("solver_gap_vs_exact")
-    pct = quality.get("solver_gap_vs_exact_pct")
-    if source == "exact_reference":
-        text = (
-            "The exact classical reference found a better solution than the QUBO "
-            "path, so its solution is the one returned"
-        )
-        if is_number(own) and is_number(short):
-            text += (
-                f"; the QUBO path's own best feasible answer scored {fmt_number(own)}, "
-                f"{fmt_number(short)} worse"
+    if source == SOURCE_REFERENCE:
+        return None
+    label = reference_label(reference.get("method"))
+    value = fmt_number(reference["objective"])
+    if reference.get("status") == "time_limit":
+        text = f"The exact classical reference ({label}) stopped at its time limit holding {value}"
+    else:
+        text = f"The exact classical reference ({label}) scored {value}"
+    clauses = []
+    gap = quality.get("gap_vs_exact")
+    if is_number(gap):
+        if gap == 0:
+            clauses.append("the answer shown scored the same")
+        else:
+            clauses.append(
+                f"the answer shown is {_amount(gap, quality.get('gap_vs_exact_pct'))} "
+                f"{'worse' if gap > 0 else 'better'}"
             )
-            if is_number(pct):
-                text += f" ({fmt_number(pct)}%)"
-        elif own is None:
-            text += "; the QUBO path found no feasible answer"
-        return text + "."
-    if is_number(own) and is_number(short) and short > 0:
-        text = (
-            f"The QUBO path's own best feasible answer scored {fmt_number(own)}, "
-            f"{fmt_number(short)} short of the exact classical reference"
-        )
-        if is_number(pct):
-            text += f" ({fmt_number(pct)}%)"
-        return text + "."
-    return None
+    own = quality.get("solver_objective")
+    own_gap = quality.get("solver_gap_vs_exact")
+    if source != SOURCE_SOLVER and source != SOURCE_REPAIRED and is_number(own) and is_number(own_gap):
+        # the QUBO path's own answer was not the one shown: compare it too
+        if own_gap == 0:
+            clauses.append(f"the best feasible answer {noun} found scored the same")
+        else:
+            clauses.append(
+                f"the best feasible answer {noun} found is "
+                f"{_amount(own_gap, quality.get('solver_gap_vs_exact_pct'))} "
+                f"{'worse' if own_gap > 0 else 'better'}"
+            )
+    if clauses:
+        text += ": " + ", and ".join(clauses)
+    return text + "."
 
 
 def quality_sentences(
-    quality: Optional[dict], feasible: Optional[bool] = None, source: Optional[str] = None
+    quality: Optional[dict],
+    feasible: Optional[bool] = None,
+    source: Optional[str] = None,
+    produced_by: Optional[str] = None,
+    solver: Optional[str] = None,
 ) -> list[str]:
     """Deterministic prose for the ``quality`` dict of SPEC section 4.4.
 
     Only documented keys are read (``certificate``, ``baseline_objective``,
     ``gap_vs_baseline``, ``optimal_objective``, ``solver_feasible``, the
-    exact-reference fields); every number printed comes from that dict.
-    ``gap_vs_baseline`` follows the SPEC invariant "positive means the
-    returned solution beat the baseline" in both senses; the exact-reference
-    gaps are "positive = worse".
+    exact-reference fields, ``solver_objective`` and its gaps); every number
+    printed comes from that dict.  ``gap_vs_baseline`` follows the SPEC
+    invariant "positive means the returned solution beat the baseline" in
+    both senses; the exact-reference and ``solver_gap_vs_*`` gaps are
+    "positive = worse".
 
-    ``source`` is where the returned answer came from (``solution.source``,
-    ``answer_source``): an answer copied from the classical baseline or the
-    exact reference is said to be that method's own answer, never to "match"
-    it (external audit finding H-16).  ``optimal_milp`` is described as the
-    floating-point proof it is; ``bounded`` states the proven bound and never
-    claims optimality.
+    Attribution first: ``source`` (``solution.source``), ``produced_by``
+    (``solution.produced_by``) and ``solver`` (``solver.backend``) say which
+    method produced the answer shown; the prose names it, states the QUBO
+    path's own best feasible answer with its gap (or that it found none), and
+    compares both with the exact reference when one exists.  An answer copied
+    from the classical baseline or the exact reference is said to be that
+    method's own, never to "match" it (external audit finding H-16), and no
+    sentence credits the solver with an answer it did not produce.
+    ``optimal_milp`` is described as the floating-point proof it is;
+    ``bounded`` states the proven bound and never claims optimality.
 
     ``feasible`` is the audited outcome for the RETURNED answer (see
     ``feasibility_verdict``) and gates every feasibility and optimality claim
@@ -255,7 +410,8 @@ def quality_sentences(
     """
     if not isinstance(quality, dict) or not quality:
         return []
-    out: list[str] = []
+    noun = solver_noun(backend_of(solver, produced_by if source in (SOURCE_SOLVER, SOURCE_REPAIRED) else None))
+    out: list[str] = _attribution_sentences(quality, source, produced_by, noun)
     certificate = quality.get("certificate")
     if feasible is False:
         # Never claim an audit pass or optimality for an answer that failed the
@@ -305,43 +461,9 @@ def quality_sentences(
         )
     elif certificate == "bounded":
         out.append(_bounded_sentence(quality, feasible))
-    baseline = quality.get("baseline_objective")
-    if is_number(baseline):
-        out.append(
-            "A classical baseline heuristic scored "
-            f"{fmt_number(baseline)} on the same objective."
-        )
-        gap = quality.get("gap_vs_baseline")
-        if is_number(gap):
-            if gap > 0:
-                out.append(
-                    "The returned solution improves on that baseline by "
-                    f"{fmt_number(gap)}."
-                )
-            elif gap == 0 and source == "classical_baseline":
-                # the baseline's answer WAS returned: say so, never "matches"
-                if quality.get("solver_feasible") is False:
-                    out.append(
-                        "The returned solution is the classical baseline's own answer: "
-                        "the solver returned no feasible answer."
-                    )
-                else:
-                    out.append(
-                        "The returned solution is the classical baseline's own answer: "
-                        "the solver's best answer scored worse, so it was replaced."
-                    )
-            elif gap == 0 and source == "exact_reference":
-                out.append("The returned solution scored the same as the classical baseline.")
-            elif gap == 0:
-                out.append("The returned solution matches the classical baseline.")
-            else:
-                out.append(
-                    f"The gap versus the baseline is {fmt_number(gap)}; the "
-                    "classical baseline performed better on this run."
-                )
-    compared = _reference_sentence(quality, source)
-    if compared:
-        out.append(compared)
+    for sentence in (_baseline_sentence(quality, source), _reference_sentence(quality, source, noun)):
+        if sentence:
+            out.append(sentence)
     optimal = quality.get("optimal_objective")
     if is_number(optimal) and certificate == "optimal" and feasible is not False:
         out.append(f"The certified optimal objective value is {fmt_number(optimal)}.")

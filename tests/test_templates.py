@@ -919,7 +919,11 @@ def test_scheduling_over_constrained_instance_still_yields_feasible_ir_assignmen
     kpis = template.kpis(domain, data)
     assert kpis["conflicts"] == 1
     text = template.render_explanation(domain, kpis, {})
-    assert "Warning" in text and "conflicting" in text
+    # the broken rule is the first thing said, before the schedule itself
+    assert text.startswith("This schedule breaks 1 stated rule(s): 1 pair(s) of tasks that must "
+                           "not share a slot are in the same slot. Recommended schedule - ")
+    assert "No schedule found within the allowed slots avoids every conflict" in text
+    assert "the feasibility audit does not count them" in text
     assert_only_payload_numbers(text, kpis)
 
 

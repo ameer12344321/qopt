@@ -28,7 +28,14 @@ from app.llm.prompts import build_explainer_system_blocks
 # finding H-15, round 2): the five template renderers gate every feasibility
 # and optimality claim through these two helpers, so this one uses the very
 # same functions rather than a parallel copy that can drift out of step.
-from app.templates._common import AUDIT_FLAG, SOURCE_FLAG, feasibility_verdict, quality_sentences
+from app.templates._common import (
+    AUDIT_FLAG,
+    PRODUCED_BY_FLAG,
+    SOLVER_FLAG,
+    SOURCE_FLAG,
+    feasibility_verdict,
+    quality_sentences,
+)
 
 _log = logging.getLogger("qopt.llm")
 
@@ -248,6 +255,10 @@ def audited_verdict(
     return None
 
 
+def _str_or_none(value: Any) -> Optional[str]:
+    return value if isinstance(value, str) else None
+
+
 def render_generic(
     solution: Any,
     objective_value: Any,
@@ -255,6 +266,7 @@ def render_generic(
     quality: Any,
     violations: Any,
     feasible: Optional[bool],
+    solver: Optional[str] = None,
 ) -> str:
     """Deterministic prose for generic models; prints only payload numbers.
 
@@ -262,6 +274,8 @@ def render_generic(
     and the quality sentences come from the same ``quality_sentences`` helper
     the five template renderers use, so the two deterministic paths cannot
     contradict each other or the server-prepended infeasibility notice.
+    ``solver`` is the backend that ran (``solver.backend``), named when the
+    prose says who produced the answer.
     """
     verdict = audited_verdict(solution, quality, violations, feasible)
     parts: list[str] = []
@@ -294,11 +308,13 @@ def render_generic(
             parts.append("Key metrics: " + "; ".join(metrics) + ".")
     # certificate / baseline / gap prose: the SAME helper the five template
     # renderers call, given the same audited verdict (audit finding H-15).
-    source = solution.get("source") if isinstance(solution, dict) else None
+    sol = solution if isinstance(solution, dict) else {}
     quality_prose = quality_sentences(
         quality if isinstance(quality, dict) else None,
         verdict,
-        source=source if isinstance(source, str) else None,
+        source=_str_or_none(sol.get("source")),
+        produced_by=_str_or_none(sol.get("produced_by")),
+        solver=_str_or_none(solver),
     )
     parts.extend(quality_prose)
     if verdict is False and violations:
@@ -344,6 +360,7 @@ def _render_deterministic(
     feasible: Optional[bool],
     warnings: list[str],
     objective_includes_bonus: bool = False,
+    solver: Optional[str] = None,
 ) -> str:
     if template is not None:
         domain = _domain_solution(solution)
@@ -351,11 +368,18 @@ def _render_deterministic(
             # the audit's verdict over every IR constraint, so a side constraint
             # the template knows nothing about still gates the prose
             domain = {**domain, AUDIT_FLAG: feasible}
-        source = solution.get("source") if isinstance(solution, dict) else None
-        if isinstance(domain, dict) and isinstance(source, str):
-            # where the answer came from, so a copied answer is never said to
-            # "match" the method it was copied from (audit finding H-16)
-            domain = {**domain, SOURCE_FLAG: source}
+        sol = solution if isinstance(solution, dict) else {}
+        if isinstance(domain, dict):
+            # where the answer came from, which method produced it and which
+            # backend ran, so the prose says who produced the answer shown and
+            # never credits the solver with a copied one (audit finding H-16)
+            for flag, value in (
+                (SOURCE_FLAG, sol.get("source")),
+                (PRODUCED_BY_FLAG, sol.get("produced_by")),
+                (SOLVER_FLAG, solver),
+            ):
+                if isinstance(value, str):
+                    domain = {**domain, flag: value}
         try:
             text = template.render_explanation(domain, kpis or {}, quality or {})
             if isinstance(text, str) and text.strip():
@@ -374,7 +398,7 @@ def _render_deterministic(
                 f"template renderer failed ({type(exc).__name__}); generic renderer used"
             )
     try:
-        return render_generic(solution, objective_value, kpis, quality, violations, feasible)
+        return render_generic(solution, objective_value, kpis, quality, violations, feasible, solver=solver)
     except Exception as exc:  # noqa: BLE001
         warnings.append(f"generic renderer failed ({type(exc).__name__})")
         return "The optimization run completed; see the solution and KPIs above."
@@ -406,15 +430,21 @@ def explain(
     settings: Optional[Settings] = None,
     client: Any = None,
     objective_includes_bonus: bool = False,
+    solver: Optional[dict[str, Any]] = None,
 ) -> ExplanationOutcome:
     """Build the customer explanation.  Never raises.
 
     ``objective_includes_bonus`` marks a model whose objective carries a pair
     bonus on top of the template's own objective (FORMULATOR_V4), so the
-    deterministic template prose also states the objective value."""
+    deterministic template prose also states the objective value.
+
+    ``solver`` is the result's solver block (``backend``, ``device``): the
+    backend that ran is named when the prose says who produced the answer."""
     warnings: list[str] = []
     usage = zero_usage()
     violations = list(violations or [])
+    solver = dict(solver) if isinstance(solver, dict) else {}
+    backend = _str_or_none(solver.get("backend"))
     payload: dict[str, Any] = {
         "solution": solution,
         "objective_value": objective_value,
@@ -457,7 +487,7 @@ def explain(
     if body is None:
         body = _render_deterministic(
             template, solution, objective_value, kpis, quality, violations, feasible, warnings,
-            objective_includes_bonus=objective_includes_bonus,
+            objective_includes_bonus=objective_includes_bonus, solver=backend,
         )
         generated_by = "template"
 

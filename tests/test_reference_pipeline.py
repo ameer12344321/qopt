@@ -130,8 +130,13 @@ def test_knapsack_42_returns_the_optimum_and_shows_the_qubo_path(tmp_path):
     assert any("the exact classical reference (knapsack_dp) replaced the returned answer" in w
                for w in result["warnings"])
     text = result["explanation"]["text"]
-    assert "The exact classical reference found a better solution than the QUBO path" in text
-    assert "matches" not in text
+    # who produced it, the QUBO path's own answer and the gap, all with numbers
+    assert sol["produced_by"] == "knapsack dynamic programming"
+    assert ("The answer shown, scoring 1033, was produced by the exact classical reference (knapsack dynamic "
+            "programming), not by the annealer.") in text
+    assert (f"The best feasible answer the annealer found was {own:.0f}, {1033 - own:.0f} "
+            f"({q['solver_gap_vs_exact_pct']:.2f}%) worse than the reference's answer.") in text
+    assert "match" not in text
 
 
 def test_a_tiny_budget_skips_the_reference_and_claims_nothing(tmp_path):

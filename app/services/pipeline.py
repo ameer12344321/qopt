@@ -679,6 +679,10 @@ def _stage_explain(ctx: _Ctx) -> None:
         use_llm=use_llm,
         settings=ctx.settings,
         objective_includes_bonus=bonus,
+        solver={
+            "backend": ctx.solve_result.backend,
+            "device": str(getattr(ctx.solve_result, "device", "cpu") or "cpu"),
+        },
     )
     ctx.explanation = outcome
     ctx.warnings.extend(outcome.warnings)

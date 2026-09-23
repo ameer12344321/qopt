@@ -34,7 +34,7 @@ from app.llm import (
     render_generic,
     route_problem_type,
 )
-from app.templates._common import quality_sentences
+from app.templates._common import AUDIT_FLAG, SOURCE_FLAG, quality_sentences
 from app.templates.registry import REGISTRY, TEMPLATE_IDS, get_demo_data
 
 
@@ -408,7 +408,12 @@ def test_offline_explanation_uses_template_renderer_and_ends_with_caveat():
     assert outcome.generated_by == "template"
     assert outcome.caveat == CAVEAT
     assert outcome.text.endswith(CAVEAT)
-    assert outcome.text.startswith(template.render_explanation(solution["domain"], kpis, quality))
+    # the renderer is handed the audit verdict and where the answer came from
+    flagged = {**solution["domain"], AUDIT_FLAG: True, SOURCE_FLAG: "solver"}
+    assert outcome.text.startswith(template.render_explanation(flagged, kpis, quality))
+    # ... so it says who produced the answer (no solver block here: "the solver")
+    assert "The answer shown was produced by the solver." in outcome.text
+    assert "matches" not in outcome.text
     assert "Note: this answer violates" not in outcome.text
     assert outcome.usage == {"llm_input_tokens": 0, "llm_output_tokens": 0}
     assert outcome.warnings == []

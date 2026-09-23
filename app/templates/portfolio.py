@@ -41,7 +41,7 @@ from app.ir.model import (
     Variable,
 )
 from app.templates._common import (
-    answer_source,
+    answer_attribution,
     bit,
     coerce_data,
     feasibility_verdict,
@@ -342,7 +342,7 @@ class PortfolioTemplate(ProblemTemplate):
             quality_sentences(
                 quality,
                 feasible=feasibility_verdict(domain_solution, quality),
-                source=answer_source(domain_solution),
+                **answer_attribution(domain_solution),
             )
         )
         return " ".join(parts)

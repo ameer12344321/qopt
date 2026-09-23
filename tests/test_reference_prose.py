@@ -1,8 +1,10 @@
 """Explanation prose for the exact reference, and audit finding H-16.
 
-* A copied answer names its source and is never narrated as "matching" the
-  method it was copied from (H-16); an answer the solver found keeps today's
-  wording, which other tests pin.
+* Attribution first: the prose names the method that produced the answer
+  shown, gives the QUBO path's own best feasible answer with its gap (or says
+  it found none) and compares both with the exact reference.  A copied answer
+  is never narrated as "matching" the method it was copied from (H-16), and
+  no sentence credits the solver with an answer it did not produce.
 * ``optimal_milp`` says it is a floating-point solver's proof; ``bounded``
   states the proven bound from the payload and never claims optimality.
 * The H-15 veto ("the solver and the baseline both failed, so nothing
@@ -47,7 +49,8 @@ BASELINE_COPIED = {
                   "reason": "no exact reference was run for this result"},
     "gap_vs_exact": None, "gap_vs_exact_pct": None, "optimality_gap_bound": None,
     "optimality_gap_bound_pct": None, "solver_objective": 952.0, "solver_gap_vs_exact": None,
-    "solver_gap_vs_exact_pct": None,
+    "solver_gap_vs_exact_pct": None, "solver_gap_vs_baseline": 69.0,
+    "solver_gap_vs_baseline_pct": 6.758080313418217,
 }
 
 
@@ -60,27 +63,52 @@ def body(outcome) -> str:
 # ---------------------------------------------------------------------------
 
 
-def test_a_copied_baseline_answer_is_never_said_to_match_the_baseline():
-    text = " ".join(quality_sentences(BASELINE_COPIED, True, source="classical_baseline"))
-    assert "matches" not in text
-    assert "is the classical baseline's own answer" in text and "scored worse" in text
-    no_solver = {**BASELINE_COPIED, "solver_feasible": False, "solver_objective": None}
-    text = " ".join(quality_sentences(no_solver, True, source="classical_baseline"))
-    assert "matches" not in text and "the solver returned no feasible answer" in text
+def test_a_copied_baseline_answer_names_the_baseline_and_the_solvers_own_answer():
+    sentences = quality_sentences(BASELINE_COPIED, True, source="classical_baseline",
+                                  produced_by="ratio greedy", solver="annealer")
+    text = " ".join(sentences)
+    assert "match" not in text
+    assert sentences[:2] == [
+        "The answer shown, scoring 1021, was produced by the classical ratio greedy baseline, not by the annealer.",
+        "The best feasible answer the annealer found was 952, 69 (6.76%) worse than the baseline's answer.",
+    ]
+    assert numeral_post_check(text, {"quality": BASELINE_COPIED, "solution": {"produced_by": "ratio greedy"}}) == []
+    no_solver = {**BASELINE_COPIED, "solver_feasible": False, "solver_objective": None,
+                 "solver_gap_vs_baseline": None, "solver_gap_vs_baseline_pct": None}
+    text = " ".join(quality_sentences(no_solver, True, source="classical_baseline",
+                                      produced_by="ratio greedy", solver="annealer"))
+    assert "match" not in text and "The annealer found no feasible answer." in text
 
 
-def test_an_answer_the_solver_found_keeps_its_wording():
-    for source in ("solver", "repaired_solver", None):
-        assert "The returned solution matches the classical baseline." in quality_sentences(
-            BASELINE_COPIED, True, source=source)
+def test_an_answer_the_solver_found_is_credited_to_it_and_compared_with_the_baseline():
+    solver_run = {**BASELINE_COPIED, "solver_objective": 1021.0, "solver_gap_vs_baseline": 0.0,
+                  "solver_gap_vs_baseline_pct": 0.0}
+    for source, head in (
+        ("solver", "The answer shown was produced by the annealer."),
+        ("repaired_solver", "The answer shown was produced by the annealer and then repaired: none of its "
+                            "samples satisfied every constraint, so QOPT's classical repair step changed one "
+                            "until every constraint held."),
+    ):
+        sentences = quality_sentences(solver_run, True, source=source, solver="annealer")
+        assert sentences[0] == head
+        assert "The classical baseline scored 1021, the same as the answer shown." in sentences
+        assert not any("match" in x for x in sentences)
+    # no source: nothing is attributed, and nothing "matches" either
+    text = " ".join(quality_sentences(solver_run, True))
+    assert "produced by" not in text and "match" not in text
 
 
 def test_a_swapped_in_reference_names_itself_and_the_qubo_path_score():
-    sentences = quality_sentences(SWAPPED, True, source="exact_reference")
+    sentences = quality_sentences(SWAPPED, True, source="exact_reference",
+                                  produced_by="knapsack dynamic programming", solver="annealer")
     text = " ".join(sentences)
-    assert "matches" not in text
-    assert "The exact classical reference found a better solution than the QUBO path" in text
-    assert "the QUBO path's own best feasible answer scored 952, 81 worse (7.84%)" in text
+    assert "match" not in text
+    assert sentences[:2] == [
+        "The answer shown, scoring 1033, was produced by the exact classical reference (knapsack dynamic "
+        "programming), not by the annealer.",
+        "The best feasible answer the annealer found was 952, 81 (7.84%) worse than the reference's answer.",
+    ]
+    assert "The classical baseline scored 1021; the answer shown improves on it by 12 (1.18%)." in text
     assert sentences[-1] == "The certified optimal objective value is 1033."
     assert numeral_post_check(text, {"quality": SWAPPED}) == []
 
@@ -89,11 +117,35 @@ def test_the_qubo_path_shortfall_is_reported_when_something_else_was_returned():
     tsp = {**SWAPPED, "baseline_objective": 2819.0, "gap_vs_baseline": 0.0, "gap_vs_baseline_pct": 0.0,
            "optimal_objective": 2819.0, "reference": {**REFERENCE, "method": "held_karp", "objective": 2819.0,
                                                       "bound": 2819.0},
-           "solver_objective": 3823.0, "solver_gap_vs_exact": 1004.0, "solver_gap_vs_exact_pct": 35.6154664774743}
-    text = " ".join(quality_sentences(tsp, True, source="classical_baseline"))
-    assert "The QUBO path's own best feasible answer scored 3823, 1004 short of the exact classical reference (35.62%)." in text
-    assert "matches" not in text
-    assert numeral_post_check(text, {"quality": tsp}) == []
+           "solver_objective": 3823.0, "solver_gap_vs_exact": 1004.0, "solver_gap_vs_exact_pct": 35.6154664774743,
+           "solver_gap_vs_baseline": 1004.0, "solver_gap_vs_baseline_pct": 35.6154664774743}
+    sentences = quality_sentences(tsp, True, source="classical_baseline",
+                                  produced_by="nearest-neighbour + 2-opt", solver="annealer")
+    text = " ".join(sentences)
+    assert sentences[:2] == [
+        "The answer shown, scoring 2819, was produced by the classical nearest-neighbour + 2-opt baseline, "
+        "not by the annealer.",
+        "The best feasible answer the annealer found was 3823, 1004 (35.62%) worse than the baseline's answer.",
+    ]
+    # both answers against the exact reference
+    assert ("The exact classical reference (Held-Karp) scored 2819: the answer shown scored the same, and the "
+            "best feasible answer the annealer found is 1004 (35.62%) worse.") in text
+    assert "match" not in text
+    # the one digit of the method's name is a payload token only through solution.produced_by
+    assert numeral_post_check(text, {"quality": tsp, "solution": {"produced_by": "nearest-neighbour + 2-opt"}}) == []
+    assert numeral_post_check(text, {"quality": tsp}) == ["2"]
+
+
+def test_the_classical_baseline_is_named_only_when_it_produced_the_answer():
+    """Its method string may carry digits ("2opt") no payload number backs, so
+    the baseline sentence says "the classical baseline"; the attribution names
+    it through produced_by."""
+    q = {**SWAPPED, "baseline_method": "nearest_neighbour_2opt"}
+    text = " ".join(quality_sentences(q, True, source="exact_reference", solver="annealer"))
+    assert "The classical baseline scored 1021" in text and "2-opt" not in text and "2opt" not in text
+    # without produced_by the reference is named by its method, which carries no digits
+    assert "produced by the exact classical reference (knapsack dynamic programming)" in text
+    assert numeral_post_check(text, {"quality": q}) == []
 
 
 # ---------------------------------------------------------------------------
@@ -161,7 +213,8 @@ def test_a_rescued_answer_is_narrated_as_feasible(use_template):
     text = body(out)
     assert not text.startswith("Note:") and "NOT feasible" not in text
     assert "passed the feasibility audit" in text
-    assert "the QUBO path found no feasible answer" in text
+    assert "was produced by the exact classical reference (knapsack dynamic programming), not by the solver" in text
+    assert "The solver found no feasible answer." in text
 
 
 def test_the_source_reaches_template_renderers_only_as_a_string():
@@ -177,14 +230,20 @@ def test_the_source_reaches_template_renderers_only_as_a_string():
     # without a source the explainer adds nothing beyond the audit flag
     assert no_source.text == template.render_explanation({**domain, AUDIT_FLAG: True}, kpis, BASELINE_COPIED) + \
         "\n\n" + CAVEAT
-    copied = explain(problem_text="x", solution={"domain": domain, "feasible": True, "source": "classical_baseline"},
+    copied = explain(problem_text="x", solution={"domain": domain, "feasible": True, "source": "classical_baseline",
+                                                 "produced_by": "ratio greedy"},
                      objective_value=0.0, kpis=kpis, quality=BASELINE_COPIED, violations=[], template=template,
-                     feasible=True)
-    assert "matches" not in copied.text and "the classical baseline's own answer" in copied.text
+                     feasible=True, solver={"backend": "annealer", "device": "cpu"})
+    assert "match" not in copied.text
+    assert "was produced by the classical ratio greedy baseline, not by the annealer." in copied.text
+    assert "The best feasible answer the annealer found was 952, 69 (6.76%) worse" in copied.text
 
 
 def test_render_generic_uses_the_same_source_aware_sentences():
-    solution = {"assignments": {"a": 1}, "source": "classical_baseline", "feasible": True}
-    prose = render_generic(solution, 1021.0, {}, BASELINE_COPIED, [], True)
-    assert "matches" not in prose and "the classical baseline's own answer" in prose
-    assert prose.count("classical baseline's own answer") == 1
+    solution = {"assignments": {"a": 1}, "source": "classical_baseline", "feasible": True,
+                "produced_by": "multi-start local search"}
+    prose = render_generic(solution, 1021.0, {}, BASELINE_COPIED, [], True, solver="tabu")
+    assert "match" not in prose
+    assert prose.count("was produced by the classical multi-start local search baseline, not by the tabu "
+                       "search solver.") == 1
+    assert "The best feasible answer the tabu search solver found was 952, 69 (6.76%) worse" in prose
