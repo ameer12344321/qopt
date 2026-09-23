@@ -402,7 +402,8 @@ class ReferenceQuality(BaseModel):
 class ResultQuality(BaseModel):
     """``quality`` (SPEC section 4.4), every number in the problem's own sense.
     ``gap_vs_baseline`` is positive when the answer beat the classical
-    baseline; the exact-reference gaps are positive when the answer is WORSE.
+    baseline; the exact-reference gaps and ``solver_gap_vs_baseline`` (the
+    QUBO path's own answer against the baseline) are positive when WORSE.
     ``optimal`` is an exact-arithmetic proof, ``optimal_milp`` a floating-point
     solver's proof (HiGHS), ``bounded`` a proven bound without optimality,
     ``heuristic`` nothing certified or bounded the answer."""
@@ -426,14 +427,20 @@ class ResultQuality(BaseModel):
     solver_objective: Optional[float] = None
     solver_gap_vs_exact: Optional[float] = None
     solver_gap_vs_exact_pct: Optional[float] = None
+    solver_gap_vs_baseline: Optional[float] = None
+    solver_gap_vs_baseline_pct: Optional[float] = None
 
 
 class ResultSolution(BaseModel):
-    """``solution`` (SPEC section 4.4); the domain view is template-shaped."""
+    """``solution`` (SPEC section 4.4); the domain view is template-shaped.
+    ``produced_by`` is the readable name of the method that produced the
+    answer ("annealer", "nearest-neighbour + 2-opt", "exact MILP (HiGHS)");
+    ``source`` says which of the four paths it came from."""
 
     model_config = ConfigDict(extra="allow")
 
     source: AnswerSource
+    produced_by: Optional[str] = None
     feasible: bool
 
 

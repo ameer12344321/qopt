@@ -38,6 +38,8 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Any, Optional
 
+from app.attribution import NO_METHOD
+from app.attribution import produced_by as produced_by_label
 from app.ir.model import IR
 from app.postprocess.baseline import (
     EXHAUSTIVE_METHOD,
@@ -281,6 +283,7 @@ def postprocess(
 
     chosen: Optional[Candidate] = None
     source = SOURCE_SOLVER
+    placeholder = False  # no method produced an answer: the all-zero assignment
     repair_applied = False
     repair_log: list[Any] = []
 
@@ -402,6 +405,7 @@ def postprocess(
         final_feasible = bool(aud["feasible"])
         final_violations = list(aud["violations"])
         source = SOURCE_SOLVER
+        placeholder = True
         warnings.append("no solver sample and no baseline candidate; the all-zero assignment is reported")
 
     # 6 — the exact classical reference: audited like the baseline, voided when
@@ -412,7 +416,7 @@ def postprocess(
     ref_objective: Optional[Fraction] = None
     if reference is not None:
         saved = (dict(final_assign), final_obj, final_feasible, list(final_violations),
-                 source, repair_applied, list(repair_log), len(warnings))
+                 source, placeholder, repair_applied, list(repair_log), len(warnings))
         try:
             known = [
                 v for v in (
@@ -437,6 +441,7 @@ def postprocess(
                 final_feasible = True
                 final_violations = []
                 source = SOURCE_REFERENCE
+                placeholder = False
                 repair_applied = False
                 repair_log = list(repair_log) + [
                     {
@@ -451,7 +456,7 @@ def postprocess(
                 warnings.append(RERUN_WARNING)
         except Exception as exc:  # noqa: BLE001 - the reference never sinks a job
             (final_assign, final_obj, final_feasible, final_violations,
-             source, repair_applied, repair_log, n_warnings) = saved
+             source, placeholder, repair_applied, repair_log, n_warnings) = saved
             del warnings[n_warnings:]
             why = f"the exact reference could not be applied ({type(exc).__name__})"
             ref = replace(reference, status=STATUS_ERROR, assignments=None, objective=None,
@@ -524,6 +529,11 @@ def postprocess(
         final_for_gap, ref_bound, _float(ref_bound, sign)
     )
     solver_gap_vs_exact, solver_gap_vs_exact_pct = _worse_by(solver_objective, ref_objective, ref_reported)
+    # the QUBO path's own answer against the classical baseline, oriented like
+    # the exact gaps (positive = worse): what a baseline swap-in cost the solver
+    solver_gap_vs_baseline, solver_gap_vs_baseline_pct = _worse_by(
+        solver_objective, base.objective if base.feasible else None, baseline_objective
+    )
 
     domain = _domain(ir, final_assign, template, data, warnings, snap)
     kpis = _kpis(ir, domain, final_assign, objective_value, template, data, warnings)
@@ -551,6 +561,8 @@ def postprocess(
         "solver_objective": json_number(_float(solver_objective, sign)),
         "solver_gap_vs_exact": solver_gap_vs_exact,
         "solver_gap_vs_exact_pct": solver_gap_vs_exact_pct,
+        "solver_gap_vs_baseline": solver_gap_vs_baseline,
+        "solver_gap_vs_baseline_pct": solver_gap_vs_baseline_pct,
     }
     solution = {
         "domain": domain,
@@ -560,6 +572,14 @@ def postprocess(
             for name, v in final_assign.items()
         },
         "source": source,
+        # the readable name of the method that produced this answer; source
+        # says which path it came from, solver.backend which backend ran
+        "produced_by": NO_METHOD if placeholder else produced_by_label(
+            source,
+            backend=backend,
+            baseline_method=base.method,
+            reference_method=ref.method if ref is not None else None,
+        ),
         "feasible": final_feasible,
         "violations": final_violations,
         # every original constraint with the lhs the answer achieves, in the

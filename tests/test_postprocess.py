@@ -224,8 +224,10 @@ def test_entry_point_shape_and_json():
     assert isinstance(res, PostprocessResult)
     d = res.to_dict()
     assert set(d) == {"solution", "objective_value", "kpis", "quality", "warnings", "timings"}
-    assert set(d["solution"]) == {"domain", "assignments", "source", "feasible", "violations",
+    assert set(d["solution"]) == {"domain", "assignments", "source", "produced_by", "feasible", "violations",
                                   "checks", "repair_applied", "repair_log"}
+    # who produced the answer, in words: the backend that ran, since its own answer is returned
+    assert d["solution"]["source"] == "solver" and d["solution"]["produced_by"] == "exact QUBO enumeration"
     # every original constraint is listed with the lhs the answer achieves
     assert [c["label"] for c in d["solution"]["checks"]] == [c.label for c in ir.constraints]
     assert all(set(c) == {"label", "type", "relation", "lhs", "rhs", "slack", "satisfied"}
@@ -236,13 +238,16 @@ def test_entry_point_shape_and_json():
                                  # the exact classical reference (none handed in here) and the QUBO path's own answer
                                  "reference", "gap_vs_exact", "gap_vs_exact_pct", "optimality_gap_bound",
                                  "optimality_gap_bound_pct", "solver_objective", "solver_gap_vs_exact",
-                                 "solver_gap_vs_exact_pct"}
+                                 "solver_gap_vs_exact_pct", "solver_gap_vs_baseline", "solver_gap_vs_baseline_pct"}
     assert d["quality"]["reference"] == {"method": None, "status": "skipped", "objective": None, "bound": None,
                                          "time_s": None, "reason": "no exact reference was run for this result"}
     assert all(d["quality"][k] is None for k in ("gap_vs_exact", "gap_vs_exact_pct", "optimality_gap_bound",
                                                  "optimality_gap_bound_pct", "solver_gap_vs_exact",
                                                  "solver_gap_vs_exact_pct"))
     assert d["quality"]["solver_objective"] == 7.0  # the solver's own answer, original sense
+    # ... against the classical baseline (the enumeration's 7): positive = worse, 0 = equal
+    assert (d["quality"]["baseline_objective"], d["quality"]["solver_gap_vs_baseline"],
+            d["quality"]["solver_gap_vs_baseline_pct"]) == (7.0, 0.0, 0.0)
     assert set(d["timings"]) == {"baseline_wall_ms", "postprocess_wall_ms"}
     assert set(d["kpis"]["baseline_comparison"]) == {"baseline_objective", "solution_objective", "improvement_pct"}
     assert d["solution"]["domain"] == {"selected": ["a", "b"], "assignments": {"a": 1, "b": 1, "c": 0}}
