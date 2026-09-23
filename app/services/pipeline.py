@@ -37,12 +37,13 @@ from app.ir.sense import ACCEPTED_PHRASING, model_sense, read_sense
 from app.llm.explainer import explain
 from app.llm.formulator import (
     FormulationOutcome,
-    formulate,
     formulate_from_template,
     lower_formulation,
     parse_formulation,
 )
 from app.llm.offline import formulate_offline, route_problem_type
+from app.llm.trace import ConfirmedTrace, parse_trace
+from app.llm.trace_lowering import lower_bundle, trace_scope_warnings
 from app.observability import log_event, metrics
 from app.postprocess import audit, postprocess
 from app.services import metering
@@ -73,7 +74,8 @@ STATUS_STAGES: tuple[str, ...] = ("submit",) + PIPELINE_STAGES + ("complete",)
 SOLVER_MODE = "simulated"
 SAMPLES_TOP_K = 20
 
-#: Disclosure for the structured routes (named template or generic + data).
+#: Disclosure for the structured routes (named template, generic + data, and
+#: ``auto`` + a data object, whose own keys select the template).
 #: Every request now carries BOTH the dataset and the objective sentence, and
 #: the sentence is not ignored - its DIRECTION is checked against the model
 #: (see ``_check_objective``).  What the prose still cannot do on these routes
@@ -141,6 +143,9 @@ class _Ctx:
         self.artifacts: dict[str, Any] = {}
         # stage products
         self.outcome: Optional[FormulationOutcome] = None
+        # a confirmed trace's side constraints are unknown to the template
+        # baseline, so it is not offered as the compile witness (see _witness)
+        self.skip_witness = False
         self.template: Any = None
         self.data: Any = None
         self.compiled: Any = None
@@ -260,6 +265,21 @@ def _route_formulation(ctx: _Ctx) -> FormulationOutcome:
             stage=STAGE_FORMULATING,
         )
 
+    # (0) a table the customer confirmed through POST /v1/formulate: the model
+    # was built from the upload at submit time (routes_jobs.submit_job); no LLM
+    confirmed = req.get("confirmed_trace")
+    if confirmed is not None:
+        # only on the server's own marker: the submit route set it after
+        # re-checking the trace against the table and building the model
+        if ctx.intake.get("mode") != "trace":
+            raise ValidationApiError(
+                "a confirmed trace is solved only from the model the server built when it was "
+                "confirmed; submit it again with a data_ref to the uploaded table",
+                stage=STAGE_FORMULATING,
+            )
+        ctx.log("formulation_route", route="traced")
+        return _formulate_confirmed(ctx, confirmed, data)
+
     # (a) fast path: named template + data -> zero LLM tokens
     if problem_type in TEMPLATE_IDS:
         _disclose_text_scope(ctx, "template")
@@ -282,14 +302,35 @@ def _route_formulation(ctx: _Ctx) -> FormulationOutcome:
             assumptions=list(ir.assumptions),
         )
 
-    # (c) problem_type 'auto' with a dataset: the LLM reads text + data together
-    if settings.llm_available and llm_opt != "offline":
-        ctx.log("formulation_route", route="llm")
-        return formulate(problem_text, partial_data=data, settings=settings)
-
-    # (d) offline: the dataset's own shape selects the template
-    ctx.log("formulation_route", route="offline", routed=route_problem_type(problem_text))
+    # (c) problem_type 'auto' with a data object: the object's own keys select
+    # the template, with or without an API key -- the formulation engine reads
+    # uploaded tables (route 0), it never re-types a data object
+    _disclose_text_scope(ctx, "offline")
+    ctx.log(
+        "formulation_route", route="offline", routed=route_problem_type(problem_text),
+        llm_available=bool(settings.llm_available), llm_option=llm_opt,
+    )
     return formulate_offline(problem_text, data)
+
+
+def _formulate_confirmed(ctx: _Ctx, confirmed: Any, bundle: Any) -> FormulationOutcome:
+    """Lower the bundle the submit route built for a confirmed trace.  The
+    trace was re-checked against the text and the dataset at submit time;
+    this is the same deterministic lowering, so the job solves the model the
+    customer was shown."""
+    trace = parse_trace(confirmed, ConfirmedTrace)
+    formulation, ir = lower_bundle(bundle, trace, prompt_version=trace.prompt_version)
+    ctx.skip_witness = bool(bundle.get("side_constraints"))
+    return FormulationOutcome(
+        formulation=formulation,
+        ir=ir,
+        source="llm",
+        prompt_version=trace.prompt_version,
+        assumptions=list(ir.assumptions),
+        warnings=trace_scope_warnings(trace),
+        trace=trace.model_dump(mode="json"),
+        review=ctx.request.get("trace_review"),
+    )
 
 
 def _check_objective(ctx: _Ctx) -> None:
@@ -382,7 +423,7 @@ def _witness(ctx: _Ctx) -> Optional[dict[str, int]]:
     every original constraint here and passed on only when it is feasible
     (honesty audit H3-2).
     """
-    if ctx.template is None or ctx.data is None:
+    if ctx.template is None or ctx.data is None or ctx.skip_witness:
         return None
     assert ctx.outcome is not None
     name = str(getattr(ctx.template, "id", type(ctx.template).__name__))
@@ -581,6 +622,11 @@ def _stage_explain(ctx: _Ctx) -> None:
         and ctx.settings.llm_available
         and str(ctx.options.get("llm") or "auto") != "offline"
     )
+    trace = getattr(ctx.outcome, "trace", None) or {}
+    bonus = any(
+        isinstance(sc, dict) and sc.get("pattern") == "pair_bonus"
+        for sc in trace.get("side_constraints") or []
+    )
     outcome = explain(
         problem_text=ctx.request.get("problem_text"),
         solution=post.solution,
@@ -592,6 +638,7 @@ def _stage_explain(ctx: _Ctx) -> None:
         feasible=bool(post.solution.get("feasible", True)),
         use_llm=use_llm,
         settings=ctx.settings,
+        objective_includes_bonus=bonus,
     )
     ctx.explanation = outcome
     ctx.warnings.extend(outcome.warnings)
@@ -611,6 +658,17 @@ def _assemble_result(ctx: _Ctx) -> dict[str, Any]:
     expl = ctx.explanation
     solver_wall_ms = int(result.wall_ms)
     warnings = _dedupe(ctx.warnings)
+    formulation: dict[str, Any] = {
+        "ir": ctx.artifacts.get("ir") or ctx.outcome.ir.model_dump(mode="json"),
+        "assumptions": list(ctx.outcome.ir.assumptions),
+        "source": ctx.outcome.source,
+        "prompt_version": ctx.outcome.prompt_version,
+    }
+    trace = getattr(ctx.outcome, "trace", None)
+    if trace is not None:
+        # what the customer confirmed, and the review they confirmed it against
+        formulation["trace"] = trace
+        formulation["review"] = getattr(ctx.outcome, "review", None)
     return {
         "job_id": ctx.job_id,
         "status": "succeeded",
@@ -623,12 +681,7 @@ def _assemble_result(ctx: _Ctx) -> dict[str, Any]:
             "generated_by": expl.generated_by,
             "caveat": expl.caveat,
         },
-        "formulation": {
-            "ir": ctx.artifacts.get("ir") or ctx.outcome.ir.model_dump(mode="json"),
-            "assumptions": list(ctx.outcome.ir.assumptions),
-            "source": ctx.outcome.source,
-            "prompt_version": ctx.outcome.prompt_version,
-        },
+        "formulation": formulation,
         "solver": {
             "backend": result.backend,
             "solver_class": str(getattr(ctx.backend, "solver_class", "classical")),

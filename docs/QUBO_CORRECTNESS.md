@@ -382,8 +382,9 @@ reader of the report cannot conclude that a declared bound was dropped.
   *quality*, never solution *truthfulness*.
 
 Out of scope by definition: whether the IR itself faithfully captures the customer's prose — that
-is SPEC § 13's LLM-formulation risk, mitigated upstream (template-preferred formulation, strict
-schema, repair round, dry-run). This document guarantees IR → QUBO → decoded-answer fidelity.
+is SPEC § 13's LLM-formulation risk, mitigated upstream (FORMULATOR_V4: every sentence traced to
+a requirement with a verbatim quote, server-side checks, a strict schema, one repair round, and a
+restatement the customer confirms before anything is solved). This document guarantees IR → QUBO → decoded-answer fidelity.
 
 ---
 

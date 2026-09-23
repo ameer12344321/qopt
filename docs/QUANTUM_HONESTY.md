@@ -446,10 +446,21 @@ To be said plainly, because these are the sentences that get people in trouble:
    simple classical method on the same model, and `0.0` means "matched the baseline", never
    "optimal".
 8. **We do not claim the LLM's formulation is guaranteed correct.** A model can be valid and
-   semantically wrong. That risk is mitigated — template-preferred formulation so tested code builds
-   the maths, a strict schema, a repair round, the feasibility audit, full IR transparency, and a
-   dry-run endpoint — but it is stated, not hidden. Templates are the supported product; `generic` is
-   labelled best-effort.
+   semantically wrong. The formulation engine (FORMULATOR_V4) reads only an uploaded table and the
+   customer's words, and is built so that a wrong reading shows before anything is solved: every
+   sentence becomes a requirement with a verbatim quote and a status (modelled, not modelled, or
+   waiting for an answer); the template's fields are bound to the customer's own columns, so tested
+   code still builds the maths, and extra rules become explicit side constraints; server-side checks
+   match every quote, name and figure against the text and the whole table, with one repair round;
+   nothing is solved until the customer confirms a plain-language restatement that states every
+   figure and names every row a rule is about, and that confirmation is checked again against the same
+   text and table when it comes back; every requirement left out of the model is disclosed, with its
+   reason, on the dry run and on the result. The template renderers read the audit's verdict over
+   every constraint, so an answer that breaks one of those added rules is never narrated as having
+   passed the audit. The checks bound what the engine can invent, not what it understood — a
+   misreading the customer confirms is solved as confirmed — so the risk is stated, not hidden,
+   alongside the strict schema, the feasibility audit, full IR transparency and the dry-run endpoint.
+   Templates are the supported product; `generic` is labelled best-effort.
 9. **We do not claim a performance SLA.** One process and one SQLite file; see
    [`OPERATIONS.md`](OPERATIONS.md).
 10. **We do not claim quantum beats classical, or that the GPU solvers beat the CPU ones.** The

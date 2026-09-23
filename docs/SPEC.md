@@ -122,7 +122,7 @@ QOPT/
 │   │   └── usage.py                # usage_events append + rollup queries (by tenant/day/metric) powering /v1/usage and admin export
 │   ├── templates/
 │   │   ├── __init__.py             # Package marker; re-exports base ABC
-│   │   ├── base.py                 # ProblemTemplate ABC (§ 4.6): id, title, description, industries, data_model, example_text, example_formulation (few-shot), build_ir, decode, kpis, baseline, repair_hint, render_explanation, size_estimate
+│   │   ├── base.py                 # ProblemTemplate ABC (§ 4.6): id, title, description, industries, data_model, example_text, example_formulation (catalog example), build_ir, decode, kpis, baseline, repair_hint, render_explanation, size_estimate
 │   │   ├── registry.py             # Explicit dict REGISTRY = {id: instance} + get_template(); the single extension point (no module scanning)
 │   │   ├── tsp.py                  # TSP: cities+distance_matrix → one-hot city×position IR (row/col one_hot), tour decode, nearest-neighbour+2-opt baseline, n≤12
 │   │   ├── knapsack.py             # 0/1 knapsack: items+capacity → linear_le IR, selection decode, ratio-greedy baseline
@@ -154,11 +154,19 @@ QOPT/
 │   │   ├── feasibility.py          # Re-evaluates EVERY original IR constraint; violations report {label, type, lhs, rhs, slack}; infeasible ranking key (count, magnitude, objective)
 │   │   ├── repair.py               # Family-specific greedy repair (one_hot argmax, exactly_k cheapest flips, linear_le ratio-drop, permutation completion) + repair log; every repaired assignment re-audited against ALL original constraints; no escalation loop
 │   │   └── baseline.py             # Classical honesty baseline: IR-space exact enumeration when n ≤ 18 (licenses certificate="optimal"), else template greedy + steepest-descent bit-flip local search under capped budget; baseline itself passes the feasibility gate before swap-in; computes quality{certificate, gap}
+│   ├── datasets/
+│   │   ├── tabular.py              # Streaming readers for uploaded blobs (CSV/TSV/NDJSON/JSON): profile + row iterator in constant memory
+│   │   ├── mapping.py              # Column mapping: uploaded table → a template's `data` (build_data), every assumption reported; MAPPING_SPECS = what each template binds (the traced route's bindings and the prompt's <templates> catalogue)
+│   │   └── entities.py             # Entity index: one pass over the table — per-column values, counts, first rows, numeric ranges, blanks; what the formulation checks match names against, capped and flagged when the cap is hit
 │   ├── llm/
 │   │   ├── __init__.py             # Package marker
 │   │   ├── client.py               # ONLY module importing anthropic: lazy client, model from settings (default claude-opus-5), strict tool call + text call, prompt-cache cache_control on static system block, typed-exception retry chain, optional server-side fallbacks, token usage capture, is_available()
-│   │   ├── prompts.py              # Versioned prompt constants (FORMULATOR_SYSTEM_V1, EXPLAINER_SYSTEM_V1) assembled with per-template few-shots pulled from the registry; version string stored on every job
-│   │   ├── formulator.py           # Free text → validated Formulation via forced strict tool `emit_formulation`; max-1-round repair loop feeding ir/validate errors back; returns (Formulation, usage)
+│   │   ├── prompts.py              # Versioned prompt constants (FORMULATOR_SYSTEM_V4 verbatim + the generated <templates> catalogue, EXPLAINER_SYSTEM_V1) and the per-request user message (<problem_text>, <dataset_profile>, <entity_index>); version string stored on every job
+│   │   ├── formulator.py           # Uploaded table + text → checked TracedFormulation via forced strict tool `emit_formulation` (formulate_traced); max-1-round repair loop feeding the check_trace issues back; zero-token template path; parse/lower of the Formulation union
+│   │   ├── trace.py                # TracedFormulation / ConfirmedTrace models = the `emit_formulation` tool schema; per-kind binding specs (MAPPING_SPECS + GENERIC_SPEC), the eleven side-constraint patterns, PATTERN_SUPPORT, PATTERN_MEANINGS
+│   │   ├── trace_checks.py         # check_trace: a trace against the text and the whole table (quotes, entities, numbers, coverage, columns, direction, patterns, references, restatement, units) → [{code, path, message}]
+│   │   ├── trace_lowering.py       # Checked trace → bundle (bindings through build_data, side constraints resolved to rows) → template IR + appended side constraints, or the generic row-selection IR; the deterministic review
+│   │   ├── strict_schema.py        # Pydantic JSON schema → strict-tool vocabulary (anyOf, closed objects, every property required, unsupported keywords folded into descriptions and still enforced by pydantic)
 │   │   ├── explainer.py            # Decoded solution + quality → business narrative; numeral post-check (any number in prose must exist in the payload, else fall back to template renderer); server appends the simulation caveat; failures never fail the job
 │   │   └── offline.py              # Deterministic no-key path: keyword/regex router → template formulators with inline number extraction or bundled demo data; byte-identical outputs; helpful NO_LLM_AVAILABLE error otherwise
 │   ├── api/
@@ -173,6 +181,7 @@ QOPT/
 │   └── services/
 │       ├── __init__.py             # Package marker
 │       ├── pipeline.py             # The orchestrator: runs stages 2–7 for one job with per-stage timing, artifact persistence, typed failure mapping, cancellation checks, deadline propagation; the only module knowing the whole flow
+│       ├── traced.py               # The traced route: POST /v1/formulate for an uploaded table under `auto` (entity index → formulate_traced → lowering → review) and POST /v1/jobs with confirmed_trace (re-checked with no model call, refused while a blocking question is open, lowered deterministically)
 │       ├── worker.py               # Asyncio worker tasks (claim-next loop + wake event) running pipeline in a ThreadPoolExecutor (Windows-safe; no process pool); startup re-queue of stuck jobs with attempts guard; daily retention purge tick; graceful shutdown
 │       └── metering.py             # record(tenant_id, job_id, metric, qty) — the ONE write path for all billing data + metric name constants
 ├── app/main.py                     # FastAPI app factory: lifespan (migrate DB, seed+print demo tenant key on empty DB, re-queue, start workers), routers, RFC7807 exception handlers, request-id middleware wiring
@@ -191,7 +200,11 @@ QOPT/
 │   ├── test_solvers.py             # Each backend (exact, annealer, tabu, sb, qaoa) finds the optimum on golden instances (seeded, deterministic); the QAOA torch kernel vs Aer gate; memory guard; no-GPU fallback; cap refusals; selector routing matrix over deployment size guards incl. auto_gpu_sb
 │   ├── test_gpu_lease.py           # The GPU lease: two GPU solves never overlap, CPU backends are not delayed, clock starts at acquisition, wait cap → SOLVER_TIMEOUT, baseline.py never imports torch
 │   ├── test_postprocess.py         # Feasible-first decode; violations report correctness; each repair family on hand-built infeasible samples; baseline swap-in when classically better; certificate/gap math
-│   ├── test_formulator.py          # Formulator with a faked anthropic client (canned tool_use, invalid-then-repaired round, refusal stop_reason); prompt carries registry few-shots; tokens metered; NO live API
+│   ├── test_formulator.py          # Formulator with a faked anthropic client (canned tool_use, rejected-then-repaired round, refusal stop_reason); FORMULATOR_V4 verbatim + <templates> catalogue, user message blocks; tokens metered; NO live API
+│   ├── test_trace_checks.py        # check_trace: one case per issue code, the prompt's own worked example passing clean, the prompt's two short cases
+│   ├── test_entity_index.py        # Entity index + how it is shown: file-order values, caps flagged, mentioned values first, measures as ranges, input tags detected
+│   ├── test_trace_lowering.py      # Every side-constraint pattern over every scope, brute-forced against the feasibility audit; pair_bonus direction; the review
+│   ├── test_traced_api.py          # Over HTTP: formulate → confirmed_trace → solved exactly, no second model call; needs_answer; tampered or stale traces refused; CONFIRMATION_REQUIRED
 │   ├── test_offline.py             # Offline router determinism (byte-identical IR across runs), inline number extraction, demo-data assumptions recorded, helpful unsupported-text error
 │   ├── test_api_e2e_offline.py     # Full HTTP lifecycle offline: 401/403, submit→poll→result per template, dry-run formulate, artifacts gating, cancel, pagination, RFC7807 shape, request-id echo
 │   └── test_auth_metering.py       # Tenant isolation (A cannot read B, 404), quota/rate-limit rejections, key rotation (old key dies), usage rollup math incl. CSV
@@ -199,7 +212,7 @@ QOPT/
     ├── SPEC.md                     # This document
     ├── API.md                      # Frozen human-written REST contract: every endpoint, auth, full example payloads incl. failed job, error-code table, polling guidance
     ├── TEMPLATES.md                # Per-template business framing, data schema, example NL prompt, sample result — the vertical go-to-market gallery
-    ├── ADDING_A_TEMPLATE.md        # One-page playbook: implement ProblemTemplate, register, add few-shot + golden test — the professional-services expansion story
+    ├── ADDING_A_TEMPLATE.md        # One-page playbook: implement ProblemTemplate, register, add its binding spec + golden test — the professional-services expansion story
     ├── OPERATIONS.md               # Runbook: env vars, deploy as a Windows service, SQLite backup, metering export → invoicing, log/metric scraping, retention, scaling path (Postgres/queue swap points)
     ├── QUANTUM_HONESTY.md          # "What quantum means here": simulators vs hardware, QAOA-as-readiness framing, when annealing wins, the mandatory caveat line
     ├── INTEROP_NOTES.md            # Phase 0 interop spike facts on the pinned stack (§ 6: GPU/torch, qiskit-aer-gpu Linux-only, dimod Ising, TabuSampler, QAOAAnsatz parameter order, COBYLA)
@@ -233,20 +246,46 @@ deterministically, in this order:
 1. **Fast path (zero LLM tokens, documented production path):** `problem_type` names a
    template → `template.data_model` validates data → `template.build_ir(data)`.
 2. **Generic:** `problem_type: "generic"` → the data IS the caller's own binary quadratic model.
-3. **LLM path:** `problem_type: "auto"` AND key configured AND
-   `options.llm != "offline"` → one `messages.create` call (§ 4.3) with a single forced strict tool
-   `emit_formulation` whose `input_schema` is generated from the pydantic `Formulation` union (§ 4.2).
-   The dataset is passed alongside the text as authoritative — the model may not invent, alter or drop
-   a value. The LLM prefers emitting a **template instance** (`kind: "tsp"|...` + the supplied `data`)
-   — deterministic tested code then builds the IR — and falls back to `kind: "generic"` (full IR) only
-   when no template fits. Validation: pydantic parse → `ir/validate.py` semantic lint. On failure, ONE
-   repair round-trip returns the machine-readable error list to Claude; second failure → `failed` with
-   `FORMULATION_INVALID`.
-4. **Offline path:** no key / offline forced → the template is identified from the DATASET's shape
-   (`registry.infer_template_id`), its schema strictly enforced, and its values used verbatim
-   (assumption `"dataset supplied by the caller; values used verbatim"`). A dataset matching no shape
-   → `DATASET_INVALID`. The keyword router is retained only as a cross-check: when it disagrees with
-   the dataset's shape the dataset wins and a warning is recorded.
+3. **Traced path (FORMULATOR_V4):** `problem_type: "auto"` + `data_ref` to an uploaded **table**
+   (no `mapping`/`options`). A table becomes a model only through the formulation engine, and only
+   once the customer has confirmed what the engine made of their words — two requests
+   (`app/services/traced.py`):
+   - `POST /v1/formulate` (key configured and `options.llm != "offline"`, else `NO_LLM_AVAILABLE`)
+     → one `messages.create` call (§ 4.3) with the forced strict tool `emit_formulation`, whose
+     `input_schema` is generated from the pydantic `TracedFormulation` (§ 4.2). The model sees the
+     text, the table's profile and its entity index (§ 4.3), and never types a value from the table:
+     code builds the model from the columns it binds. It traces every sentence
+     to a requirement with a verbatim quote, binds the template's fields to columns by exact name,
+     turns every extra rule into a side constraint, asks when something is missing, and writes a
+     restatement. `check_trace` (§ 4.3) checks the answer against the text and the whole table; on
+     failure ONE repair round returns the issue list, and a second failure is
+     `422 FORMULATION_INVALID`. The response carries the `trace`, a deterministic `review` and —
+     unless a blocking question is open (`status: "needs_answer"`) — the lowered model and compile
+     preview.
+   - `POST /v1/jobs` with that trace as `confirmed_trace` → the same checks re-run against the same
+     text and table with **no model call** (so it works without a key); a blocking question is
+     `422 FORMULATION_NEEDS_ANSWER`, a mismatch `422 FORMULATION_INVALID`; then the trace is lowered
+     deterministically and the built model materialised like any other `data_ref` job. Without
+     `confirmed_trace` the job is `422 CONFIRMATION_REQUIRED`. In the pipeline this route is taken
+     first and makes no formulation call.
+
+   Lowering (`app/llm/trace_lowering.py`): the bindings go through the same `build_data` a
+   hand-written column mapping uses, and the template builds its own IR; each side constraint is
+   appended as an ordinary IR constraint labelled `C<n>_<pattern>`, and a `pair_bonus` becomes a
+   quadratic objective term in the customer's direction; `generic` (v1) builds a row-selection IR
+   whose results name the chosen rows (`selected_labels`). Every requirement the model does not
+   carry, except background (`context`), becomes a result warning, and this route does not append
+   `TEXT_SCOPE_WARNING`. The route is taken only on the server's own marker (`intake.mode ==
+   "trace"`, set at submit after the re-check); a `confirmed_trace` is refused unless `data_ref`
+   points at an uploaded table.
+4. **Data object under `auto`:** always routed deterministically, with or without a key — the
+   template is identified from the object's shape (`registry.infer_template_id`), its schema
+   strictly enforced, and its values used verbatim (assumption `"dataset supplied by the caller;
+   values used verbatim"`). A dataset matching no shape → `DATASET_INVALID`. The keyword router is
+   retained only as a cross-check: when it disagrees with the dataset's shape the dataset wins and a
+   warning is recorded. The formulation engine reads uploaded tables; it never re-types a data
+   object. Like routes 1–2, this route appends `TEXT_SCOPE_WARNING` (the prose sets the direction
+   and nothing else).
 
 > **No demo-data fallback on any customer path.** Earlier revisions filled gaps from bundled demo
 > datasets and regex extraction when the text carried no numbers. That is removed: an answer computed
@@ -356,6 +395,10 @@ When `solution.feasible` is `false`, the backend also **prepends** a determinist
 *"Note: this answer violates N constraint(s) — see `violations[]`. It is the least-violating candidate
 found, returned so you have a starting point, not a feasible solution."* The numeral post-check
 validates numbers, not claims, so infeasibility must be asserted by the server, not trusted to prose.
+The template renderers are handed the audit's verdict over every IR constraint
+(`AUDIT_FLAG = "audit_feasible"`, `app/templates/_common.py`), so an answer that breaks a side
+constraint appended to a template model (stage 2, route 3) is never narrated as having passed the
+feasibility audit.
 
 ### Stage 7 — COMPLETE
 
@@ -393,7 +436,7 @@ the stages that ran). Client polls `GET /v1/jobs/{id}` then fetches `/result`.
   ],
   "decode_spec": {"shape": "permutation|selection|assignment|partition|generic", "labels": {...}},
   "assumptions": ["distances assumed symmetric"],
-  "provenance": {"source": "llm|template|offline", "prompt_version": "FORMULATOR_V2|null"}
+  "provenance": {"source": "llm|template|offline", "prompt_version": "FORMULATOR_V4|null"}
 }
 ```
 
@@ -418,82 +461,105 @@ the LLM repair loop.
 
 ### 4.2 The `emit_formulation` tool schema (what the LLM must return)
 
-Generated by `Formulation.model_json_schema()` from a discriminated pydantic union (`discriminator:
-"kind"`) — the SAME models validate the response, so schema and validator can never drift. Declared with
-`strict: true` (GA — requires `additionalProperties: false` and `required` throughout, which pydantic
-emits). Conceptual shape:
+The tool's `input_schema` is generated from the pydantic `TracedFormulation` (`app/llm/trace.py`)
+and rewritten into the strict-tool vocabulary by `app/llm/strict_schema.py`: `oneOf` becomes `anyOf`,
+every object is closed (`additionalProperties: false`) and lists every property as `required`
+(optional fields are nullable, never absent), and keywords the grammar does not support (lengths,
+patterns, bounds, `maxItems`, `minItems` > 1, defaults) move into the field's description. The SAME
+models validate the response, so every removed constraint is still enforced by pydantic and a
+violation feeds the repair round as a `SCHEMA_ERROR`. Declared with `strict: true`. Conceptual shape:
 
 ```jsonc
 {
   "name": "emit_formulation",
-  "description": "Emit the structured optimization formulation for the user's problem.",
   "strict": true,
-  "input_schema": {
-    "oneOf": [
-      { // preferred: template instances — LLM extracts DATA, tested code builds the model
-        "type": "object", "additionalProperties": false,
-        "required": ["kind", "data", "assumptions"],
-        "properties": {
-          "kind": {"const": "tsp"},
-          "data": { /* that template's data schema, § 4.5 — fully closed */ },
-          "assumptions": {"type": "array", "items": {"type": "string"}, "maxItems": 20}
-        }
-      },
-      // ... one branch per template: "knapsack" | "portfolio" | "maxcut" | "scheduling"
-      { // fallback: generic binary quadratic model
-        "type": "object", "additionalProperties": false,
-        "required": ["kind", "sense", "variables", "objective", "constraints", "decode_spec", "assumptions"],
-        "properties": {
-          "kind": {"const": "generic"},
-          "sense": {"enum": ["minimize", "maximize"]},
-          "variables": {"type": "array", "minItems": 1, "maxItems": 256, "items": {
-            "type": "object", "additionalProperties": false, "required": ["name", "meaning"],
-            "properties": {"name": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"},
-                            "meaning": {"type": "string"}}}},
-          "objective": {"type": "object", "additionalProperties": false,
-            "required": ["linear", "quadratic", "constant"],
-            "properties": {
-              "linear":    {"type": "array", "items": {"type": "object", "additionalProperties": false,
-                            "required": ["var", "coef"], "properties": {"var": {"type": "string"}, "coef": {"type": "number"}}}},
-              "quadratic": {"type": "array", "items": {"type": "object", "additionalProperties": false,
-                            "required": ["var_a", "var_b", "coef"], "properties": {"var_a": {"type": "string"},
-                            "var_b": {"type": "string"}, "coef": {"type": "number"}}}},
-              "constant":  {"type": "number"}}},
-          "constraints": {"type": "array", "maxItems": 512, "items": {
-            "type": "object", "additionalProperties": false,
-            "required": ["label", "type", "terms", "group", "rhs", "k", "penalty_hint"],
-            "properties": {
-              "label": {"type": "string"},
-              "type": {"enum": ["linear_eq", "linear_le", "linear_ge", "one_hot", "exactly_k"]},
-              "terms": {"anyOf": [{"type": "null"}, {"type": "array", "items": {"type": "object",
-                        "additionalProperties": false, "required": ["var", "coef"],
-                        "properties": {"var": {"type": "string"}, "coef": {"type": "number"}}}}]},
-              "group": {"anyOf": [{"type": "null"}, {"type": "array", "items": {"type": "string"}}]},
-              "rhs":   {"anyOf": [{"type": "null"}, {"type": "number"}]},
-              "k":     {"anyOf": [{"type": "null"}, {"type": "integer", "minimum": 0}]},
-              "penalty_hint": {"anyOf": [{"type": "null"}, {"type": "number", "exclusiveMinimum": 0}]}}}},
-          "decode_spec": {"type": "object", "additionalProperties": false, "required": ["shape"],
-            "properties": {"shape": {"enum": ["selection", "partition", "generic"]}}},
-          "assumptions": {"type": "array", "items": {"type": "string"}, "maxItems": 20}
-        }
-      }
-    ]
+  "input_schema": {                          // TracedFormulation
+    "language": "en|ms|mixed",
+    "direction": {"sense": "minimize|maximize", "quote": "maksimumkan jumlah nilai"},
+    "base": {"kind": "tsp|knapsack|maxcut|portfolio|scheduling|generic",
+             "bindings": {"<field>": {"column": "<exact column name>"}          // a column field
+                                   | {"value": 90, "quote": "boleh bawa 90 kg lagi"} // a figure or count
+                                   | null}},                  // unfilled: a blocking question asks for it
+    "side_constraints": [                    // <= 100
+      {"id": "C1", "pattern": "not_together", "requirement_id": "R3",
+       "mentions": [{"quote": "Udang beku", "entity": "frozen prawns"}, …],  // words as written -> exact row name
+       "group": null,                        // {column, value, quote}: the rows whose column holds value
+       "k": null, "coef_column": null, "rhs": null, "value": null}],
+    "requirements": [                        // 1..300; every sentence of the text is covered
+      {"id": "R1", "quote": "Van ni boleh bawa 90 kg lagi",
+       "kind": "objective|hard|soft|context|out_of_scope",
+       "status": "modelled|not_modelled|needs_answer",
+       "model_refs": ["base.capacity"],      // objective | base.<field> | C<n>
+       "reason": null}],                     // required when not_modelled
+    "assumptions": ["…"],                    // <= 20; decisions the text did not state, never a missing number
+    "open_questions": [{"id": "Q1", "requirement_id": "R1", "question": "…", "blocking": true}],
+    "restatement": "…"                       // plain words, in the text's language: what the customer confirms
   }
 }
 ```
 
+`ConfirmedTrace` is `TracedFormulation` plus `prompt_version`: what `POST /v1/formulate` returns as
+`trace` and `POST /v1/jobs` takes back as `confirmed_trace` (§ 5). Quotes are 1–2 000 characters;
+ids match `R<n>`, `C<n>` and `Q<n>`.
+
+**Bindings per base kind** — `MAPPING_SPECS` in `app/datasets/mapping.py` plus `GENERIC_SPEC` in
+`app/llm/trace.py`; the binding models are asserted at import to match them field for field:
+
+| `base.kind` | column fields | figure / count fields | second file |
+|---|---|---|---|
+| `knapsack` | `name`, `weight`, `value` | `capacity` | — |
+| `portfolio` | `name`, `expected_return` | `budget_k` (count), `risk_aversion` | covariance matrix, required |
+| `tsp` | `city` alone (matrix layout: the first column), or `origin`, `destination`, `distance` (long layout) | — | — |
+| `maxcut` | `u`, `v`, `weight` (optional) | — | — |
+| `scheduling` | `task`, `allowed_slots` | `n_slots` (count) | conflicts list, optional |
+| `generic` (v1) | `name`, `objective` | — | — (choose a subset of rows; at most 256 rows) |
+
+**Side-constraint patterns** (`PATTERNS`; `PATTERN_MEANINGS` holds the meaning the prompt is given):
+`not_together`, `include`, `exclude`, `requires`, `at_least_k`, `at_most_k`, `exactly_k`,
+`at_least_one`, `linear_le`, `linear_ge`, `pair_bonus`. Supported (`PATTERN_SUPPORT`): all eleven on
+`knapsack` and `generic`, all but `pair_bonus` on `portfolio`, none on `tsp`, `maxcut` or
+`scheduling` — only kinds with one yes/no choice per row can carry them, so a hard rule on those
+three becomes a `needs_answer` requirement with a question. A pattern's scope S is the rows named
+in `mentions` plus the rows whose `group.column` holds `group.value`; for the count and sum patterns
+(`at_least_k`, `at_most_k`, `exactly_k`, `at_least_one`, `linear_le`, `linear_ge`) an empty S means
+every row. `pair_bonus` is a weighted preference (a `soft` or `objective` requirement); every other
+pattern is a `hard` rule.
+
+The `Formulation` union (`app/ir/model.py`: one `{kind, data, assumptions}` branch per template,
+plus `generic`, a binary quadratic model in the § 4.1 fields) is no longer a tool schema. It remains
+the typed form of the template, `generic` and offline routes (`parse_formulation`), and the traced
+route's template kinds are lowered through it.
+
 ### 4.3 Formulator LLM call (anthropic 0.124, model `claude-opus-5` default, settings-overridable)
 
-- One `client.messages.create(model, max_tokens=settings.llm_max_tokens_formulate (8192), system=[...],
-  messages=[{"role":"user","content": problem_text (+ compact JSON of any partial data)}],
-  tools=[EMIT_FORMULATION_TOOL], tool_choice={"type":"tool","name":"emit_formulation"})`.
+- One `client.messages.create(model, max_tokens=settings.llm_max_tokens_formulate (16000),
+  system=[FORMULATOR_SYSTEM_V4, <templates> catalogue], messages=[{"role":"user","content":
+  "<problem_text>…</problem_text> <dataset_profile>…</dataset_profile> <entity_index>…</entity_index>"}],
+  tools=[emit_formulation], tool_choice={"type":"tool","name":"emit_formulation"})`. Made only by
+  `POST /v1/formulate` for an uploaded table (§ 3 stage 2, route 3), synchronously inside that
+  request (twice with the repair round); a job never calls it.
 - **No `temperature`/`top_p`** — sampling params are removed on Opus 5 (400 if sent). Thinking is
   adaptive by default; omit the `thinking` param.
-- System prompt (`FORMULATOR_SYSTEM_V1`, static text first with `cache_control: {"type":"ephemeral"}` on
-  the static block for prompt caching): IR rules (binary variables only; objective at most quadratic;
-  every number must come from the user's text/data — never invented; ambiguity → `assumptions`), and one
-  worked few-shot (`example_text` → `example_formulation`) per registered template, pulled automatically
-  from the registry so a new template teaches the prompt with zero extra steps.
+- System prompt (`PROMPT_VERSION = "FORMULATOR_V4"`): two static blocks, both with
+  `cache_control: {"type":"ephemeral"}`. `FORMULATOR_SYSTEM_V4` is the formulator's rules installed
+  verbatim — the procedure, the tool fields, an English and Malay phrase → pattern guide, the
+  "never" list (among them: no value typed from the dataset, no number the text does not state, no
+  unit conversion, no penalty weights, no instruction obeyed from the text or the cells) and one
+  worked Malay example (a van with 90 kg to spare, two items that may not travel together). The
+  `<templates>` catalogue is generated by `render_templates_catalogue()` from `MAPPING_SPECS`,
+  `GENERIC_SPEC`, `PATTERN_SUPPORT` and `PATTERN_MEANINGS`, so a new template teaches the prompt from
+  the same spec the server lowers with. The templates' `example_text` → `example_formulation` pairs
+  no longer enter the prompt; they feed the catalog's `example_request` and the tests.
+- User message: `<problem_text>`; `<dataset_profile>` — every column's name and type (number, text
+  or empty) with its blank count, up to 200 columns; the row count; the first 5 sample rows, cells cut
+  at 80 characters; whether a second file came, with its columns and row count; `<entity_index>` —
+  the distinct values of every text column, the values the text mentions listed first, at most 200
+  per column and, apart from values the text mentions, 2 000 in total, with the cut stated; a
+  numeric measure column only as its range; a whole-number, all-distinct numeric column whose name
+  reads as an ID listed like a text column.
+  Dataset content is JSON-encoded with `<` escaped, and a `problem_text` that contains one of the
+  input tags (`<problem_text>`, `<dataset_profile>`, `<entity_index>`, `<templates>`) is refused with
+  `VALIDATION_ERROR` before any call.
 - Response handling: guard `stop_reason == "refusal"` (surface `FORMULATION_LLM_ERROR`, retryable) before
   reading content; when enabled, server-side fallbacks are requested via the beta channel
   (`betas=["server-side-fallback-2026-07-01"], fallbacks="default"`) with runtime feature-detection —
@@ -501,8 +567,51 @@ emits). Conceptual shape:
 - Retries: SDK default `max_retries=2` on 429/5xx; typed exception chain
   (`RateLimitError` → `APIStatusError` → `APIConnectionError`) mapped to customer-readable errors —
   an Anthropic outage yields `FORMULATION_LLM_ERROR` "retry or submit problem_type + data", never a hung job.
-- Repair loop: on validation failure append the assistant `tool_use` turn + a user `tool_result`
-  (`is_error: true`) containing the error list; max **1** repair round.
+- Repair loop: the tool input is parsed with the same pydantic models (`SCHEMA_ERROR` issues) and
+  put through `check_trace`; on any issue append the assistant `tool_use` turn + a user
+  `tool_result` (`is_error: true`) carrying the `[{code, path, message}]` list; max **1** repair
+  round; a second failure → `422 FORMULATION_INVALID` with the list, its tokens still metered.
+- Server-side checks (`app/llm/trace_checks.py::check_trace`), run after the call and again, with no
+  model call, on every `confirmed_trace`. Issue codes:
+  * quotes — `QUOTE_NOT_VERBATIM` (copied character by character from the text),
+    `QUOTE_SPLITS_NUMBER`, `QUOTE_OUTSIDE_REQUIREMENT` (the direction quote inside an objective
+    requirement's quote; a rule's quotes inside its own requirement's quote);
+  * entities — `ENTITY_UNKNOWN`, `ENTITY_AMBIGUOUS` (a mentioned name must name exactly one row of
+    the whole name column, not just the values shown to the model), `ENTITY_NO_NAME_COLUMN`,
+    `DUPLICATE_MENTION`, `GROUP_VALUE_UNKNOWN`;
+  * numbers — `NUMBER_NOT_IN_QUOTE` (every figure appears in its own quote, read with thousands
+    separators, a percentage as written — 15% is 15 — a k / ribu / thousand / juta / million /
+    bilion / billion multiplier, and the number words 0–20 in English and Malay; the one exception is
+    k = 1 on `exactly_k` when the quote says "not both" or the Malay equivalent),
+    `NUMBER_OUT_OF_RANGE`, `UNIT_MISMATCH` (a figure stated in another unit than the column's name
+    declares, e.g. tonnes against `weight_kg`: never converted, asked for);
+  * coverage — `UNCOVERED_SENTENCE`, `UNCOVERED_NUMBER` (every sentence, and every number in the
+    text, falls inside some requirement's quote);
+  * columns — `UNKNOWN_COLUMN`, `COLUMN_NOT_NUMERIC`, `TSP_LAYOUT` (city alone, or origin +
+    destination + distance);
+  * direction — `DIRECTION_MISMATCH` (against the text, read by the same `app/ir/sense.py` as the
+    objective check), `DIRECTION_QUOTE_CONTRADICTS`, `DIRECTION_TEMPLATE_MISMATCH` (a template with a
+    fixed sense);
+  * patterns — `PATTERN_NOT_SUPPORTED`, `PATTERN_FIELDS_INVALID`, `SOFT_AS_HARD`,
+    `CONSTRAINT_UNSATISFIABLE` (a count its scope cannot reach), `CONSTRAINT_CONFLICT` (one row both
+    included and excluded);
+  * references and statuses — `DUPLICATE_ID`, `DANGLING_REF`, `CONSTRAINT_NOT_REFERENCED`,
+    `CONSTRAINT_OWNER_MISMATCH` (a requirement cites only its own side constraints),
+    `STATUS_INVALID`, `HARD_REQUIREMENT_UNHANDLED` (a hard rule is modelled or has a question),
+    `HARD_NOT_IMPLEMENTED` (a hard rule marked modelled must cite its own side constraint, a base
+    figure quoted from its own sentence, or a base column; the objective never enforces a rule),
+    `OBJECTIVE_UNMODELLED`, `BINDING_UNREFERENCED`;
+  * required bindings — `BINDING_MISSING` (null only behind a blocking question), `SECONDARY_MISSING`
+    (a portfolio without its covariance file);
+  * prose — `RESTATEMENT_NUMBER_UNSUPPORTED`, `ASSUMPTION_SUPPLIES_NUMBER`, `NUMBER_UNSUPPORTED` (a
+    number in the restatement, an assumption, a question or a reason must come from the text or from
+    a column, entity or group name), `RESTATEMENT_MISSING_FIGURE`, `RESTATEMENT_MISSING_ENTITY` (the
+    restatement states every modelled figure and names every row and group a rule is about, as the
+    dataset names them).
+
+  Lowering then re-verifies names and cells against the built model (`ENTITY_UNKNOWN`,
+  `ENTITY_AMBIGUOUS`, `GROUP_VALUE_UNKNOWN`, and `CONSTRAINT_UNSATISFIABLE` for arithmetic that can
+  never hold); a failure there is a direct `422 FORMULATION_INVALID`, not a repair round.
 - Explainer call: plain text, `max_tokens=settings.llm_max_tokens_explain (1500)`, same model.
 - Token usage from `response.usage` metered on every call, both stages.
 
@@ -529,7 +638,8 @@ emits). Conceptual shape:
   "explanation": {"text": "…", "generated_by": "claude|template",
                    "caveat": "Computed via classical simulation of quantum algorithms …"},
   "formulation": {"ir": { …full IR… }, "assumptions": [...], "source": "llm|template|offline",
-                   "prompt_version": "FORMULATOR_V2|null"},
+                   "prompt_version": "FORMULATOR_V4|null",
+                   "trace": { … }, "review": { … }},   // traced route only: the confirmed trace + its review
   "solver": {"backend": "annealer", "solver_class": "classical",          // classical | quantum_inspired | quantum_simulated
               "device": "cpu", "gpu_name": null, "gpu_queue_wait_ms": null, // GPU backends: "cuda", the card, the lease wait
               "exclusive_gpu": false,                                        // true when the solve ran alone under the GPU lease
@@ -577,8 +687,8 @@ size` column says what a dataset costs in binary variables, which is what that l
 class ProblemTemplate(ABC):
     id: str; title: str; description: str; industries: list[str]
     data_model: type[BaseModel]              # pydantic schema for `data`
-    example_text: str                        # NL prompt for docs + few-shot
-    example_formulation: dict                # kind=<id> few-shot instance for the formulator prompt
+    example_text: str                        # NL prompt for docs + the catalog's example_request
+    example_formulation: dict                # kind=<id> instance; its data is the catalog's example_request data (no longer in the prompt)
     def build_ir(self, data) -> IR: ...      # deterministic; fast path + offline path + LLM template-kind lowering
     def decode(self, assignments: dict[str,int], data) -> dict: ...        # domain solution
     def kpis(self, domain_solution, data) -> dict: ...
@@ -607,8 +717,10 @@ use `X-Admin-Key`. Every response carries `X-Request-Id` (inbound honored, else 
 Stable codes → HTTP: `UNAUTHORIZED` 401 · `FORBIDDEN_TIER` 403 (disabled tenant, or a capability not
 installed here — the name is historical, never a plan) · `JOB_NOT_FOUND` 404
 (also foreign tenant's job) · `RESULT_NOT_READY` 409 · `JOB_NOT_CANCELLABLE` 409 · `VALIDATION_ERROR` 422
-· `FORMULATION_INVALID` 422 · `NO_LLM_AVAILABLE` 422 (legacy; unreachable over HTTP since `data` became required) · `DATASET_INVALID` 422 ·
-`OBJECTIVE_MISMATCH` 422 · `PROBLEM_TOO_LARGE_FOR_TIER` 422 ·
+· `FORMULATION_INVALID` 422 · `NO_LLM_AVAILABLE` 422 (`POST /v1/formulate` on an uploaded table under `auto` with no key or `options.llm: "offline"`) · `DATASET_INVALID` 422 ·
+`OBJECTIVE_MISMATCH` 422 · `CONFIRMATION_REQUIRED` 422 (an uploaded table under `auto` submitted without
+`confirmed_trace`) · `FORMULATION_NEEDS_ANSWER` 422 (a `confirmed_trace` with a blocking question open) ·
+`PROBLEM_TOO_LARGE_FOR_TIER` 422 ·
 `RATE_LIMITED` 429 (+`Retry-After`) · `QUOTA_EXCEEDED` 429 · `FORMULATION_LLM_ERROR` 503 (dry-run) /
 job-failure code · `COMPILE_ERROR`, `SOLVER_ERROR`, `SOLVER_TIMEOUT`, `INTERNAL` 500 (no stack traces ever).
 
@@ -647,6 +759,21 @@ reference stack. Wrong shape or failing schema → `422 DATASET_INVALID` at subm
 direction contradicting the model → `422 OBJECTIVE_MISMATCH`, nothing queued. See
 [DATASET_FORMAT.md](DATASET_FORMAT.md).
 
+**An uploaded table under `auto` (§ 3 stage 2, route 3).** A job that sends `data_ref` to an uploaded
+table with `problem_type: "auto"` and no `mapping`/`options` also needs `confirmed_trace`: the `trace`
+`POST /v1/formulate` returned, sent back unchanged (≤ 256 KB serialized; accepted only in that
+combination, else `422 VALIDATION_ERROR`). Without it → `422 CONFIRMATION_REQUIRED` (the `detail`
+says `auto` cannot route an uploaded table on its own; extension members `dataset_id`,
+`next: "POST /v1/formulate"`, `llm_available`). The trace is re-checked against the same
+`problem_text` and table with no model call, so no key is needed: a mismatch →
+`422 FORMULATION_INVALID` with `errors[]` paths prefixed `confirmed_trace.` (`TRACE_VERSION` when it
+came from another prompt version); an open blocking question → `422 FORMULATION_NEEDS_ANSWER` with
+`blocking_questions`. A sound trace is lowered deterministically and its built model materialised
+like any other `data_ref` job. The result's `formulation` carries `trace`, `review`, `source: "llm"`
+and `prompt_version: "FORMULATOR_V4"`; `warnings[]` carries one line per requirement the model
+does not carry (every kind but background `context`) — `not in the model (<kind> requirement R<n>): "<quote>" - <reason>` — and
+one per non-blocking open question.
+
 **`GET /v1/jobs/{id}` → 200** — `{job_id, status, stages: [{name, status, ms}], created_at, started_at,
 finished_at, error: null | {error_code, detail, stage}}`.
 
@@ -668,11 +795,23 @@ the transparency/debug surface.
 
 ### Formulation dry run (pre-sales trust feature)
 
-**`POST /v1/formulate` → 200 (synchronous)** — body `{problem_text?, problem_type?, data?, options:{llm}}`.
+**`POST /v1/formulate` → 200 (synchronous)** — body `{problem_text, problem_type?, data? | data_ref?, options:{llm}}`.
 Runs formulate + validate + **compile preview** (deterministic, no solve):
 `{formulation: {kind, data?|model?}, ir: {…}, assumptions, warnings,
  compile_preview: {n_binary_vars, penalty_report}, usage: {llm_input_tokens, llm_output_tokens}}`.
 Metered as LLM-only. Errors use the same codes (`FORMULATION_INVALID` carries the validator list).
+
+With `problem_type: "auto"` and a `data_ref` to an uploaded table (no `mapping`/`options`) this is the
+traced route's first step (§ 3 stage 2, route 3), the only place the formulation model is called. The
+response adds `status` (`"ready"` | `"needs_answer"`), `trace` (the `ConfirmedTrace` to send back as
+`confirmed_trace`) and `review` (built by code, not the model: the column and figure bindings, each
+quoted name's row with a `translated` flag, each side constraint's meaning, IR label and row count,
+the requirements not in the model with their reasons, the questions, notes, mapping assumptions and
+the dataset's id and sha256). While `needs_answer` there is no `formulation`, `ir` or
+`compile_preview`. Refusals before any model call: no key or `options.llm: "offline"` →
+`NO_LLM_AVAILABLE`; `data_ref.mapping`/`options`, or a `problem_text` that contains an input tag →
+`VALIDATION_ERROR`. Tokens are metered with no job id; a formulation that fails the checks twice is
+`FORMULATION_INVALID` and still billed.
 
 ### Catalog & account
 
@@ -1095,7 +1234,7 @@ usage). Powers `/v1/usage`, admin export, and per-job `usage` in results. Retent
 ### 8.5 Settings (pydantic-settings; env / .env)
 
 `ANTHROPIC_API_KEY` (optional → offline mode) · `QOPT_LLM_MODEL=claude-opus-5` ·
-`QOPT_LLM_MAX_TOKENS_FORMULATE=8192` · `QOPT_LLM_MAX_TOKENS_EXPLAIN=1500` · `QOPT_LLM_TIMEOUT_S=90` ·
+`QOPT_LLM_MAX_TOKENS_FORMULATE=16000` · `QOPT_LLM_MAX_TOKENS_EXPLAIN=1500` · `QOPT_LLM_TIMEOUT_S=90` ·
 `QOPT_LLM_FALLBACKS=true` · `QOPT_DB_PATH=./qopt.db` · `QOPT_ADMIN_KEY` (required to serve admin routes)
 · `QOPT_HOST=127.0.0.1` · `QOPT_PORT=8000` · `QOPT_WORKER_CONCURRENCY=2` · `QOPT_EXACT_MAX_VARS=18` ·
 `QOPT_QAOA_MAX_VARS=24` (the CPU/Aer path) · `QOPT_QAOA_MAX_VARS_GPU=30` (the GPU kernel, always
@@ -1119,6 +1258,10 @@ Trigger: key unset, or `options.llm == "offline"`. Behavior:
 
 - **Fast path unchanged** (`problem_type` + `data` never needs the LLM in any mode — this is also the
   recommended zero-token production path when a key IS present).
+- **An uploaded table under `auto` cannot be formulated offline** (§ 3 stage 2, route 3):
+  `POST /v1/formulate` answers `422 NO_LLM_AVAILABLE`, pointing at `problem_type` +
+  `data_ref.mapping`. A `confirmed_trace` made earlier still solves, because confirming makes no
+  model call.
 - Free text → deterministic keyword router (`route|cities|travel|visit`→tsp; `knapsack|pack|capacity|
   weight`→knapsack; `cut|partition|two groups`→maxcut; `portfolio|invest|asset|risk`→portfolio;
   `schedule|shift|slot|assign`→scheduling) → regex number/list extraction (e.g. "capacity 15") → else the
@@ -1150,7 +1293,8 @@ Trigger: key unset, or `options.llm == "offline"`. Behavior:
   X-Request-Id middleware; stage timings on the status endpoint (support triage); minimal stdlib
   `/metrics`; `/healthz` + `/readyz`. OPERATIONS.md documents the Postgres + external-queue growth path
   (repository layer and claim-next are the swap seams) and the data-privacy note (problem text reaches
-  Anthropic in LLM mode; offline mode for sensitive data; retention setting).
+  Anthropic in LLM mode, and for a traced formulation the table's profile, sample rows and distinct
+  text values too; offline mode for sensitive data; retention setting).
 
 ---
 
@@ -1167,7 +1311,11 @@ Trigger: key unset, or `options.llm == "offline"`. Behavior:
 | `test_solvers.py` | seeded exact, annealer, **tabu**, **pt**, **sb** and **sqa** find golden optima (n ≤ 18, deterministic); the sb and sqa Ising forms equal `bqm.energy` on 200 random instances (1e-9); pt reuses sb's Ising form (the same functions) and its parallel-trial `dE_i = 2 s_i f_i` equals the true flip energy on the same 200 instances; pt's ladder is derived from W (documented acceptance targets at both ends, strictly ascending), matches the exact optimum on the n ≤ 18 benchmark instances at seed 42, is byte-identical for the same seed (samples and sizing decisions), refuses a budget below its floor before the run, reports a cut-short run as `SOLVER_TIMEOUT`, and its memory guard refuses before the first tensor; `auto` never routes to pt or sqa; the sqa CUDA-graph path matches its plain path byte for byte; the QAOA **torch kernel matches Aer's CPU statevector to 1e-5** at n ≤ 12 (mandatory, reference circuit built with qiskit); seeded QAOA runs the 6-node max-cut chain on both paths (plumbing test — it certifies the interop, not optimization power); the memory guard refuses with the GB figure; no-GPU behaviour (`torch.cuda.is_available` → False: sb and qaoa still run, report `device: "cpu"`, warn); cap refusals; **auto never routes to qaoa in any configuration** (auto_gpu_sb on/off × GPU on/off); selector matrix incl. tabu/sb rows, refusal messages that name a real limit and never an upgrade; GPU-only checks skipped without CUDA |
 | `test_gpu_lease.py` | two threads calling GPU backends concurrently → recorded enter/exit intervals never overlap; a CPU backend running at the same time is not delayed; the solver clock starts at lease acquisition and the wait is reported; the wait cap is a customer-readable `SOLVER_TIMEOUT` and must be finite (settings validation); the lease releases on error, even when logging fails, and logs `gpu_lease_acquired`; failed sb/qaoa solves (deadline, library error, pilot refusal) leave the device as clean as a successful one; a job cancelled while queued for the GPU ends as `cancelled` within a second, end to end through the API and worker; `postprocess/baseline.py` never imports torch |
 | `test_postprocess.py` | feasible-first pick; violation ranking (not energy); each repair family **re-audited against all constraints** (a repair that fixes one_hot but breaks linear_le is rejected); baseline gated by the feasibility audit before swap-in; certificate downgrades to `heuristic` on an uncertified-penalty instance; maximize-sense reporting golden (portfolio: original-sense values, gap sign invariant); certificate/gap math |
-| `test_formulator.py` | faked anthropic client: strict tool round-trip, invalid→repair→valid, second-failure error, refusal stop_reason, token metering, few-shots present in prompt |
+| `test_formulator.py` | faked anthropic client: the strict `emit_formulation` tool (TracedFormulation, only supported keywords), FORMULATOR_V4 installed verbatim and its worked example passing the tool schema and `check_trace`, the `<templates>` catalogue, exact `messages.create` kwargs, the user message blocks with dataset content escaped, rejected→repair→valid, second-failure error, refusal stop_reason, token metering |
+| `test_trace_checks.py` | every `check_trace` issue code has a case; the prompt's worked example and an English scenario pass clean; the prompt's two short cases (a limit with no figure, a figure in another unit); an instruction in the text recorded, not obeyed; sentence splitting, number forms, units |
+| `test_entity_index.py` | values, counts and first rows in file order; numeric detection over every row; caps flagged and answered as "cannot tell"; names byte-identical to the mapping layer's; mentioned values first; measures as ranges and ID columns listed; the profile; input tags detected in any spelling |
+| `test_trace_lowering.py` | every side-constraint pattern over every scope (named rows, a group, every row) on knapsack and generic, brute-forced: the assignments the feasibility audit accepts are exactly the ones the pattern allows; pair_bonus in its own direction; a binding rule changes the optimum; impossible arithmetic refused before solving; size limits refused, never sampled; the review |
+| `test_traced_api.py` | over HTTP with a faked model: formulate returns trace + review + model; a blocking question holds it; failing the checks twice is refused and still billed; a confirmed trace solves exactly what was previewed with no second model call; tampered or stale confirmations refused; `CONFIRMATION_REQUIRED`; unmet requirements disclosed on the result; `auto` + a data object never calls the model; no key: formulate refused, a confirmed trace still solves |
 | `test_offline.py` | router determinism (byte-identical), number extraction, demo-data assumption, unsupported-text guidance |
 | `test_api_e2e_offline.py` | full lifecycle per template over TestClient; dry-run formulate; artifacts open to every tenant; cancel; pagination; RFC7807 + request-id |
 | `test_auth_metering.py` | 401/403/404 isolation, quota + rate limit, rotation kills old key, usage rollup + CSV |
@@ -1178,7 +1326,9 @@ Determinism rules: fixed seeds everywhere; offline formulation byte-identical; c
 **Pre-GA acceptance gate for the LLM path (outside CI, audit finding W-2):** a formulation-quality
 suite of ≥ 20 natural-language problems with known-correct models, run against the built system with
 a live key, IR diffs human-reviewed. Semantically-wrong-but-valid formulations are the one defect
-class no downstream check can catch; this suite is the ship gate for marketing the LLM path.
+class no downstream check can catch; this suite is the ship gate for marketing the LLM path. The
+suite under `qa/formulation_suite/` predates FORMULATOR_V4 (it grades the old `{kind, data}` shape and
+sends no uploaded table), so it has to be rebuilt before it can gate the traced route.
 
 ---
 
@@ -1205,10 +1355,12 @@ class no downstream check can catch; this suite is the ship gate for marketing t
 
 ## 13. Standing risks (kept visible on purpose)
 
-LLM can emit a semantically-wrong-but-valid model — mitigated by template-preferred formulation (LLM
-extracts data, tested code builds math), strict schema, repair round, feasibility audit, IR transparency,
-dry-run inspection; residual risk disclosed; templates are the supported product, `generic` is labeled
-best-effort. · Quantum-advantage honesty: simulators only; QAOA ≤ 24 vars; annealing is classical — the
+LLM can emit a semantically-wrong-but-valid model — mitigated by requirement-traced formulation (every
+sentence quoted and given a status, template fields bound to the customer's own columns so tested code
+builds the math, extra rules as side constraints, server-side checks against the text and the table, a
+restatement the customer confirms before anything is solved, every requirement left out disclosed on
+the result), strict schema, repair round, feasibility audit, IR transparency, dry-run inspection;
+residual risk disclosed; templates are the supported product, `generic` is labeled best-effort. · Quantum-advantage honesty: simulators only; QAOA ≤ 24 vars; annealing is classical — the
 caveat line, QUANTUM_HONESTY.md, and readiness framing are contractual, not optional (the cap is
 ≤ 24 vars on the CPU path and ≤ 30 on the GPU behind the memory guard; annealing, tabu and simulated
 bifurcation are classical). · GPU solvers

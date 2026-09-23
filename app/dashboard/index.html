@@ -756,6 +756,7 @@ const DEFAULT_OPTIONS = {solver: 'auto', seed: 42, time_limit_s: 30, num_reads: 
 // options.* keys that belong to one backend: sent only while that backend is selected
 const SOLVER_KNOBS = {sqa: ['sqa_trotter', 'sqa_num_sweeps', 'sqa_beta', 'sqa_gamma0']};
 const POLL_MS = 1000;                       // never faster than 1 s
+const POLL_GATEWAY_MAX_FAILURES = 20;  // ~11 min of dropped polls (each after api()'s own retries) before giving up
 const JOB_STATUSES = ['queued','formulating','compiling','solving','postprocessing','explaining','succeeded','failed','cancelled'];
 const TERMINAL = ['succeeded','failed','cancelled'];
 const CAVEAT_NOTE = 'A gap of 0 against the classical baseline means the two methods agreed, not that the answer is proven optimal. Only the certificate makes that claim.';
@@ -800,7 +801,7 @@ function details(title, node, open, cls) { const d = h('details', {class: cls ||
 function pill(text, cls) { return h('span', {class: 'pill ' + (cls || '')}, text); }
 // Plain-English labels for API field names shown on the page.
 const FIELD_LABELS = {
-  objective_value: 'Objective value', certificate: 'Certificate', baseline_method: 'Baseline method', baseline_objective: 'Baseline objective',
+  objective_value: 'Objective value', certificate: 'Certificate', baseline_method: 'Baseline method', baseline_objective: 'Baseline objective', baseline_wall_ms: 'Baseline time (ms)',
   gap_vs_baseline: 'Gap vs baseline', gap_vs_baseline_pct: 'Gap vs baseline (%)', optimal_objective: 'Proven optimum', baseline_feasible: 'Baseline feasible',
   solver_feasible: 'Solver answer feasible', n_binary_vars: 'Binary variables', wall_ms: 'Time (ms)', best_energy: 'Best energy (internal)', backend: 'Solver',
   jobs_submitted: 'Jobs submitted', jobs_succeeded: 'Succeeded', jobs_failed: 'Failed', solver_wall_ms: 'Solver time (ms)', variables_total: 'Variables solved',
@@ -864,8 +865,32 @@ async function copyText(text) {
 class ApiError extends Error {
   constructor(status, body, retryAfter) { super((body && body.detail) || ('HTTP ' + status)); this.status = status; this.body = body || {}; this.retryAfter = retryAfter; }
 }
+// A gateway in front of the server (the VS Code dev tunnel: hard 60 s cap, and it
+// drops the odd request after an idle spell) answers 502/503/504 or kills the
+// connection WITHOUT the server ever seeing the request.  Those are transient.
+const GATEWAY_STATUSES = [0, 502, 503, 504];
+// Retried automatically only where a repeat is harmless: reads, and the chunk
+// PUT (offset-addressed, so a repeat rewrites the same bytes).  A POST is never
+// replayed - a second POST /v1/jobs would be a second job.
+const RETRY_METHODS = ['GET', 'HEAD', 'PUT'];
+const RETRY_DELAYS_MS = [500, 1000, 2000, 4000];
+function isGatewayError(e) { return e instanceof ApiError && GATEWAY_STATUSES.includes(e.status); }
 async function api(method, path, body, opts) {
   opts = opts || {};
+  const retries = RETRY_METHODS.includes(method) && !opts.noRetry ? RETRY_DELAYS_MS : [];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await apiOnce(method, path, body, opts);
+    } catch (e) {
+      if (!isGatewayError(e) || attempt >= retries.length) {
+        if (!opts.quiet) showError(e, method + ' ' + path);
+        throw e;
+      }
+      await sleep(retries[attempt]);
+    }
+  }
+}
+async function apiOnce(method, path, body, opts) {
   const headers = {'Accept': 'application/json'};
   if (S.key) headers['X-API-Key'] = S.key;
   // opts.raw sends the body verbatim (a Blob slice for a chunk PUT) instead
@@ -875,9 +900,7 @@ async function api(method, path, body, opts) {
   try {
     resp = await fetch(path, {method, headers, body: body === undefined ? undefined : (opts.raw ? body : JSON.stringify(body))});
   } catch (e) {
-    const err = new ApiError(0, {error_code: 'NETWORK', detail: 'Could not reach the server: ' + e.message});
-    if (!opts.quiet) showError(err, method + ' ' + path);
-    throw err;
+    throw new ApiError(0, {error_code: 'NETWORK', detail: 'Could not reach the server: ' + e.message});
   }
   const ct = resp.headers.get('content-type') || '';
   let data = null;
@@ -885,9 +908,7 @@ async function api(method, path, body, opts) {
   else { const txt = await resp.text(); data = {raw: txt}; }
   if (!resp.ok) {
     const ra = resp.headers.get('Retry-After');
-    const err = new ApiError(resp.status, data, ra ? Number(ra) : null);
-    if (!opts.quiet) showError(err, method + ' ' + path);
-    throw err;
+    throw new ApiError(resp.status, data, ra ? Number(ra) : null);
   }
   return data;
 }
@@ -909,6 +930,7 @@ function showError(err, where) {
     parts.push(h('h4', {style: 'margin-top:6px'}, 'Details (' + b.errors.length + ')'));
     parts.push(table([{key: 'code', label: 'Code'}, {key: 'path', label: 'Where', render: r => h('code', null, r.path || '')}, {key: 'message', label: 'Message', wrap: true}], b.errors));
   }
+  if (err.status >= 502 && err.status <= 504) parts.push(h('div', {class: 'note warn'}, 'The connection between your browser and the QOPT server (the tunnel) timed out or dropped this request; the server itself did not return this error, and jobs keep running on the server. ' + (/^(GET|HEAD|PUT) /.test(where || '') ? 'The page already retried it several times; try again in a moment.' : 'This request may or may not have reached the server: check Recent jobs before submitting again.')));
   if (err.status === 429) parts.push(h('div', {class: 'note warn'}, 'The server is busy. Please try again in ' + (err.retryAfter || 1) + ' s.'));
   if (err.status === 403) parts.push(h('div', {class: 'note warn'}, 'This capability is not installed on this deployment.'));
   if (err.status === 401) parts.push(h('div', {class: 'note warn'}, 'The connection key was not accepted. The page reconnects with its default key; see Connection settings on the Overview page.'));
@@ -2518,16 +2540,22 @@ async function submitJob(overrides, silent) {
   finally { busy(btn, false); }
 }
 function pollJob(jobId) {
-  stopPolling(); const gen = S.pollGen;
+  stopPolling(); const gen = S.pollGen; let failures = 0;
   const tick = async () => {
     if (gen !== S.pollGen) return;
     let delay = POLL_MS;
     try {
       const st = await api('GET', '/v1/jobs/' + jobId, undefined, {quiet: true});
       S.job = st; renderJob(st);
+      if (failures || $('poll-note').textContent) { failures = 0; $('poll-note').textContent = ''; }
       if (TERMINAL.includes(st.status)) { await onTerminal(jobId, st); return; }
     } catch (e) {
       if (e.status === 429) { delay = Math.max(POLL_MS, (e.retryAfter || 1) * 1000); setContent($('poll-note'), h('span', {class: 'pill warn'}, 'The server is busy — checking again in ' + (delay / 1000) + ' s')); }
+      else if (isGatewayError(e) && ++failures <= POLL_GATEWAY_MAX_FAILURES) {
+        // the tunnel dropped a poll; the job itself is still running on the server
+        delay = Math.min(30000, POLL_MS * 2 ** Math.min(failures, 5));
+        setContent($('poll-note'), h('span', {class: 'pill warn'}, 'Connection hiccup (' + (e.status ? 'HTTP ' + e.status : 'network') + ') — the job is still running on the server; checking again in ' + Math.round(delay / 1000) + ' s'));
+      }
       else { showError(e, 'GET /v1/jobs/' + jobId); return; }
     }
     if (gen === S.pollGen) S.pollTimer = setTimeout(tick, delay);
@@ -2583,7 +2611,7 @@ function sourceLabel(src) { return src === 'classical_baseline' ? 'Classical bas
 function renderResult(res) {
   $('result-out').hidden = false;
   const sol = res.solution || {}; const q = res.quality || {}; const sv = res.solver || {};
-  setContent($('res-stats'), stat('Objective value', res.objective_value), stat('Certificate', qualityBadge(q)), stat('Feasibility', feasBadge(sol)), stat('Answer from', sourceLabel(sol.source)), stat('Solver', (sv.backend || '?') + ' · ' + (sv.n_binary_vars || '?') + ' variables · ' + fmt(sv.wall_ms) + ' ms'), stat('Classical baseline', fmt(q.baseline_objective) + (q.baseline_method ? ' · ' + nice(q.baseline_method) : '')), stat('Gap vs baseline', fmt(q.gap_vs_baseline) + (q.gap_vs_baseline_pct !== null && q.gap_vs_baseline_pct !== undefined ? ' (' + fmt(q.gap_vs_baseline_pct, 2) + ' %)' : '')));
+  setContent($('res-stats'), stat('Objective value', res.objective_value), stat('Certificate', qualityBadge(q)), stat('Feasibility', feasBadge(sol)), stat('Answer from', sourceLabel(sol.source)), stat('Solver', (sv.backend || '?') + ' · ' + (sv.n_binary_vars || '?') + ' variables · ' + fmt(sv.wall_ms) + ' ms'), stat('Classical baseline', fmt(q.baseline_objective) + (q.baseline_method ? ' · ' + nice(q.baseline_method) : '') + (isFiniteNum(q.baseline_wall_ms) ? ' · ' + fmtMs(q.baseline_wall_ms) : '')), stat('Gap vs baseline', fmt(q.gap_vs_baseline) + (q.gap_vs_baseline_pct !== null && q.gap_vs_baseline_pct !== undefined ? ' (' + fmt(q.gap_vs_baseline_pct, 2) + ' %)' : '')));
   const honesty = [];
   honesty.push(h('div', null, h('b', null, 'How to read this result. '), CAVEAT_NOTE));
   if (q.certificate !== 'optimal') honesty.push(h('div', null, 'This answer is heuristic: no bound on how far it may be from the best possible answer is reported. A proven optimum is only available for models of 18 variables or fewer.'));
@@ -2603,7 +2631,7 @@ function renderResult(res) {
     sol.repair_log && sol.repair_log.length ? details('Repair log (' + sol.repair_log.length + ')', table([{key: 'action', label: 'Action'}, {key: 'sample', label: 'Sample', num: true}, {key: 'success', label: 'Success', render: r => fmt(r.success)}, {key: 'violations_before', label: 'Violations before', num: true}, {key: 'violations_after', label: 'Violations after', num: true}, {key: 'message', label: 'Message', wrap: true}], sol.repair_log), false, 'tech') : null);
   const ex = res.explanation || {};
   setContent($('res-expl'), h('p', {style: 'white-space:pre-wrap'}, ex.text || '—'), (ex.caveat && !(ex.text || '').includes(ex.caveat)) ? h('div', {class: 'note info'}, h('b', null, 'Caveat: '), ex.caveat) : null);
-  setContent($('res-solver'), kv([['Solver', sv.backend], ['Binary variables', sv.n_binary_vars], ['Time (ms)', sv.wall_ms], ['Mode', sv.mode], ['Best energy (internal)', sv.best_energy]]), details('Parameters', jsonPre(sv.params || {})), details('Formulation', jsonPre(res.formulation || {})));
+  setContent($('res-solver'), kv([['Solver', sv.backend], ['Binary variables', sv.n_binary_vars], ['Time (ms)', sv.wall_ms], ['Classical baseline time (ms)', q.baseline_wall_ms], ['Mode', sv.mode], ['Best energy (internal)', sv.best_energy]]), details('Parameters', jsonPre(sv.params || {})), details('Formulation', jsonPre(res.formulation || {})));
   setContent($('res-usage'), kv(Object.entries(res.usage || {}).filter(([k]) => !/token/i.test(k)).map(([k, v]) => [nice(k), v])), h('h4', null, 'Warnings (' + (res.warnings || []).length + ')'), (res.warnings || []).length ? h('ul', {style: 'margin:0 0 0 18px'}, res.warnings.map(w => h('li', null, w))) : h('span', {class: 'muted'}, 'none'));
   $('res-json').textContent = JSON.stringify(res, null, 2);
   renderRunComparison();
@@ -2675,7 +2703,7 @@ function hashAssignments(asg) {
   return hashStr(Object.keys(asg).sort().map(k => k + '=' + JSON.stringify(asg[k])).join(';'));
 }
 function problemFingerprint(req) { req = req || {}; return hashStr(JSON.stringify({t: req.problem_type || null, d: req.data || null, r: req.data_ref || null, o: req.problem_text || ''})); }
-function fmtMs(ms) { if (!isFiniteNum(ms)) return '—'; return ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(ms < 10000 ? 2 : 1) + ' s'; }
+function fmtMs(ms) { if (!isFiniteNum(ms)) return '—'; if (ms < 1) return '< 1 ms'; return ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(ms < 10000 ? 2 : 1) + ' s'; }
 // The compact record kept per run: what the cards and charts need, nothing else
 // (no assignments, no domain view), so twenty of them cost about 10 KB.
 function runSummary(res, meta, n) {
@@ -2695,7 +2723,7 @@ function runSummary(res, meta, n) {
     repaired: sol.repair_applied === true, violations: Array.isArray(sol.violations) ? sol.violations.length : 0,
     certificate: q.certificate || null, optimal: num(q.optimal_objective),
     baselineObjective: num(q.baseline_objective), baselineMethod: q.baseline_method || null, baselineFeasible: bool(q.baseline_feasible),
-    gap: num(q.gap_vs_baseline), gapPct: num(q.gap_vs_baseline_pct),
+    gap: num(q.gap_vs_baseline), gapPct: num(q.gap_vs_baseline_pct), baselineMs: num(q.baseline_wall_ms),
     wallMs: num(sv.wall_ms), answerHash: hashAssignments(sol.assignments), fingerprint: meta.fingerprint || null,
   };
 }
@@ -2779,17 +2807,18 @@ function bestRunIndex(runs) {
 function renderRunsOverview(runs) {
   const best = bestRunIndex(runs); const last = runs[runs.length - 1];
   const rowsFor = val => runs.map((r, i) => ({label: runLabel(r), value: val(r), cls: i === best ? 'best' : 'other',
-    title: runLabel(r) + ' · objective ' + (isFiniteNum(r.objective) ? fmtNum(r.objective) : '—') + ' · ' + fmtMs(r.wallMs) + (r.feasible === false ? ' · infeasible' : '') + (r.certificate ? ' · ' + r.certificate : '')}));
+    title: runLabel(r) + ' · objective ' + (isFiniteNum(r.objective) ? fmtNum(r.objective) : '—') + ' · ' + fmtMs(r.wallMs) + (isFiniteNum(r.baselineMs) ? ' · baseline ' + fmtMs(r.baselineMs) : '') + (r.feasible === false ? ' · infeasible' : '') + (r.certificate ? ' · ' + r.certificate : '')}));
   const ref = last && isFiniteNum(last.baselineObjective) ? {value: last.baselineObjective, label: 'classical baseline'} : null;
+  const timeRef = last && isFiniteNum(last.baselineMs) ? {value: last.baselineMs, label: 'classical baseline'} : null;
   return h('div', {class: 'grid2'},
     h('div', null, h('h4', null, 'Objective value per run'), barChart({rows: rowsFor(r => r.objective), ref, label: 'Objective value per run'})),
-    h('div', null, h('h4', null, 'Solver time per run'), barChart({rows: rowsFor(r => r.wallMs), fmtValue: fmtMs, label: 'Solver time per run'})));
+    h('div', null, h('h4', null, 'Solver time per run'), barChart({rows: rowsFor(r => r.wallMs), ref: timeRef, fmtValue: fmtMs, label: 'Solver time per run'})));
 }
 function runsTable(runs) {
   return table([{key: 'n', label: 'Run', num: true}, {key: 'backend', label: 'Solver', render: r => solverName(r.backend) + (r.requested === 'auto' ? ' (automatic)' : '')},
     {key: 'objective', label: 'Objective', num: true}, {key: 'feasible', label: 'Feasible', render: r => pill(r.feasible === false ? 'No' : 'Yes', r.feasible === false ? 'bad' : 'ok')},
     {key: 'certificate', label: 'Certificate', render: r => pill(r.certificate === 'optimal' ? 'Optimal' : 'Heuristic', r.certificate === 'optimal' ? 'ok' : 'warn')},
-    {key: 'wallMs', label: 'Time', render: r => fmtMs(r.wallMs), num: true}, {key: 'seed', label: 'Seed', num: true},
+    {key: 'wallMs', label: 'Time', render: r => fmtMs(r.wallMs), num: true}, {key: 'baselineMs', label: 'Baseline time', render: r => fmtMs(r.baselineMs), num: true}, {key: 'seed', label: 'Seed', num: true},
     {key: 'jobId', label: 'Job', render: r => r.jobId ? h('a', {href: '#', onclick: (e) => { e.preventDefault(); openJob(r.jobId); }}, r.jobId.slice(0, 8)) : '—'}], runs);
 }
 function renderRunComparison() {
@@ -2804,7 +2833,7 @@ function renderRunComparison() {
     h('div', {class: 'rc-legend'}, h('span', null, h('i', {class: 'sw cur'}), 'Best objective so far'), h('span', null, h('i', {class: 'sw prev'}), 'Other runs')),
     renderRunsOverview(runs),
     details('As a table', runsTable(runs), false, 'tech'),
-    h('div', {class: 'note info'}, 'Time is the solver\'s own wall time for that run, not the whole job, and it depends on the time limit and the machine, so small differences are noise. Heuristic solvers (every solver except Exact) can give a different answer on another run; the same solver with the same seed repeats its answer. Every run is a classical simulation, and a comparison here says which run did better on this problem, nothing more.'));
+    h('div', {class: 'note info'}, 'Time is the solver\'s own wall time for that run, not the whole job; the classical baseline line on the time chart is how long the server\'s baseline took to find its answer for the latest run. and it depends on the time limit and the machine, so small differences are noise. Heuristic solvers (every solver except Exact) can give a different answer on another run; the same solver with the same seed repeats its answer. Every run is a classical simulation, and a comparison here says which run did better on this problem, nothing more.'));
 }
 
 // ================================================================ I. JOBS LIST

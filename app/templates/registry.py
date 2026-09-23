@@ -1,8 +1,10 @@
 """Explicit template registry (SPEC sections 2, 4.6): the single extension point.
 
 No module scanning and no entry points: adding a vertical is one import plus
-one dict entry here (see docs/ADDING_A_TEMPLATE.md).  The LLM prompt builder
-pulls ``example_text`` / ``example_formulation`` from ``REGISTRY``; the offline
+one dict entry here (see docs/ADDING_A_TEMPLATE.md).  The catalog serves each
+template's ``example_text`` / ``example_formulation`` as its example request;
+the formulation engine's ``<templates>`` catalogue is rendered from
+``app.datasets.mapping.MAPPING_SPECS`` in this registry's order; the offline
 router (SPEC section 9) pulls bundled demo data through ``get_demo_data``.
 """
 
@@ -28,7 +30,8 @@ REGISTRY: dict[str, ProblemTemplate] = {
     "scheduling": SchedulingTemplate(),
 }
 
-#: Registration order, also the order the catalog and the few-shots use.
+#: Registration order, also the order the catalog and the formulation engine's
+#: ``<templates>`` catalogue use.
 TEMPLATE_IDS: tuple[str, ...] = tuple(REGISTRY)
 
 for _key, _template in REGISTRY.items():

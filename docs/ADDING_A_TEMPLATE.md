@@ -1,12 +1,13 @@
 # Adding a template
 
-A new vertical is **one new file, one dict entry, one prompt example and one golden test**. There is
+A new vertical is **one new file, one dict entry, one binding spec and one golden test**. There is
 no module scanning, no plugin registry and no entry-point magic: the registry is an explicit dict, so
 if you did not add your template to it, it does not exist.
 
 Budget roughly half a day for a template you already understand mathematically. Everything downstream
 of `build_ir` — the compiler, the solvers, the feasibility audit, the classical baseline gate, the
-certificate, metering, the API surface, the catalog entry, the LLM few-shot — is inherited.
+certificate, metering, the API surface, the catalog entry, the formulation prompt's `<templates>`
+entry (generated from your binding spec, step 4) — is inherited.
 
 ---
 
@@ -15,7 +16,10 @@ certificate, metering, the API surface, the catalog entry, the LLM few-shot — 
 - [ ] **1.** Add the pydantic data model to `app/ir/model.py` and register it in `TEMPLATE_DATA_MODELS`.
 - [ ] **2.** Add the `<id>Formulation` branch to the `Formulation` union in `app/ir/model.py`.
 - [ ] **3.** Write `app/templates/<id>.py` implementing `ProblemTemplate`.
-- [ ] **4.** Add `example_text` + `example_formulation` (this is the LLM few-shot) and `demo_data()`.
+- [ ] **4.** Add `example_text` + `example_formulation` (the catalog's example request) and `demo_data()`,
+  and the binding spec: a `MAPPING_SPECS` entry with its `build_data` branch in `app/datasets/mapping.py`,
+  the matching binding model in `app/llm/trace.py`, and the kind's `PATTERN_SUPPORT` and
+  `KIND_SUMMARIES` lines.
 - [ ] **5.** Register it in `app/templates/registry.py`.
 - [ ] **6.** Add the `Literal` value to `ProblemType` in `app/api/schemas.py`.
 - [ ] **7.** Add offline routing keywords in `app/llm/offline.py` (and an extractor, if you want one).
@@ -26,11 +30,11 @@ certificate, metering, the API surface, the catalog entry, the LLM few-shot — 
 
 ## 1–2. The data model and the formulation branch
 
-Both live in `app/ir/model.py` so that there is exactly one schema per template and the LLM tool
-schema, the API `data` validator and the template all read the same object.
+Both live in `app/ir/model.py` so that there is exactly one schema per template and the API `data`
+validator, the typed formulation (`parse_formulation`) and the template all read the same object.
 
 ```python
-class DepotData(_StrictBase):        # _StrictBase = extra="forbid"; the LLM tool schema must be closed
+class DepotData(_StrictBase):        # _StrictBase = extra="forbid": an unknown key is refused
     """{sites: [{name, demand>=0}], depots: int>0}; 2 <= sites <= 40."""
 
     sites: list[SiteSpec] = Field(min_length=2, max_length=40)
@@ -51,8 +55,8 @@ FormulationUnion = Annotated[Union[…, DepotFormulation, GenericFormulation],
 ```
 
 Put the size caps **in the model** (`min_length` / `max_length` / `gt` / `ge`). They become the JSON
-Schema that `GET /v1/templates/{id}` serves, the validator that turns a bad `data` payload into a
-`422` with a field-level error list, and the bounds the LLM is asked to respect.
+Schema that `GET /v1/templates/{id}` serves and the validator that turns a bad `data` payload into a
+`422` with a field-level error list.
 
 The model's docstring becomes the schema `description` customers read. Write it as a one-line
 summary of the shape and the limits, like the existing five.
@@ -70,7 +74,7 @@ class DepotTemplate(ProblemTemplate):
     sense = "minimize"           # the direction build_ir states; see below
     data_model = DepotData
     example_text = "…"            # a realistic customer prompt
-    example_formulation = {...}   # the LLM few-shot; see step 4
+    example_formulation = {...}   # the catalog's example request; see step 4
 
     def demo_data(self) -> dict: ...                       # bundled offline dataset
     def build_ir(self, data) -> IR: ...                    # deterministic; the only model builder
@@ -122,11 +126,12 @@ Rules that matter:
 Reuse `app/templates/_common.py` for number formatting, name joining and the standard quality
 sentences so your prose matches the other five.
 
-## 4. The few-shot
+## 4. The catalog example and the binding spec
 
-`example_text` and `example_formulation` are pulled straight out of the registry by
-`app/llm/prompts.py` and rendered into the formulator's system prompt, one worked example per
-registered template, in registry order. Adding a template teaches the prompt with no other step.
+`example_text` and `example_formulation` no longer feed the formulator prompt. `GET /v1/templates`
+serves them as the copy-pasteable `example_request` (`example_text` as its `problem_text`,
+`example_formulation["data"]` as its `data`), and `tests/test_templates.py` checks that the pair
+validates and builds and that the text states every number in the data.
 
 ```python
 example_formulation = {
@@ -137,9 +142,39 @@ example_formulation = {
 ```
 
 Keep `example_text` a realistic customer sentence with the numbers embedded in prose, and
-`example_formulation.data` the exact extraction of those numbers. The pair is teaching one skill:
-*pull the data out of the text, do not invent it*. `demo_data()` is separate and is what the offline
-router falls back to when the text carries no usable numbers.
+`example_formulation.data` the exact extraction of those numbers. `demo_data()` is separate and is what
+the offline tests and `scripts/demo.py` run on.
+
+What teaches the formulation engine (FORMULATOR_V4) your template is its **binding spec**. The engine
+reads an uploaded table: it binds your template's fields to the table's columns, or to figures quoted
+from the customer's text, and the server builds `data` from those bindings with the same `build_data`
+a hand-written column mapping uses. `app/llm/trace.py` reads a spec for every registered template at
+import, so a template without one stops the app from starting. Add:
+
+- **A `MAPPING_SPECS` entry** in `app/datasets/mapping.py`: one `BindingField` per field — `column` (a
+  dataset column), `figure` (a number quoted from the text) or `count` (a whole number); whether it is
+  required; the `build_data` key it feeds; `numeric` for a column that must hold numbers; and a
+  one-line `meaning` the prompt shows. Set `secondary` if the template takes a second file. Add the
+  `build_data` branch and the id to `MAPPABLE_TEMPLATES` — the module asserts both list the same
+  templates.
+- **A binding model** in `app/llm/trace.py`: a `DepotBindings` model with one optional field per spec
+  field (`ColumnRef`, `Figure` or `Count`) and a `DepotBase` with `kind: Literal["depot"]`, added to
+  the `Base` union and `_BASE_MODELS`. The module asserts at import that it matches the spec field for
+  field, name and kind.
+- **A `PATTERN_SUPPORT` entry** in `app/llm/trace.py` — `()` if the template carries no side
+  constraints — and a one-line `KIND_SUMMARIES` entry in `app/llm/prompts.py`.
+
+The prompt's `<templates>` catalogue is generated from these (`render_templates_catalogue()`), so there
+is no prompt text to write.
+
+Side constraints (`not_together`, `include`, `exclude`, `requires`, `at_least_k`, `at_most_k`,
+`exactly_k`, `at_least_one`, `linear_le`, `linear_ge`, `pair_bonus`) are optional, and only make sense
+for a template with one yes/no variable per row, as knapsack and portfolio have: every city of a tour
+and every task of a schedule is always in the answer, and a max-cut node is always on one side or the
+other, so tsp, scheduling and maxcut support none. To support them, list the patterns in
+`PATTERN_SUPPORT`, give the lowering your variable naming and row names (`VAR_NAMES` and
+`_row_names` in `app/llm/trace_lowering.py`), and add the kind to the ones whose `name` binding
+names rows in `app/llm/trace_checks.py` (`_Checker.name_column`).
 
 ## 5. Register it
 
@@ -168,7 +203,9 @@ keys that identify your dataset. They must not be a superset or subset of anothe
 registry asserts every template has a signature, and `tests/test_sense.py` asserts the signatures
 stay pairwise distinct, because `problem_type: "auto"` routes on shape alone.
 
-Registration order is the order of the catalog listing and of the prompt's few-shots.
+Registration order is the order of the catalog listing and of the prompt's `<templates>` catalogue;
+the per-kind tables of step 4 (`_BASE_MODELS`, `PATTERN_SUPPORT`, `KIND_SUMMARIES`) must follow it,
+with `generic` last.
 
 ## 6. Open the API door
 
@@ -258,7 +295,7 @@ run it and paste what came back.
 | `GET /v1/templates` lists it with schema, example and limits | |
 | `POST /v1/jobs` with `problem_type: "depot"` + `data` solves end to end offline | |
 | `POST /v1/formulate` returns the IR and a compile preview for it | |
-| The formulator prompt carries its few-shot (registry order) | |
+| The prompt's `<templates>` catalogue lists it with its fields and patterns (registry order) | |
 | The offline router reaches it from plain text | |
 | `pytest -q` green with no `ANTHROPIC_API_KEY` set | |
 | `python scripts\demo.py` prints it among the solved problems | |

@@ -64,6 +64,19 @@ def readyz(request: Request) -> Any:
     }
 
 
+@router.get("/healthz/gpu", summary="GPU connection status from the GPU watchdog")
+def healthz_gpu(request: Request) -> Any:
+    """What the watchdog saw last: status, probe latency, free device memory,
+    the last error and the repairs it has made.  200 when healthy, 503 otherwise
+    (so an uptime checker can alert on it); ``status: disabled`` is a 200."""
+    watchdog = getattr(request.app.state, "gpu_watchdog", None)
+    if watchdog is None:
+        return {"status": "disabled", "healthy": None}
+    snap = watchdog.snapshot()
+    healthy = snap["healthy"] or snap["status"] == "starting"
+    return JSONResponse(status_code=200 if healthy else 503, content=snap)
+
+
 @router.get("/metrics", response_class=PlainTextResponse, summary="Prometheus text exposition")
 def metrics_endpoint() -> PlainTextResponse:
     return PlainTextResponse(metrics.render_prometheus(), media_type="text/plain; version=0.0.4; charset=utf-8")

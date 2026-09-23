@@ -22,10 +22,17 @@ is the annotated template. The table below is verified against `app/config.py`.
 |---|---|---|
 | `ANTHROPIC_API_KEY` | *(unset)* | Unset means **offline mode**: templates and the deterministic router only. `QOPT_ANTHROPIC_API_KEY` is accepted as an alias. |
 | `QOPT_LLM_MODEL` | `claude-opus-5` | |
-| `QOPT_LLM_MAX_TOKENS_FORMULATE` | `8192` | per formulation call |
+| `QOPT_LLM_MAX_TOKENS_FORMULATE` | `16000` | per formulation call |
 | `QOPT_LLM_MAX_TOKENS_EXPLAIN` | `1500` | per explanation call |
 | `QOPT_LLM_TIMEOUT_S` | `90` | client timeout; the SDK also retries twice on 429/5xx |
 | `QOPT_LLM_FALLBACKS` | `true` | request Anthropic server-side fallbacks; any rejection silently falls back to the plain call |
+
+`QOPT_LLM_MAX_TOKENS_FORMULATE` defaults to `16000` in `app/config.py` (raised from `8192`): a traced
+formulation (FORMULATOR_V4) quotes every sentence and writes a restatement, so it runs longer. It is a
+ceiling, not a target. The formulation call is made only by `POST /v1/formulate` for an uploaded
+table under `problem_type: "auto"`, synchronously: the request stays open for one model call, two
+with the repair round. Behind a proxy that cuts requests at 60 s (the VS Code dev tunnel does), a
+slow call can time out at the proxy; retry it, or call the server directly.
 
 ### Storage
 
@@ -464,17 +471,30 @@ caveat above).
 ## Data privacy
 
 **In LLM mode, your customers' problem text is sent to Anthropic.** When `ANTHROPIC_API_KEY` is set
-(and the request did not ask for `"llm": "offline"`), the free-text formulation call transmits the submitted
-`problem_text` (and any partial `data`) to the Anthropic API, and the explanation call transmits the
-decoded solution and its KPIs. Handle that in your privacy notice and your customer contracts before
+(and the request did not ask for `"llm": "offline"`), the formulation call transmits the submitted
+`problem_text` with a summary of the uploaded table (below) to the Anthropic API, and the explanation
+call transmits the decoded solution and its KPIs. Handle that in your privacy notice and your customer contracts before
 you enable a key.
+
+**A traced formulation also sends a summary of the uploaded table.** When `POST /v1/formulate` reads
+an uploaded table under `problem_type: "auto"` (FORMULATOR_V4), the formulation call sends the
+`problem_text` and, from the table: each column's name and type with its blank count (up to 200
+columns), the row count, the first 5 rows (cells cut at 80 characters), a second file's row count and
+up to 12 of its column names if one came, the distinct values of every text column (at most 200 per
+column and, apart from values the text itself mentions, 2 000 in total), and the minimum and maximum
+of each numeric column (a numeric ID column — whole, distinct numbers under a name such as `id`,
+`code` or `sku` — is listed like a text column). Nothing else from the table is sent by that call.
+`options.llm: "offline"` refuses it (`NO_LLM_AVAILABLE`) instead of sending anything. Confirming the
+trace (`POST /v1/jobs` with `confirmed_trace`) makes no formulation call, and a job whose `data` is a
+JSON object never reaches the formulation model.
 
 **For sensitive data, run offline.** Leave `ANTHROPIC_API_KEY` unset — `GET /healthz` will report
 `"mode": "offline"` — and nothing leaves the machine. `anthropic` is imported lazily and only from
 `app/llm/client.py`, so with no key there is no client and no network call at all. The full pipeline,
 all five templates, the compiler, the solvers, the feasibility audit, the baseline and the
-deterministic explanations work identically offline; only free-text formulation degrades, to the
-keyword router.
+deterministic explanations work identically offline; only the formulation engine is unavailable: an
+uploaded table under `problem_type: "auto"` is refused with `NO_LLM_AVAILABLE` (name the template and
+map its columns instead), while a trace confirmed earlier still solves.
 
 Per-request control without turning the key off: send `"options": {"llm": "offline"}`. There is no
 per-tenant LLM switch any more — the plan flag that used to provide one is gone, so if a customer
@@ -661,10 +681,52 @@ the classical `tabu` row beside every GPU row and the GPU-classical `pt` row com
 `sqa` on the same card. Re-run it after a driver, torch or GPU change and
 commit the tables.
 
+### The GPU watchdog: checking and repairing the CUDA connection
+
+`app/services/gpu_watchdog.py` runs inside the server and checks the GPU every
+`QOPT_GPU_WATCHDOG_INTERVAL_S` (60 s). torch keeps CUDA state **per process**, so once a process
+loses the GPU (it booted before the WSL GPU bridge was up, or a Windows driver reset or a sticky
+kernel error broke the CUDA context) that process never gets it back. The watchdog repairs it in
+this order:
+
+1. **Probe** a 256×256 matmul on the device and compare it with the CPU answer. The probe takes the
+   GPU lock without waiting: if a solve holds the lock, that tick is skipped. It is bounded by
+   `QOPT_GPU_WATCHDOG_PROBE_TIMEOUT_S`.
+2. **Soft repair** after a CUDA error: `gc.collect`, `empty_cache`, `ipc_collect`, then probe
+   again. Status `recovered` if that fixed it.
+3. **Fresh-process probe:** a new interpreter runs the same check.
+   * If it **works**, this process is broken (`needs_restart`). Once no job is running and the
+     lease is free, the watchdog stops the worker and `os.execv`s the same command line. The PID,
+     environment (including `QOPT_ADMIN_KEY`) and cwd stay the same, and mid-run jobs are re-queued
+     at startup. The restart runs at most once per `QOPT_GPU_WATCHDOG_RESTART_COOLDOWN_S` (900 s).
+     If a job is stuck in the dead context, the watchdog restarts anyway after
+     `QOPT_GPU_WATCHDOG_RESTART_MAX_DEFER_S` (900 s).
+   * If it **fails** too, the driver or WSL is down (`gpu_unreachable`), and the app cannot repair
+     that. GPU solvers fall back to the CPU with their warning. The fresh probe is retried with
+     backoff (doubling up to 30 min), and a success triggers the restart above.
+
+Where to look:
+
+* `GET /healthz/gpu` (no auth): status, probe latency, free/total device memory, last error and
+  the last 20 repairs. It returns 200 when healthy and 503 otherwise, so an uptime checker can
+  alert on it.
+* `POST /v1/admin/gpu/check` (admin key): run a check now, including the fresh-process probe.
+* Metrics `qopt_gpu_healthy`, `qopt_gpu_watchdog_consecutive_failures` and
+  `qopt_gpu_watchdog_repairs_total{action,ok}`.
+* Log events `gpu_watchdog_probe_failed`, `gpu_watchdog_repair`, `gpu_watchdog_process_broken`,
+  `gpu_watchdog_gpu_unreachable`, `gpu_watchdog_restart_deferred` and
+  `gpu_watchdog_restarting`.
+
+Set `QOPT_GPU_WATCHDOG_SELF_RESTART=false` to keep the diagnosis but restart by hand, or set
+`QOPT_GPU_WATCHDOG_ENABLED=false` to turn the watchdog off. The self-restart assumes a
+single-process `uvicorn`/`run.py` launch. Under `--reload` or `--workers N`, turn it off and let the
+supervisor restart the server.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| GPU jobs run on the CPU with the "No CUDA device" warning, or fail at `solving` with a CUDA error | the process lost its CUDA context, or the driver/WSL GPU bridge is down | check `GET /healthz/gpu`: `needs_restart` repairs itself when the box is idle. For `gpu_unreachable`, run `/mnt/c/Windows/System32/nvidia-smi.exe`, and if that fails too, run `wsl --shutdown` from Windows |
 | A job fails at `solving` with `SOLVER_TIMEOUT` "The GPU queue was full" | more GPU jobs than one card can serialize inside `QOPT_GPU_LEASE_MAX_WAIT_S` | lower GPU demand (`QOPT_AUTO_GPU_SB=false`, point customers at `tabu`/`annealer`), raise the wait cap, or add a card |
 | `sb`/`qaoa` results say `"device": "cpu"` with a "No CUDA device" warning | torch cannot see a GPU (no card, driver too old for CUDA 12.1, or a CPU-only torch build) | run the torch check above; reinstall torch from the CUDA index in `requirements.txt` |
 | `qaoa` fails with `PROBLEM_TOO_LARGE_FOR_TIER` naming a GB figure | the 2ⁿ statevector does not fit the free GPU memory | the message states the largest n this card affords; use `sb`, `tabu` or `annealer` above it |

@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.config import Settings, get_settings
 from app.ir.sense import ACCEPTED_PHRASING, read_sense
+from app.llm.trace import ConfirmedTrace
 from app.solvers.select import SOLVER_CHOICES
 from app.templates.registry import (
     DATASET_SIGNATURES,
@@ -261,6 +262,36 @@ DATA_REF_DESCRIPTION = (
 )
 
 
+#: Ceiling on a serialized ``confirmed_trace`` (a memory guard on the body).
+MAX_TRACE_BYTES = 256 * 1024
+
+CONFIRMED_TRACE_DESCRIPTION = (
+    "The formulation POST /v1/formulate returned for an uploaded table (its `trace`), sent "
+    "back unchanged once you have checked its restatement and review. Only with "
+    "problem_type 'auto' and a data_ref without mapping or options. It is re-checked "
+    "against the same problem_text and dataset before anything is solved, and refused "
+    "while it has a blocking question open."
+)
+
+
+def _check_confirmed_trace(
+    trace: ConfirmedTrace, problem_type: str, data: Any, data_ref: Optional["DataRef"]
+) -> None:
+    if problem_type != "auto" or data is not None or data_ref is None:
+        raise ValueError(
+            "confirmed_trace is only accepted with problem_type 'auto' and a data_ref pointing "
+            "at the uploaded table it was formulated against"
+        )
+    if data_ref.mapping or data_ref.options:
+        raise ValueError(
+            "a confirmed_trace carries its own column bindings: send data_ref without "
+            "mapping or options"
+        )
+    raw = json.dumps(trace.model_dump(mode="json"), separators=(",", ":"))
+    if len(raw.encode("utf-8")) > MAX_TRACE_BYTES:
+        raise ValueError(f"confirmed_trace must serialize to at most {_fmt_bytes(MAX_TRACE_BYTES)}")
+
+
 class JobSubmit(_Closed):
     problem_text: str = Field(
         ..., max_length=MAX_PROBLEM_TEXT_CHARS, description=TEXT_FIELD_DESCRIPTION
@@ -269,6 +300,9 @@ class JobSubmit(_Closed):
     data: Optional[dict[str, Any]] = Field(..., description=DATA_FIELD_DESCRIPTION)
     data_ref: Optional[DataRef] = Field(default=None, description=DATA_REF_DESCRIPTION)
     options: JobOptions = Field(default_factory=JobOptions)
+    confirmed_trace: Optional[ConfirmedTrace] = Field(
+        default=None, description=CONFIRMED_TRACE_DESCRIPTION
+    )
 
     _fill = model_validator(mode="before")(staticmethod(_fill_data_slot))
 
@@ -281,6 +315,8 @@ class JobSubmit(_Closed):
             _check_problem_inputs(self.problem_text, self.problem_type, self.data)
         else:
             _check_text(self.problem_text)
+        if self.confirmed_trace is not None:
+            _check_confirmed_trace(self.confirmed_trace, self.problem_type, self.data, self.data_ref)
         return self
 
 
@@ -413,12 +449,21 @@ class LlmUsage(BaseModel):
 
 
 class FormulateResponse(BaseModel):
-    formulation: dict[str, Any]
-    ir: dict[str, Any]
+    """The dry run.  Every route returns the first six fields; a table read by
+    the formulation engine (``problem_type: "auto"`` + ``data_ref``) adds
+    ``status``, ``trace`` and ``review``, and while ``status`` is
+    ``needs_answer`` there is no ``formulation``, ``ir`` or
+    ``compile_preview`` yet.  The route excludes fields it did not set."""
+
+    formulation: Optional[dict[str, Any]] = None
+    ir: Optional[dict[str, Any]] = None
     assumptions: list[str]
     warnings: list[str]
-    compile_preview: CompilePreview
+    compile_preview: Optional[CompilePreview] = None
     usage: LlmUsage
+    status: Optional[Literal["ready", "needs_answer"]] = None
+    trace: Optional[dict[str, Any]] = None
+    review: Optional[dict[str, Any]] = None
 
 
 # ---------------------------------------------------------------------------

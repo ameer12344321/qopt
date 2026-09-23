@@ -6,33 +6,24 @@ import uuid
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Query, Request, status
-from pydantic import ValidationError
 
 from app.api import schemas
 from app.api.deps import check_quota, rate_limit
 from app.errors import (
-    DatasetInvalidError,
-    ForbiddenTierError,
+    ConfirmationRequiredError,
     JobNotCancellableError,
     JobNotFoundError,
     ObjectiveMismatchError,
-    ProblemTooLargeForTierError,
     ResultNotReadyError,
     ValidationApiError,
 )
 from app.ir.sense import read_sense
-from app.llm.formulator import parse_formulation, pydantic_errors_to_issues
 from app.observability import log_event
-from app.services import intake
+from app.services import intake, traced
 from app.services.pipeline import PIPELINE_STAGES, STATUS_STAGES
 from app.store import datasets as datasets_repo
 from app.store import jobs as jobs_repo
-from app.templates.registry import (
-    TEMPLATE_IDS,
-    TEMPLATE_SENSES,
-    get_template,
-    infer_template_id,
-)
+from app.templates.registry import TEMPLATE_SENSES
 
 router = APIRouter(prefix="/v1/jobs", tags=["jobs"])
 
@@ -71,39 +62,6 @@ def _check_objective_at_submit(payload: schemas.JobSubmit) -> None:
     )
 
 
-def _check_size(template: Any, data: Any, settings: Any) -> None:
-    """The pre-compile size guard SPEC 4.6 documents for ``size_estimate``.
-
-    ``max_vars`` is the ONLY limit on how big a problem may be, so the refusal
-    has to name it and nothing else.  This is a cheap early copy of the real
-    gate in ``compile_ir``: ``size_estimate`` may over-estimate but must not
-    under-estimate the binary count, and it excludes slack bits, so a model
-    that slips past here is still refused there against the true compiled
-    count.  Neither gate ever downgrades to a warning or a smaller solver.
-    """
-    try:
-        n = int(template.size_estimate(data))
-    except Exception:  # noqa: BLE001 - the estimate is an optimisation, not the gate
-        return
-    cap = int(settings.max_vars)
-    if n <= cap:
-        return
-    raise ProblemTooLargeForTierError(
-        f"This problem needs about {n} binary variables, above this deployment's "
-        f"limit of {cap}. Reduce the problem size, or ask your operator to raise "
-        "QOPT_MAX_VARS if the machine has the memory for it.",
-        stage="formulating",
-        details={
-            "n_binary_vars": n,
-            "max_vars": cap,
-            "cap_kind": "deployment",
-            "setting": "QOPT_MAX_VARS",
-            "estimated": True,
-            "template_id": str(getattr(template, "id", "")),
-        },
-    )
-
-
 def _validate_structured_data(payload: schemas.JobSubmit, settings: Any) -> None:
     """Dataset is validated at submit time so a bad payload is a 422 with the
     validator list, not a failed job.
@@ -116,40 +74,7 @@ def _validate_structured_data(payload: schemas.JobSubmit, settings: Any) -> None
     """
     if payload.data is None:
         return
-    _validate_data_object(payload.problem_type, payload.data, settings)
-
-
-def _validate_data_object(problem_type: str, data: dict[str, Any], settings: Any) -> None:
-    """Full schema + size validation of a built ``data`` object.
-
-    Reached from two directions: an inline ``data`` (validated by the request
-    schema first) and a ``data_ref`` the server just built from an upload.  The
-    second one has had no schema check at all before this point, so this is
-    where a bad mapping becomes a 422 with the validator list rather than a
-    failed job.
-    """
-    template_id = problem_type
-    if template_id == "auto":
-        template_id = infer_template_id(data) or "auto"
-    if template_id in TEMPLATE_IDS:
-        template = get_template(template_id)
-        try:
-            template.data_model.model_validate(data)
-        except ValidationError as exc:
-            raise DatasetInvalidError(
-                f"data does not match the {template_id} data schema"
-                + ("" if problem_type != "auto"
-                   else f" (routed to '{template_id}' by its top-level keys)"),
-                errors=pydantic_errors_to_issues(exc),
-                details={"template_id": template_id},
-            ) from None
-        _check_size(template, data, settings)
-    elif problem_type == "generic":
-        body = dict(data)
-        body.setdefault("kind", "generic")
-        if body.get("kind") != "generic":
-            raise ValidationApiError("data.kind must be 'generic' for problem_type 'generic'")
-        parse_formulation(body)  # FormulationInvalidError (422) carries the issue list
+    intake.validate_data_object(payload.problem_type, payload.data, settings)
 
 
 @router.post(
@@ -175,12 +100,67 @@ def submit_job(
     body = payload.model_dump()
     job_id = str(uuid.uuid4())
     materialized: Optional[str] = None
+    prompt_version: Optional[str] = None
+    tenant_id = str(tenant["id"])
 
-    if payload.data_ref is not None:
+    table_ref = (
+        payload.data_ref is not None
+        and payload.problem_type == "auto"
+        and traced.is_table_ref(payload.data_ref, tenant_id, settings)
+    )
+    if payload.confirmed_trace is not None and not table_ref:
+        # a confirmation is only ever checked against the table it was made
+        # from; any other data would be solved under the trace's name unchecked
+        raise ValidationApiError(
+            "confirmed_trace is only accepted with a data_ref to the uploaded table it was "
+            "formulated against; this dataset is a JSON object, not a table",
+            details={"field": "confirmed_trace"},
+        )
+    if table_ref:
+        # A table becomes a model only through the formulation engine, and only
+        # once the customer has confirmed what the engine made of their words.
+        if payload.confirmed_trace is None:
+            raise ConfirmationRequiredError(
+                "problem_type 'auto' cannot route an uploaded table on its own: a table "
+                "becomes a model only through the formulation engine, and its restatement "
+                "has to be confirmed before anything is solved. POST /v1/formulate with this "
+                "problem_text and data_ref, check the restatement and review it returns, "
+                "then send its trace back here as confirmed_trace. Or name the template "
+                "(problem_type) and map the columns yourself (data_ref.mapping).",
+                details={
+                    "dataset_id": payload.data_ref.dataset_id,
+                    "next": "POST /v1/formulate",
+                    "llm_available": bool(settings.llm_available),
+                },
+            )
+        confirmed = traced.confirm_for_ref(
+            payload.problem_text, payload.data_ref, payload.confirmed_trace, tenant_id, settings
+        )
+        prompt_version = payload.confirmed_trace.prompt_version
+        data_bytes = intake.check_materialized_size(confirmed.bundle, settings)
+        materialized, written = datasets_repo.write_materialized(
+            settings.materialized_dir, job_id, confirmed.bundle
+        )
+        body.pop("data", None)
+        body["data_file"] = materialized
+        body["intake"] = {
+            **confirmed.provenance,
+            "mode": "trace",
+            "assumptions": confirmed.mapping_assumptions,
+            "data_bytes": data_bytes,
+            "materialized_bytes": written,
+        }
+        body["trace_review"] = confirmed.review
+        log_event(
+            "job_trace_confirmed", tenant_id=tenant_id, job_id=job_id,
+            dataset_id=confirmed.provenance.get("dataset_id"), kind=payload.confirmed_trace.kind,
+            n_side_constraints=len(confirmed.bundle.get("side_constraints") or []),
+        )
+    elif payload.data_ref is not None:
         data, assumptions, provenance = intake.build_from_ref(
             payload.data_ref, str(tenant["id"]), payload.problem_type, settings
         )
-        _validate_data_object(payload.problem_type, data, settings)
+        intake.validate_data_object(payload.problem_type, data, settings)
         _check_objective_at_submit(payload)
         data_bytes = intake.check_materialized_size(data, settings)
         # The built model lives on disk, not in request_json: a mapping can
@@ -213,7 +193,7 @@ def submit_job(
             problem_type=payload.problem_type,
             request=body,
             seed=payload.options.seed,
-            prompt_version=None,
+            prompt_version=prompt_version,
             job_id=job_id,
             db_path=settings.db_path,
         )

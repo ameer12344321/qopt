@@ -68,6 +68,17 @@ INTERNAL_ERROR = -32603
 
 _STR = {"type": "string"}
 _OBJ = {"type": "object", "additionalProperties": True}
+_DATA_REF = {
+    "type": "object",
+    "properties": {
+        "dataset_id": _STR,
+        "mapping": _OBJ,
+        "options": _OBJ,
+        "secondary_dataset_id": _STR,
+    },
+    "required": ["dataset_id"],
+    "additionalProperties": False,
+}
 
 TOOLS: list[dict[str, Any]] = [
     {
@@ -146,11 +157,16 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
-        "name": "qopt_submit_job",
+        "name": "qopt_formulate",
         "description": (
-            "Queue an optimization job. `problem_text` must state a direction (minimize or "
-            "maximize). Supply either `data` inline or `data_ref` pointing at an uploaded "
-            "dataset. Returns a job_id immediately; poll qopt_job_status."
+            "Build the model for a request without solving it. With problem_type 'auto' and "
+            "data_ref pointing at an uploaded table (no mapping), the formulation engine reads "
+            "the request in plain English or Malay: every sentence becomes a requirement, the "
+            "columns are bound, extra rules become side constraints, and you get back a "
+            "restatement to confirm, a review, any open questions and the `trace`. Show the "
+            "restatement to the person who asked; once they confirm it, pass the trace to "
+            "qopt_submit_job as confirmed_trace to solve exactly that. Any other request "
+            "(a named template with data or data_ref) is previewed the same way."
         ),
         "inputSchema": {
             "type": "object",
@@ -158,18 +174,34 @@ TOOLS: list[dict[str, Any]] = [
                 "problem_text": {**_STR, "description": "what to optimize, stating a direction"},
                 "problem_type": {**_STR, "enum": ["auto", *TEMPLATE_IDS, "generic"]},
                 "data": _OBJ,
-                "data_ref": {
-                    "type": "object",
-                    "properties": {
-                        "dataset_id": _STR,
-                        "mapping": _OBJ,
-                        "options": _OBJ,
-                        "secondary_dataset_id": _STR,
-                    },
-                    "required": ["dataset_id"],
-                    "additionalProperties": False,
-                },
+                "data_ref": _DATA_REF,
                 "options": _OBJ,
+            },
+            "required": ["problem_text"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "qopt_submit_job",
+        "description": (
+            "Queue an optimization job. `problem_text` must state a direction (minimize or "
+            "maximize). Supply either `data` inline or `data_ref` pointing at an uploaded "
+            "dataset. An uploaded table under problem_type 'auto' also needs `confirmed_trace`: "
+            "the trace qopt_formulate returned, sent back unchanged. Returns a job_id "
+            "immediately; poll qopt_job_status."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "problem_text": {**_STR, "description": "what to optimize, stating a direction"},
+                "problem_type": {**_STR, "enum": ["auto", *TEMPLATE_IDS, "generic"]},
+                "data": _OBJ,
+                "data_ref": _DATA_REF,
+                "options": _OBJ,
+                "confirmed_trace": {
+                    **_OBJ,
+                    "description": "the trace qopt_formulate returned for this table, unchanged",
+                },
             },
             "required": ["problem_text"],
             "additionalProperties": False,
@@ -346,16 +378,47 @@ def _tool_preview_mapping(args: dict[str, Any], tenant: dict[str, Any], settings
     }
 
 
-def _tool_submit_job(args: dict[str, Any], tenant: dict[str, Any], settings: Settings, request: Request) -> Any:
-    from app.api.routes_jobs import submit_job
+def _validated(model: Any, body: dict[str, Any]) -> Any:
+    """A request model, with pydantic's complaints as a VALIDATION_ERROR the
+    model can read (the same list the REST route would return)."""
+    from pydantic import ValidationError
 
-    payload = schemas.JobSubmit.model_validate({
+    from app.llm.formulator import pydantic_errors_to_issues
+
+    try:
+        return model.model_validate(body)
+    except ValidationError as exc:
+        raise ValidationApiError(
+            "the arguments do not form a valid request", errors=pydantic_errors_to_issues(exc)
+        ) from None
+
+
+def _tool_formulate(args: dict[str, Any], tenant: dict[str, Any], settings: Settings, request: Request) -> Any:
+    from app.api.routes_formulate import formulate_dry_run
+
+    payload = _validated(schemas.FormulateRequest, {
         "problem_text": args.get("problem_text"),
         "problem_type": args.get("problem_type") or "auto",
         "data": args.get("data"),
         "data_ref": args.get("data_ref"),
         "options": args.get("options") or {},
     })
+    return formulate_dry_run(payload, request, tenant)
+
+
+def _tool_submit_job(args: dict[str, Any], tenant: dict[str, Any], settings: Settings, request: Request) -> Any:
+    from app.api.routes_jobs import submit_job
+
+    body = {
+        "problem_text": args.get("problem_text"),
+        "problem_type": args.get("problem_type") or "auto",
+        "data": args.get("data"),
+        "data_ref": args.get("data_ref"),
+        "options": args.get("options") or {},
+    }
+    if args.get("confirmed_trace") is not None:
+        body["confirmed_trace"] = args["confirmed_trace"]
+    payload = _validated(schemas.JobSubmit, body)
     return submit_job(payload, request, tenant)
 
 
@@ -387,6 +450,7 @@ _HANDLERS = {
     "qopt_list_datasets": (_tool_list_datasets, False),
     "qopt_get_dataset": (_tool_get_dataset, False),
     "qopt_preview_mapping": (_tool_preview_mapping, False),
+    "qopt_formulate": (_tool_formulate, True),
     "qopt_submit_job": (_tool_submit_job, True),
     "qopt_job_status": (_tool_job_status, True),
     "qopt_job_result": (_tool_job_result, True),
@@ -472,7 +536,10 @@ async def _dispatch(message: Any, tenant: dict[str, Any], settings: Settings,
                 "QOPT runs formulation, QUBO compilation and solving on the machine hosting "
                 "this endpoint. Upload a dataset with qopt_upload_dataset, inspect its columns "
                 "with qopt_get_dataset, check a mapping with qopt_preview_mapping, then "
-                "qopt_submit_job and poll qopt_job_status."
+                "qopt_submit_job and poll qopt_job_status. To describe the problem in words "
+                "instead of mapping columns, call qopt_formulate with problem_type 'auto' and "
+                "the table's data_ref, confirm its restatement with the person who asked, and "
+                "pass its trace to qopt_submit_job as confirmed_trace."
             ),
         })
     if method in ("notifications/initialized", "notifications/cancelled", "initialized"):

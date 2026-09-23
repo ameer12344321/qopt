@@ -223,11 +223,11 @@ in (`{"status":"ok","mode":"offline","version":"1.0.0"}`).
 | | Offline mode | LLM mode |
 |---|---|---|
 | Trigger | no `ANTHROPIC_API_KEY`, or `options.llm: "offline"` | key configured **and** `options.llm != "offline"` |
-| Free-text formulation | deterministic keyword router over the five templates, with regex number extraction, falling back to the template's bundled demo dataset (recorded as the assumption `"demo data used (offline mode)"`). Demo-grade: it is for evaluation, not production intake. | Claude formulates the model through a single forced strict tool call, preferring a template instance over a free-form model, with one repair round against the validator |
-| Unroutable free text | `422 NO_LLM_AVAILABLE` naming the five supported types and the `problem_type` + `data` alternative | the model formulates it, or the job fails `FORMULATION_INVALID` after the repair round |
+| Free-text formulation | deterministic keyword router over the five templates, with regex number extraction, falling back to the template's bundled demo dataset (recorded as the assumption `"demo data used (offline mode)"`). Demo-grade: it is for evaluation, not production intake. | for an uploaded table under `auto`: one forced strict tool call traces every sentence of your request to a requirement, binds the template's fields to your columns and turns extra rules into side constraints; code checks it against your text and the table (one repair round), and you confirm its restatement before anything is solved (`POST /v1/formulate`, then `POST /v1/jobs` with `confirmed_trace`) |
+| Unroutable free text | `422 NO_LLM_AVAILABLE` naming the five supported types and the `problem_type` + `data` alternative | `POST /v1/formulate` asks a question (`status: "needs_answer"`) or, after the repair round, answers `422 FORMULATION_INVALID`; nothing is queued until you confirm |
 | Explanations | each template's deterministic renderer | Claude prose, with every number in it checked against the machine payload; on any miss the prose is discarded and the deterministic renderer is used instead |
 | Compiler, solvers, feasibility audit, baseline, certificate | identical | identical |
-| Your problem text leaves the machine | never | yes — see the privacy note in [`docs/OPERATIONS.md`](docs/OPERATIONS.md) |
+| Your problem text leaves the machine | never | yes — and for a traced formulation a summary of the uploaded table (column names and types, five sample rows, the distinct values of its text columns); see the privacy note in [`docs/OPERATIONS.md`](docs/OPERATIONS.md) |
 
 **The fast path needs no LLM in either mode.** Sending `problem_type` plus `data` skips formulation
 entirely, costs zero tokens, and is the recommended production integration — the free-text front door
@@ -333,10 +333,12 @@ that comparison actually shows, including where `pt` wins. The full position, in
   constraints hold", not "every rule you stated holds". Each such case is called out in
   [`docs/TEMPLATES.md`](docs/TEMPLATES.md).
 - Free-text formulation by an LLM can produce a model that is valid but semantically wrong. This is
-  mitigated by template-preferred formulation (the model extracts data, tested code builds the math),
-  the strict schema, the repair round, the feasibility audit and the dry-run endpoint — but it is a
-  residual risk we state rather than hide. Templates are the supported product; `generic` is
-  best-effort.
+  mitigated by requirement-traced formulation (every sentence quoted and given a status, the
+  template's fields bound to your own columns so tested code builds the math, server-side checks
+  against your text and table, a restatement you confirm before anything is solved, and every
+  requirement left out disclosed on the result), the strict schema, the repair round, the
+  feasibility audit and the dry-run endpoint — but it is a residual risk we state rather than hide.
+  Templates are the supported product; `generic` is best-effort.
 - Security is pilot-grade by design: a single admin secret, no per-user identity, problem data stored
   in plaintext at rest. Key rotation and retention exist; SSO, RBAC and encryption at rest are a
   stated roadmap, not shipped. See `docs/OPERATIONS.md`.

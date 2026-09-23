@@ -1,3 +1,8 @@
+> **STALE - predates FORMULATOR_V4.** The formulation engine now builds a traced formulation from an
+> uploaded table and solves it only after the customer confirms the restatement (formulate, then
+> confirm, then solve). This packet grades the old `{kind, data}` shape, and 19 of its 24 cases send
+> no dataset, which the API rejects. It is not runnable until the suite is rebuilt.
+
 # QOPT formulation-quality gate - human review packet
 
 **Status of this packet: NOT RUN.** Every one of the 24 cases below is labelled `NOT RUN`.

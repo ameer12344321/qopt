@@ -24,11 +24,21 @@ import json
 import os
 from typing import Any, Iterator, Optional
 
+from pydantic import ValidationError
+
 from app.config import Settings
 from app.datasets import mapping as mapping_mod
 from app.datasets import tabular
-from app.errors import DatasetInvalidError, DatasetNotFoundError, DatasetNotReadyError
+from app.errors import (
+    DatasetInvalidError,
+    DatasetNotFoundError,
+    DatasetNotReadyError,
+    ProblemTooLargeForTierError,
+    ValidationApiError,
+)
+from app.llm.formulator import parse_formulation, pydantic_errors_to_issues
 from app.store import datasets as datasets_repo
+from app.templates.registry import TEMPLATE_IDS, get_template, infer_template_id
 
 #: rows of a secondary file (covariance / conflicts) read into memory.  A
 #: covariance matrix is n x n for n assets, so this bounds n, not the upload.
@@ -235,11 +245,80 @@ def check_materialized_size(data: Any, settings: Settings) -> int:
     return len(raw)
 
 
+def check_template_size(template: Any, data: Any, settings: Settings) -> None:
+    """The pre-compile size guard SPEC 4.6 documents for ``size_estimate``.
+
+    ``max_vars`` is the ONLY limit on how big a problem may be, so the refusal
+    has to name it and nothing else.  This is a cheap early copy of the real
+    gate in ``compile_ir``: ``size_estimate`` may over-estimate but must not
+    under-estimate the binary count, and it excludes slack bits, so a model
+    that slips past here is still refused there against the true compiled
+    count.  Neither gate ever downgrades to a warning or a smaller solver.
+    """
+    try:
+        n = int(template.size_estimate(data))
+    except Exception:  # noqa: BLE001 - the estimate is an optimisation, not the gate
+        return
+    cap = int(settings.max_vars)
+    if n <= cap:
+        return
+    raise ProblemTooLargeForTierError(
+        f"This problem needs about {n} binary variables, above this deployment's "
+        f"limit of {cap}. Reduce the problem size, or ask your operator to raise "
+        "QOPT_MAX_VARS if the machine has the memory for it.",
+        stage="formulating",
+        details={
+            "n_binary_vars": n,
+            "max_vars": cap,
+            "cap_kind": "deployment",
+            "setting": "QOPT_MAX_VARS",
+            "estimated": True,
+            "template_id": str(getattr(template, "id", "")),
+        },
+    )
+
+
+def validate_data_object(problem_type: str, data: dict[str, Any], settings: Settings) -> None:
+    """Full schema + size validation of a built ``data`` object.
+
+    Reached from three directions: an inline ``data`` (validated by the
+    request schema first), a ``data_ref`` the server just built from an
+    upload with a column mapping, and a table the formulation engine bound
+    (``app/services/traced.py``).  The last two have had no schema check at
+    all before this point, so this is where a bad mapping becomes a 422 with
+    the validator list rather than a failed job.
+    """
+    template_id = problem_type
+    if template_id == "auto":
+        template_id = infer_template_id(data) or "auto"
+    if template_id in TEMPLATE_IDS:
+        template = get_template(template_id)
+        try:
+            template.data_model.model_validate(data)
+        except ValidationError as exc:
+            raise DatasetInvalidError(
+                f"data does not match the {template_id} data schema"
+                + ("" if problem_type != "auto"
+                   else f" (routed to '{template_id}' by its top-level keys)"),
+                errors=pydantic_errors_to_issues(exc),
+                details={"template_id": template_id},
+            ) from None
+        check_template_size(template, data, settings)
+    elif problem_type == "generic":
+        body = dict(data)
+        body.setdefault("kind", "generic")
+        if body.get("kind") != "generic":
+            raise ValidationApiError("data.kind must be 'generic' for problem_type 'generic'")
+        parse_formulation(body)  # FormulationInvalidError (422) carries the issue list
+
+
 __all__ = [
     "MAX_SECONDARY_ROWS",
     "build_from_ref",
     "check_materialized_size",
+    "check_template_size",
     "iter_dataset_rows",
     "load_secondary",
     "require_dataset",
+    "validate_data_object",
 ]

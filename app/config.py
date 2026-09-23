@@ -48,7 +48,9 @@ class Settings(BaseSettings):
         ),
     )
     llm_model: str = "claude-opus-5"
-    llm_max_tokens_formulate: int = 8192
+    # a traced formulation (every sentence quoted, a restatement) plus adaptive
+    # thinking is longer than a template instance was; this is a ceiling, not a target
+    llm_max_tokens_formulate: int = 16000
     llm_max_tokens_explain: int = 1500
     llm_timeout_s: float = 90.0
     llm_fallbacks: bool = True
@@ -81,6 +83,21 @@ class Settings(BaseSettings):
     # failing with SOLVER_TIMEOUT ("GPU queue full").  Finite by validation:
     # threading.Lock.acquire rejects inf/nan timeouts.
     gpu_lease_max_wait_s: float = Field(default=300.0, ge=0.0, le=86400.0)
+    # GPU watchdog (services/gpu_watchdog.py): probe the CUDA connection every
+    # interval, soft-repair in process, and -- when a fresh interpreter can use
+    # the GPU but this process cannot -- restart the server in place (os.execv,
+    # same argv/env/cwd) once no job is running.  A driver/WSL-level outage is
+    # reported, not "repaired"; the GPU solvers fall back to the CPU meanwhile.
+    gpu_watchdog_enabled: bool = True
+    gpu_watchdog_interval_s: float = Field(default=60.0, ge=5.0)
+    gpu_watchdog_initial_delay_s: float = Field(default=10.0, ge=0.0)
+    gpu_watchdog_probe_timeout_s: float = Field(default=30.0, gt=0.0)
+    gpu_watchdog_fresh_timeout_s: float = Field(default=120.0, gt=0.0)
+    gpu_watchdog_self_restart: bool = True
+    gpu_watchdog_restart_cooldown_s: float = Field(default=900.0, ge=0.0)
+    # A job stuck inside a dead CUDA context never returns; after this long the
+    # restart stops waiting for it (it is re-queued by the restart).
+    gpu_watchdog_restart_max_defer_s: float = Field(default=900.0, gt=0.0)
     # Simulated bifurcation defaults (Goto et al. 2021), all overridable per job.
     sb_variant: str = "discrete"
     sb_num_steps: int = 1000

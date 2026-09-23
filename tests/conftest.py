@@ -112,6 +112,9 @@ def settings(tmp_path, request) -> Settings:
         worker_concurrency=1,
         default_time_limit_s=10,
         log_level="WARNING",
+        # the watchdog probes the real GPU and may exec the process: tests that
+        # want it build it directly (tests/test_gpu_watchdog.py)
+        gpu_watchdog_enabled=False,
         **service_limits_for(request),
     )
 

@@ -231,7 +231,7 @@ def test_entry_point_shape_and_json():
     assert all(set(c) == {"label", "type", "relation", "lhs", "rhs", "slack", "satisfied"}
                for c in d["solution"]["checks"])
     assert d["solution"]["feasible"] is all(c["satisfied"] for c in d["solution"]["checks"])
-    assert set(d["quality"]) == {"certificate", "baseline_method", "baseline_objective", "gap_vs_baseline",
+    assert set(d["quality"]) == {"certificate", "baseline_method", "baseline_objective", "baseline_wall_ms", "gap_vs_baseline",
                                  "gap_vs_baseline_pct", "optimal_objective", "baseline_feasible", "solver_feasible"}
     assert set(d["timings"]) == {"baseline_wall_ms", "postprocess_wall_ms"}
     assert set(d["kpis"]["baseline_comparison"]) == {"baseline_objective", "solution_objective", "improvement_pct"}

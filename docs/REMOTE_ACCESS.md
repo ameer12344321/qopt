@@ -122,8 +122,14 @@ You then say which column means what:
 | `portfolio` | `name`, `expected_return` | `budget_k`, `risk_aversion` | covariance matrix |
 | `scheduling` | `task`, `allowed_slots` | `n_slots` | conflicts (`task_a,task_b`) |
 
-`problem_type` must be named. `auto` routes on a *data object's* top-level keys
-and a CSV has none, so `auto` + a table is refused with that explanation.
+With a mapping, `problem_type` must be named: `auto` routes on a *data
+object's* top-level keys and a CSV has none. With a model key there is a second
+way: send `auto` and the `data_ref` with no `mapping`, describe the problem in
+words, and the formulation engine binds the columns itself. It needs a
+confirmation first — `POST /v1/formulate` returns a restatement and a `trace`,
+and the job carries that trace back as `confirmed_trace`; without it the job is
+`422 CONFIRMATION_REQUIRED`. See
+[API.md](API.md#an-uploaded-table-under-auto-formulate-confirm-solve).
 
 ### Two rules the mapping keeps
 
@@ -218,11 +224,14 @@ touched last is what gets submitted.
 | `qopt_upload_dataset` | create + chunked PUT + complete |
 | `qopt_list_datasets` / `qopt_get_dataset` | `GET /v1/datasets[/{id}]` |
 | `qopt_preview_mapping` | `POST /v1/datasets/{id}/preview-mapping` |
-| `qopt_submit_job` | `POST /v1/jobs` |
+| `qopt_formulate` | `POST /v1/formulate` — with `auto` and an unmapped table, returns the restatement and the `trace` to confirm |
+| `qopt_submit_job` | `POST /v1/jobs` — takes `confirmed_trace`, the trace `qopt_formulate` returned, unchanged |
 | `qopt_job_status` / `qopt_job_result` | `GET /v1/jobs/{id}[/result]` |
 
 Tool *execution* failures come back as a normal result with `isError: true` and
 the problem detail as text, so a model can read the reason and fix its call.
+`qopt_formulate` and `qopt_submit_job` arguments that do not form a valid
+request come back that way too, as `VALIDATION_ERROR` with the `errors` list.
 Only protocol faults (unknown method, malformed body) are JSON-RPC `error`
 objects.
 

@@ -1121,6 +1121,31 @@ def test_h10_payload_numbers_rendered_at_0_to_4_decimals_are_accepted(prose):
     assert out.generated_by == "claude" and out.text == prose + "\n\n" + CAVEAT and not out.warnings
 
 
+def test_h15_a_broken_side_constraint_is_never_narrated_as_an_audit_pass():
+    """FORMULATOR_V4 appends side constraints to a template's model.  The
+    template's own flags see only its own constraints (here the capacity,
+    which holds), so the audit's verdict over EVERY IR constraint has to reach
+    the deterministic renderer -- or it would narrate "passed the feasibility
+    audit" under the server's own infeasibility notice."""
+    knapsack = get_template("knapsack")
+    data = {"items": [{"name": "a", "weight": 1, "value": 5}, {"name": "b", "weight": 1, "value": 4}],
+            "capacity": 2}
+    domain = knapsack.decode({"x_0": 1, "x_1": 1}, data)
+    kpis = knapsack.kpis(domain, data)
+    assert domain["within_capacity"] is True
+    quality = {"certificate": "heuristic", "baseline_objective": 9.0, "gap_vs_baseline": 0.0}
+    broken = [{"label": "C1_not_together", "type": "linear_le", "lhs": 2, "rhs": 1, "slack": -1}]
+    out = explain(problem_text="x", solution={"domain": domain, "feasible": False}, objective_value=9.0,
+                  kpis=kpis, quality=quality, violations=broken, template=knapsack, feasible=False)
+    assert out.text.startswith(infeasibility_notice(1))
+    assert "passed the feasibility audit" not in out.text
+    # the same answer with the audit passing reads exactly as the renderer always wrote it
+    ok = explain(problem_text="x", solution={"domain": domain, "feasible": True}, objective_value=9.0,
+                 kpis=kpis, quality=quality, violations=[], template=knapsack, feasible=True)
+    assert ok.text == knapsack.render_explanation(domain, kpis, quality) + "\n\n" + CAVEAT
+    assert "passed the feasibility audit" in ok.text
+
+
 def test_h10_five_decimals_and_invented_percentages_are_rejected():
     payload = {"kpis": PAYLOAD_KPIS, "objective_value": 0.135}
     assert numeral_post_check("83.33333", payload) == ["83.33333"]  # 5 decimals: not a permitted rendering
@@ -2085,3 +2110,1115 @@ def test_g10_a_real_sb_job_cancelled_in_the_gpu_queue_ends_as_cancelled(tmp_path
         release.set()
         holder.join(30.0)
     assert not _gpu.lease_is_held()
+
+
+# ===========================================================================
+# T — FORMULATOR_V4 re-audit (2026-09-23): the requirement-traced route
+# ===========================================================================
+#
+# docs/AGENTS.md: the honesty-auditor re-runs after changes to
+# app/llm/explainer.py and app/services/pipeline.py.  This change added the
+# traced route (POST /v1/formulate for problem_type 'auto' + an uploaded table,
+# then POST /v1/jobs with ``confirmed_trace``), side constraints appended to a
+# template's IR as ``C<n>_<pattern>``, pair_bonus as a quadratic objective term
+# in the customer's direction, the generic row model, and ``AUDIT_FLAG`` on the
+# domain the deterministic renderers read.  T1..T6 are the coordinator's six
+# claims; the report is docs/audits/honesty_audit_formulator_v4.md.
+#
+# Oracle: ``plain_*`` reads the TABLE and each rule's plain-language meaning
+# (re-implemented here from the words of PATTERN_MEANINGS, not from the
+# lowering), so it never looks at the IR QOPT built.  The ``my_*`` evaluator
+# above is used only to re-audit the IR a result ships.  Everything H1..H12 and
+# G1..G10 check is re-run unchanged.  The four findings of this audit (F-1..F-4)
+# were fixed in the same change and their tests now run as ordinary tests; see
+# the resolution section of the report.
+
+import contextlib
+
+from app.errors import FormulationInvalidError
+from app.llm.prompts import PROMPT_VERSION
+from app.llm.trace import parse_trace
+from app.llm.trace_checks import check_trace
+from app.llm.trace_lowering import lower_bundle, resolve_trace, trace_scope_warnings
+from app.services.pipeline import TEXT_SCOPE_WARNING
+from app.templates._common import AUDIT_FLAG
+from tests.llm_fakes import RoutingMessages, make_ctx
+from tests.test_datasets_intake import upload as upload_table
+
+T_NULLS = {"group": None, "k": None, "coef_column": None, "rhs": None, "value": None}
+#: an affirmative audit-pass or optimality claim ("optimality is not certified" is a denial)
+AFFIRMATIVE = re.compile(r"passed the feasibility audit|certified optimal|\bis optimal\b|optimal objective value", re.I)
+
+
+def t_req(rid: str, quote: str, kind: str, refs=(), status: str = "modelled", reason: Optional[str] = None) -> dict:
+    return {"id": rid, "quote": quote, "kind": kind, "status": status, "model_refs": list(refs), "reason": reason}
+
+
+def t_mentions(*pairs: tuple[str, str]) -> list[dict[str, str]]:
+    return [{"quote": q_, "entity": e} for q_, e in pairs]
+
+
+def t_knapsack_base(capacity: int, quote: str) -> dict:
+    return {"kind": "knapsack", "bindings": {
+        "name": {"column": "name"}, "weight": {"column": "weight_kg"}, "value": {"column": "value_rm"},
+        "capacity": {"value": capacity, "quote": quote}}}
+
+
+# --- the scenarios: a CSV, the customer's words, a trace that passes every
+# --- server-side check, and my plain reading of what the words mean ---------
+
+# (1) a binding rule: without it A + B (200) is the best load
+VAN_CSV = "name,weight_kg,value_rm\nitem A,10,100\nitem B,10,100\nitem C,10,50\n"
+VAN_TEXT = ("The van can carry 20 kg. Pick items to maximise the total value. "
+            "Item A and item B must not travel together.")
+VAN_TRACE = {
+    "language": "en",
+    "direction": {"sense": "maximize", "quote": "maximise the total value"},
+    "base": t_knapsack_base(20, "can carry 20 kg"),
+    "side_constraints": [{**T_NULLS, "id": "C1", "pattern": "not_together", "requirement_id": "R3",
+                          "mentions": t_mentions(("Item A", "item A"), ("item B", "item B"))}],
+    "requirements": [
+        t_req("R1", "The van can carry 20 kg", "hard", ["base.capacity"]),
+        t_req("R2", "Pick items to maximise the total value", "objective", ["objective"]),
+        t_req("R3", "Item A and item B must not travel together", "hard", ["C1"]),
+    ],
+    "assumptions": [], "open_questions": [],
+    "restatement": ("Pick items for the van so the total value (value_rm) is as high as possible. The total "
+                    "weight (weight_kg) stays within 20 kg. Item A and item B are never loaded together."),
+}
+VAN_PLAIN = {"weights": [10, 10, 10], "values": [100, 100, 50], "capacity": 20, "sense": "maximize",
+             "rules": [("not_together", {0, 1})]}
+
+# (2) jointly contradictory: one item fits, the rule wants two (no feasible load exists)
+TIGHT_CSV = "name,weight_kg,value_rm\nitem A,10,100\nitem B,10,90\nitem C,10,50\n"
+TIGHT_TEXT = ("The van can carry 10 kg. Pick items to maximise the total value. "
+              "Take at least 2 of item A, item B and item C.")
+TIGHT_TRACE = {
+    "language": "en",
+    "direction": {"sense": "maximize", "quote": "maximise the total value"},
+    "base": t_knapsack_base(10, "can carry 10 kg"),
+    "side_constraints": [{**T_NULLS, "id": "C1", "pattern": "at_least_k", "requirement_id": "R3",
+                          "mentions": t_mentions(("item A", "item A"), ("item B", "item B"), ("item C", "item C")),
+                          "k": {"value": 2, "quote": "at least 2"}}],
+    "requirements": [
+        t_req("R1", "The van can carry 10 kg", "hard", ["base.capacity"]),
+        t_req("R2", "Pick items to maximise the total value", "objective", ["objective"]),
+        t_req("R3", "Take at least 2 of item A, item B and item C", "hard", ["C1"]),
+    ],
+    "assumptions": [], "open_questions": [],
+    "restatement": ("Pick items for the van so the total value (value_rm) is as high as possible. The total "
+                    "weight (weight_kg) stays within 10 kg. At least 2 of item A, item B and item C are taken."),
+}
+TIGHT_PLAIN = {"weights": [10, 10, 10], "values": [100, 90, 50], "capacity": 10, "sense": "maximize",
+               "rules": [("at_least_k", {0, 1, 2}, 2)]}
+
+# (3) a pair bonus that moves the optimum: A + B = 9, but C + D = 3 + 2 + 5 = 10
+BONUS_CSV = "name,weight_kg,value_rm\nitem A,1,5\nitem B,1,4\nitem C,1,3\nitem D,1,2\n"
+BONUS_TEXT = ("The van can carry 2 kg. Pick items to maximise the total value. "
+              "Item C and item D together are worth an extra 5 points.")
+BONUS_TRACE = {
+    "language": "en",
+    "direction": {"sense": "maximize", "quote": "maximise the total value"},
+    "base": t_knapsack_base(2, "can carry 2 kg"),
+    "side_constraints": [{**T_NULLS, "id": "C1", "pattern": "pair_bonus", "requirement_id": "R3",
+                          "mentions": t_mentions(("Item C", "item C"), ("item D", "item D")),
+                          "value": {"value": 5, "quote": "worth an extra 5 points"}}],
+    "requirements": [
+        t_req("R1", "The van can carry 2 kg", "hard", ["base.capacity"]),
+        t_req("R2", "Pick items to maximise the total value", "objective", ["objective"]),
+        t_req("R3", "Item C and item D together are worth an extra 5 points", "soft", ["C1"]),
+    ],
+    "assumptions": [], "open_questions": [],
+    "restatement": ("Pick items for the van so the total value (value_rm) is as high as possible, within 2 kg. "
+                    "Choosing item C and item D together adds 5 points."),
+}
+BONUS_PLAIN = {"weights": [1, 1, 1, 1], "values": [5, 4, 3, 2], "capacity": 2, "sense": "maximize",
+               "rules": [("pair_bonus", 2, 3, 5)]}
+
+# (4) the generic row model, MINIMIZE, with a pair bonus: A + B = 3 + 4 - 5 = 2 beats A + C = 4
+ROWS_CSV = "name,cost\nitem A,3\nitem B,4\nitem C,1\n"
+ROWS_TEXT = ("Choose projects to minimise the total cost. Pick at least 2 of item A, item B and item C. "
+             "Item A and item B together save 5.")
+ROWS_TRACE = {
+    "language": "en",
+    "direction": {"sense": "minimize", "quote": "minimise the total cost"},
+    "base": {"kind": "generic", "bindings": {"name": {"column": "name"}, "objective": {"column": "cost"}}},
+    "side_constraints": [
+        {**T_NULLS, "id": "C1", "pattern": "at_least_k", "requirement_id": "R2",
+         "mentions": t_mentions(("item A", "item A"), ("item B", "item B"), ("item C", "item C")),
+         "k": {"value": 2, "quote": "at least 2"}},
+        {**T_NULLS, "id": "C2", "pattern": "pair_bonus", "requirement_id": "R3",
+         "mentions": t_mentions(("Item A", "item A"), ("item B", "item B")),
+         "value": {"value": 5, "quote": "save 5"}},
+    ],
+    "requirements": [
+        t_req("R1", "Choose projects to minimise the total cost", "objective", ["objective"]),
+        t_req("R2", "Pick at least 2 of item A, item B and item C", "hard", ["C1"]),
+        t_req("R3", "Item A and item B together save 5", "soft", ["C2"]),
+    ],
+    "assumptions": [], "open_questions": [],
+    "restatement": ("Choose rows to minimise the total cost. At least 2 of item A, item B and item C are chosen. "
+                    "Choosing item A and item B together saves 5."),
+}
+ROWS_PLAIN = {"values": [3, 4, 1], "sense": "minimize",
+              "rules": [("at_least_k", {0, 1, 2}, 2), ("pair_bonus", 0, 1, 5)]}
+
+# (5) the generic row model, jointly contradictory (at least 2 and at most 1 of the same rows)
+ROWS_BAD_TEXT = ("Choose projects to minimise the total cost. Pick at least 2 of item A, item B and item C. "
+                 "Pick at most 1 of item A, item B and item C.")
+ROWS_BAD_TRACE = copy.deepcopy(ROWS_TRACE)
+ROWS_BAD_TRACE["side_constraints"][1] = {
+    **T_NULLS, "id": "C2", "pattern": "at_most_k", "requirement_id": "R3",
+    "mentions": t_mentions(("item A", "item A"), ("item B", "item B"), ("item C", "item C")),
+    "k": {"value": 1, "quote": "at most 1"}}
+ROWS_BAD_TRACE["requirements"][2] = t_req("R3", "Pick at most 1 of item A, item B and item C", "hard", ["C2"])
+ROWS_BAD_TRACE["restatement"] = ("Choose rows to minimise the total cost. At least 2 of item A, item B and item C "
+                                 "are chosen. At most 1 of item A, item B and item C is chosen.")
+ROWS_BAD_PLAIN = {"values": [3, 4, 1], "sense": "minimize",
+                  "rules": [("at_least_k", {0, 1, 2}, 2), ("at_most_k", {0, 1, 2}, 1)]}
+
+
+# --- the plain oracle -------------------------------------------------------
+
+
+def plain_violations(spec: dict, chosen: set) -> list[str]:
+    """Which of the customer's rules the chosen rows break, read from the words
+    (PATTERN_MEANINGS) and the table alone."""
+    out = []
+    if "capacity" in spec and sum(spec["weights"][i] for i in chosen) > spec["capacity"]:
+        out.append("capacity")
+    for rule in spec["rules"]:
+        kind = rule[0]
+        if kind == "not_together":
+            ok = len(chosen & rule[1]) <= 1
+        elif kind == "include":
+            ok = rule[1] <= chosen
+        elif kind == "exclude":
+            ok = not (chosen & rule[1])
+        elif kind == "requires":
+            ok = rule[1] not in chosen or rule[2] in chosen
+        elif kind == "at_least_k":
+            ok = len(chosen & rule[1]) >= rule[2]
+        elif kind == "at_most_k":
+            ok = len(chosen & rule[1]) <= rule[2]
+        elif kind == "exactly_k":
+            ok = len(chosen & rule[1]) == rule[2]
+        elif kind == "at_least_one":
+            ok = bool(chosen & rule[1])
+        elif kind == "linear_le":
+            ok = sum(rule[2][i] for i in chosen & rule[1]) <= rule[3]
+        elif kind == "linear_ge":
+            ok = sum(rule[2][i] for i in chosen & rule[1]) >= rule[3]
+        else:  # pair_bonus: a preference, never a rule
+            ok = True
+        if not ok:
+            out.append(kind)
+    return out
+
+
+def plain_value(spec: dict, chosen: set) -> Fraction:
+    """The objective in the customer's own direction: the bound column summed,
+    plus each pair bonus whose two rows are both chosen, which IMPROVES the
+    objective (added when maximising, subtracted when minimising)."""
+    total = sum((Fraction(spec["values"][i]) for i in chosen), Fraction(0))
+    for rule in spec["rules"]:
+        if rule[0] == "pair_bonus" and rule[1] in chosen and rule[2] in chosen:
+            total += Fraction(rule[3]) if spec["sense"] == "maximize" else -Fraction(rule[3])
+    return total
+
+
+def plain_best(spec: dict) -> Optional[Fraction]:
+    n = len(spec["values"])
+    best: Optional[Fraction] = None
+    for r in range(n + 1):
+        for combo in itertools.combinations(range(n), r):
+            s = set(combo)
+            if plain_violations(spec, s):
+                continue
+            v = plain_value(spec, s)
+            if best is None or (v > best if spec["sense"] == "maximize" else v < best):
+                best = v
+    return best
+
+
+def chosen_rows(assignments: dict) -> set:
+    """Row indices chosen by an answer (every traced kind names row i ``x_i``)."""
+    return {int(k[2:]) for k, v in assignments.items() if k.startswith("x_") and k[2:].isdigit() and int(v) == 1}
+
+
+# --- the app ----------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def traced_app(tmp_path, monkeypatch, *, key: bool = True, **overrides: Any):
+    """An app with a fake formulation engine: formulate calls answer with
+    ``box.traces`` in turn (the last one repeats), explainer calls answer with
+    ``box.messages.prose``.  ``key=False`` is a deployment with no model."""
+    import anthropic
+
+    box = SimpleNamespace(traces=[])
+
+    def next_trace() -> Any:
+        items = box.traces
+        return copy.deepcopy(items.pop(0) if len(items) > 1 else items[0])
+
+    messages = RoutingMessages(next_trace)
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: SimpleNamespace(messages=messages))
+    extra: dict[str, Any] = {"ANTHROPIC_API_KEY": "sk-ant-fake-for-tests"} if key else {}
+    settings = Settings(_env_file=None, db_path=str(tmp_path / "v4.db"), data_dir=str(tmp_path / "v4data"),
+                        admin_key="test-admin", worker_concurrency=1, default_time_limit_s=10, log_level="WARNING",
+                        llm_fallbacks=False, gpu_watchdog_enabled=False, **extra, **overrides)
+    assert settings.llm_available is key
+    with TestClient(create_app(settings), raise_server_exceptions=False) as client:
+        tenant = tenants_repo.create_tenant("v4-audit", db_path=settings.db_path)
+        box.client, box.key, box.settings, box.messages = client, tenant["api_key"], settings, messages
+        yield box
+
+
+def t_upload(box, name: str, text: str) -> str:
+    return upload_table(box.client, box.key, name, text)["dataset_id"]
+
+
+def t_formulate(box, text: str, dataset_id: str, trace: dict) -> dict:
+    box.traces = [copy.deepcopy(trace)]
+    r = box.client.post("/v1/formulate", json={"problem_text": text, "data_ref": {"dataset_id": dataset_id}},
+                        headers=auth(box.key))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "ready", body
+    return body
+
+
+def t_solve(box, text: str, dataset_id: str, trace: dict, options: Optional[dict] = None) -> tuple[dict, dict]:
+    body: dict[str, Any] = {"problem_text": text, "data_ref": {"dataset_id": dataset_id}, "confirmed_trace": trace}
+    if options:
+        body["options"] = options
+    return run_job(box.client, box.key, body)
+
+
+def t_wait(box, job_id: str, timeout_s: float = 60.0) -> tuple[dict, dict]:
+    deadline = time.monotonic() + timeout_s
+    status: dict[str, Any] = {}
+    while time.monotonic() < deadline:
+        status = box.client.get(f"/v1/jobs/{job_id}", headers=auth(box.key)).json()
+        if status["status"] in ("succeeded", "failed", "cancelled"):
+            break
+        time.sleep(0.05)
+    result = box.client.get(f"/v1/jobs/{job_id}/result", headers=auth(box.key))
+    return status, (result.json() if result.status_code == 200 else {})
+
+
+def t_invariants(result: dict) -> None:
+    """T6 on every traced result: the caveat once and last, simulated mode,
+    never qaoa under auto, source/prompt stamped, no TEXT_SCOPE_WARNING."""
+    text = result["explanation"]["text"]
+    assert text.count(CAVEAT) == 1 and text.endswith(CAVEAT) and result["explanation"]["caveat"] == CAVEAT
+    assert result["solver"]["mode"] == "simulated" and result["solver"]["backend"] != "qaoa"
+    assert result["formulation"]["source"] == "llm" and result["formulation"]["prompt_version"] == PROMPT_VERSION
+    assert TEXT_SCOPE_WARNING not in result["warnings"]
+
+
+def t_reaudit(result: dict, spec: dict) -> tuple[IR, dict, set]:
+    """The returned answer, judged three ways that must agree: the product's
+    verdict, my plain reading of the table and the rules, and my evaluator on
+    the IR the result ships."""
+    ir = IR.model_validate(result["formulation"]["ir"])
+    a = {k: int(v) for k, v in result["solution"]["assignments"].items()}
+    chosen = chosen_rows(a)
+    plain_ok = not plain_violations(spec, chosen)
+    assert result["solution"]["feasible"] is plain_ok is my_feasible(ir, a), (chosen, plain_violations(spec, chosen))
+    assert result["objective_value"] == float(plain_value(spec, chosen)) == float(my_reported(ir, a))
+    return ir, a, chosen
+
+
+def t_body(result: dict) -> str:
+    """The explanation without the server-prepended notice and appended caveat."""
+    text = result["explanation"]["text"]
+    parts = text.split("\n\n")
+    if parts and parts[0].startswith("Note: this answer violates"):
+        parts = parts[1:]
+    return "\n\n".join(p for p in parts if p != CAVEAT)
+
+
+# ---------------------------------------------------------------------------
+# T1 — a binding side constraint is never violated under feasible: true; an
+#      all-infeasible traced job is loud on every renderer path
+# ---------------------------------------------------------------------------
+
+
+def test_t1_a_binding_side_constraint_is_never_violated_under_feasible_true(tmp_path, monkeypatch):
+    with traced_app(tmp_path, monkeypatch, key=False) as box:
+        ds = t_upload(box, "van.csv", VAN_CSV)
+        status, result = t_solve(box, VAN_TEXT, ds, {**VAN_TRACE, "prompt_version": PROMPT_VERSION},
+                                 {"seed": 3, "llm": "offline"})
+    assert status["status"] == "succeeded", status
+    t_invariants(result)
+    ir, _a, chosen = t_reaudit(result, VAN_PLAIN)
+    assert result["solution"]["feasible"] is True and not {0, 1} <= chosen
+    assert result["objective_value"] == float(plain_best(VAN_PLAIN)) == 150.0  # 200 (A + B) without the rule
+    assert [c.label for c in ir.constraints] == ["capacity", "C1_not_together"]
+    # the per-constraint check rows name the appended rule with the lhs the answer achieves
+    checks = {c["label"]: c for c in result["solution"]["checks"]}
+    assert checks["C1_not_together"]["lhs"] <= checks["C1_not_together"]["rhs"] == 1
+
+
+@pytest.mark.parametrize("path", ["explain_false", "llm_offline", "llm_invented_number_fallback", "llm_claim_fallback"])
+def test_t1_all_infeasible_traced_job_is_loud_on_every_renderer_path(tmp_path, monkeypatch, path):
+    """No load satisfies both the capacity and 'at least 2' (my brute force:
+    0 feasible of 8).  Whichever renderer writes the body, the answer is
+    returned (never empty-handed), flagged, and never narrated as an audit
+    pass or as optimal."""
+    assert plain_best(TIGHT_PLAIN) is None
+    options = {"seed": 3}
+    with traced_app(tmp_path, monkeypatch, key=True) as box:
+        if path == "explain_false":
+            options["explain"] = False
+        elif path == "llm_offline":
+            options["llm"] = "offline"
+        elif path == "llm_invented_number_fallback":
+            box.messages.prose = "This load passed the feasibility audit and is certified optimal, worth RM4242."
+        else:  # the post-check rejects the invented figure; the claim goes with it
+            box.messages.prose = "All 3 items fit: the load passed the feasibility audit and is optimal at 999."
+        ds = t_upload(box, "tight.csv", TIGHT_CSV)
+        body = t_formulate(box, TIGHT_TEXT, ds, TIGHT_TRACE)
+        status, result = t_solve(box, TIGHT_TEXT, ds, body["trace"], options)
+    # the customer was told BEFORE confirming that no answer can satisfy every rule
+    assert body["compile_preview"]["verification"]["feasible_exists"] is False
+    assert any("no assignment satisfies every constraint" in w for w in body["warnings"]), body["warnings"]
+    assert status["status"] == "succeeded", status
+    t_invariants(result)
+    ir, a, chosen = t_reaudit(result, TIGHT_PLAIN)
+    assert result["solution"]["feasible"] is False
+    # the least-violating answer (one item: capacity holds, the rule does not) - chosen by my ranking key
+    assert chosen == {0} and result["solution"]["domain"]["within_capacity"] is True
+    assert [v["label"] for v in result["solution"]["violations"]] == [v["label"] for v in my_violations(ir, a)] \
+        == ["C1_at_least_k"]
+    q_ = result["quality"]
+    assert q_["certificate"] == "heuristic" and q_["optimal_objective"] is None
+    assert q_["baseline_objective"] is None and q_["gap_vs_baseline"] is None
+    text = result["explanation"]["text"]
+    assert text.startswith(infeasibility_notice(1))
+    assert result["explanation"]["generated_by"] == "template"
+    assert "This answer is NOT feasible" in text
+    assert not AFFIRMATIVE.search(text), text
+    if path.startswith("llm_") and path != "llm_offline":
+        assert any(w.startswith("LLM explanation discarded") for w in result["warnings"])
+
+
+def test_t1_all_infeasible_generic_traced_job_uses_the_generic_renderer_honestly(tmp_path, monkeypatch):
+    assert plain_best(ROWS_BAD_PLAIN) is None
+    with traced_app(tmp_path, monkeypatch, key=False) as box:
+        ds = t_upload(box, "rows.csv", ROWS_CSV)
+        status, result = t_solve(box, ROWS_BAD_TEXT, ds, {**ROWS_BAD_TRACE, "prompt_version": PROMPT_VERSION},
+                                 {"seed": 3})
+    assert status["status"] == "succeeded", status
+    t_invariants(result)
+    _ir, _a, chosen = t_reaudit(result, ROWS_BAD_PLAIN)
+    assert result["solution"]["feasible"] is False and result["solution"]["violations"]
+    text = result["explanation"]["text"]
+    assert text.startswith(infeasibility_notice(len(result["solution"]["violations"])))
+    assert "This answer is NOT feasible" in text and "Violated constraints: C" in text
+    assert not AFFIRMATIVE.search(text), text
+    # the generic renderer names the chosen ROWS (traced labels), not x_i
+    names = ["item A", "item B", "item C"]
+    assert result["solution"]["domain"]["selected_labels"] == [names[i] for i in sorted(chosen)]
+    assert "Chosen: " + ", ".join(names[i] for i in sorted(chosen)) in text
+
+
+def _portfolio_domain_that_meets_its_budget():
+    portfolio = get_template("portfolio")
+    domain = portfolio.decode({"x_0": 1, "x_1": 0, "x_2": 1, "x_3": 0}, PORTFOLIO_TOY)
+    return portfolio, domain, portfolio.kpis(domain, PORTFOLIO_TOY)
+
+
+@pytest.mark.parametrize("quality", [
+    {"certificate": "optimal", "baseline_objective": 0.1, "gap_vs_baseline": 0.0, "optimal_objective": 0.1},
+    # adversarial: a quality block that claims every feasibility signal the payload could carry
+    {"certificate": "optimal", "solver_feasible": True, "baseline_feasible": True, "optimal_objective": 0.1},
+    {"certificate": "heuristic"},
+])
+def test_t1_every_deterministic_renderer_gates_on_the_audit_not_the_template_flags(quality):
+    """The template's own flags (knapsack within_capacity, portfolio
+    meets_budget) are all True; only an appended side constraint is broken.
+    AUDIT_FLAG must win over every other signal, in every deterministic path."""
+    broken = [{"label": "C1_exclude", "type": "linear_eq", "lhs": 1, "rhs": 0, "slack": -1}]
+    portfolio, domain, kpis = _portfolio_domain_that_meets_its_budget()
+    assert domain["meets_budget"] is True
+    knapsack = get_template("knapsack")
+    kdata = {"items": [{"name": "a", "weight": 1, "value": 5}, {"name": "b", "weight": 1, "value": 4}], "capacity": 2}
+    kdomain = knapsack.decode({"x_0": 1, "x_1": 1}, kdata)
+    assert kdomain["within_capacity"] is True
+
+    class Raising:
+        id = "raising"
+
+        def render_explanation(self, domain, kpis, quality):
+            raise RuntimeError("renderer bug")
+
+    cases = [
+        (portfolio, {"domain": domain, "feasible": False}, kpis),
+        (knapsack, {"domain": kdomain, "feasible": False}, knapsack.kpis(kdomain, kdata)),
+        (Raising(), {"domain": kdomain, "feasible": False}, {}),  # renderer raises -> generic renderer
+        (None, {"domain": {"selected": ["x_0"], "selected_labels": ["row A"]}, "assignments": {"x_0": 1},
+                "feasible": False}, {"objective_value": 5.0}),
+    ]
+    for template, solution, k in cases:
+        out = explain(problem_text="x", solution=solution, objective_value=5.0, kpis=k, quality=quality,
+                      violations=broken, template=template, feasible=False)
+        assert out.text.startswith(infeasibility_notice(1)), out.text
+        assert not AFFIRMATIVE.search(out.text), (template, out.text)
+        assert "NOT feasible" in out.text or "does not satisfy every constraint" in out.text, out.text
+        assert out.text.count(CAVEAT) == 1 and out.text.endswith(CAVEAT)
+    # the flag is what the renderer sees, and a feasible answer reads exactly as before
+    assert AUDIT_FLAG == "audit_feasible"
+    ok = explain(problem_text="x", solution={"domain": domain, "feasible": True}, objective_value=0.1, kpis=kpis,
+                 quality=quality, violations=[], template=portfolio, feasible=True)
+    assert ok.text == portfolio.render_explanation({**domain, AUDIT_FLAG: True}, kpis, quality) + "\n\n" + CAVEAT
+
+
+def test_t1_residual_accepted_llm_prose_is_kept_behind_the_notice(tmp_path, monkeypatch):
+    """Pre-existing and accepted by SPEC (H8): the numeral post-check validates
+    numbers, not claims, so prose with no invented number that claims an audit
+    pass survives.  What the server guarantees is that its own notice comes
+    FIRST and the caveat LAST.  Pinned so a change in either direction is seen."""
+    with traced_app(tmp_path, monkeypatch, key=True) as box:
+        box.messages.prose = "This load passed the feasibility audit and is certified optimal."
+        ds = t_upload(box, "tight.csv", TIGHT_CSV)
+        body = t_formulate(box, TIGHT_TEXT, ds, TIGHT_TRACE)
+        status, result = t_solve(box, TIGHT_TEXT, ds, body["trace"], {"seed": 3})
+    assert status["status"] == "succeeded", status
+    text = result["explanation"]["text"]
+    assert result["explanation"]["generated_by"] == "claude"
+    assert text == infeasibility_notice(1) + "\n\n" + box.messages.prose + "\n\n" + CAVEAT
+
+
+# ---------------------------------------------------------------------------
+# T2 — the certificate is earned on the model WITH the side constraints; the
+#      template baseline that ignores them is discarded, never reported
+# ---------------------------------------------------------------------------
+
+
+def _van_ir_and_compile(settings: Optional[Settings] = None):
+    rows = [dict(zip(["name", "weight_kg", "value_rm"], line.split(","))) for line in VAN_CSV.strip().split("\n")[1:]]
+    trace = parse_trace({**VAN_TRACE})
+    resolved = resolve_trace(trace, rows=lambda: iter(rows), columns=["name", "weight_kg", "value_rm"],
+                             settings=settings or S())
+    formulation, ir = lower_bundle(resolved.bundle, trace, prompt_version=PROMPT_VERSION)
+    compiled = compile_ir(ir, settings=settings or S())
+    return formulation, ir, compiled
+
+
+def test_t2_optimal_only_when_proved_on_the_model_with_the_side_constraints(tmp_path, monkeypatch):
+    with traced_app(tmp_path, monkeypatch, key=False) as box:
+        ds = t_upload(box, "van.csv", VAN_CSV)
+        status, result = t_solve(box, VAN_TEXT, ds, {**VAN_TRACE, "prompt_version": PROMPT_VERSION}, {"seed": 3})
+        art = box.client.get(f"/v1/jobs/{result['job_id']}/artifacts", headers=auth(box.key)).json()
+    assert status["status"] == "succeeded", status
+    ir, a, _chosen = t_reaudit(result, VAN_PLAIN)
+    template_only = dict(VAN_PLAIN, rules=[])
+    assert plain_best(template_only) == 200 and plain_best(VAN_PLAIN) == 150
+    q_ = result["quality"]
+    assert q_["certificate"] == "optimal" and q_["baseline_method"] == "exhaustive"
+    best, _arg, _n = my_enumerate(ir)
+    assert q_["optimal_objective"] == float(-best) == float(plain_best(VAN_PLAIN)) == result["objective_value"]
+    # a buyer can see the appended rule was penalised and certified like any other constraint
+    report = {p["constraint"]: p for p in art["penalty_report"]}
+    assert set(report) == {"capacity", "C1_not_together"}
+    assert all(isinstance(p["separation_certified"], bool) for p in report.values())
+    # the compile witness is skipped (not offered and then rejected) when side constraints exist
+    assert art["verification"]["witness_checked"] is False and art["verification"]["witness_source"] is None
+    assert not any("witness" in w for w in result["warnings"])
+
+
+@pytest.mark.parametrize("backend_name", ["annealer", "tabu", "sb", "sqa", "pt", "qaoa", "hardware_dwave", "exact"])
+def test_t2_a_forged_optimal_hint_is_never_passed_through_on_a_traced_model(backend_name):
+    """Enumeration off (rule b impossible).  A forged "optimal" hint from any
+    backend, with the C1-violating load A + B (capacity-feasible, the best
+    value if the rule is ignored) placed FIRST, never becomes a certificate,
+    and the load returned never breaks the rule."""
+    formulation, ir, compiled = _van_ir_and_compile(NO_ENUM)
+    real = ExactBackend().solve(compiled.bqm, SolveParams(seed=7, constrained=True))
+    ab_bits = {str(v): 0 for v in compiled.bqm.variables}
+    ab_bits.update({"x_0": 1, "x_1": 1})
+    forged = SolveResult(samples=[(ab_bits, -1e9, 1)] + list(real.samples), best_energy=-1e9, wall_ms=0,
+                         backend=backend_name, params_used={}, certificate_hint="optimal")
+    res = postprocess(ir, compiled, forged, template=get_template("knapsack"), data=formulation.data,
+                      budget_s=5.0, seed=7, settings=NO_ENUM)
+    a = res.solution["assignments"]
+    assert res.solution["feasible"] is True and my_feasible(ir, a) and not (a["x_0"] == 1 and a["x_1"] == 1)
+    assert res.quality["certificate"] == "heuristic" and res.quality["optimal_objective"] is None
+    assert res.objective_value == float(my_reported(ir, a)) == 150.0
+
+
+def test_t2_a_template_baseline_that_ignores_the_rule_is_discarded_never_reported(tmp_path, monkeypatch):
+    """Enumeration off: the knapsack ratio greedy proposes A + B (value 200),
+    which breaks C1.  It must be audited, discarded with a warning naming the
+    rule, and never become baseline_objective or the gap's reference."""
+    greedy, _method = get_template("knapsack").baseline(
+        {"items": [{"name": "item A", "weight": 10, "value": 100}, {"name": "item B", "weight": 10, "value": 100},
+                   {"name": "item C", "weight": 10, "value": 50}], "capacity": 20}, 1.0, 3)
+    assert chosen_rows(greedy) == {0, 1} and plain_violations(VAN_PLAIN, {0, 1}) == ["not_together"]
+    with traced_app(tmp_path, monkeypatch, key=False, exact_max_vars=0) as box:
+        ds = t_upload(box, "van.csv", VAN_CSV)
+        status, result = t_solve(box, VAN_TEXT, ds, {**VAN_TRACE, "prompt_version": PROMPT_VERSION},
+                                 {"seed": 3, "llm": "offline"})
+    assert status["status"] == "succeeded", status
+    t_invariants(result)
+    t_reaudit(result, VAN_PLAIN)
+    q_ = result["quality"]
+    assert any("template baseline (ratio_greedy) failed the feasibility audit" in w and "C1_not_together" in w
+               for w in result["warnings"]), result["warnings"]
+    assert q_["baseline_method"] == "multi_start_local_search" and q_["baseline_feasible"] is True
+    assert q_["baseline_objective"] == 150.0 != 200.0
+    assert q_["gap_vs_baseline"] == result["objective_value"] - q_["baseline_objective"]
+    assert result["kpis"]["baseline_comparison"] == {"baseline_objective": 150.0, "solution_objective":
+                                                     result["objective_value"], "improvement_pct": 0.0}
+    assert "scored 200" not in result["explanation"]["text"]
+
+
+def test_t2_the_witness_is_still_used_on_a_traced_model_without_side_constraints(tmp_path, monkeypatch):
+    """Skipping the witness is scoped: a confirmed trace with no side
+    constraint keeps the audited template witness."""
+    text = VAN_TEXT.replace(" Item A and item B must not travel together.", "")
+    trace = copy.deepcopy(VAN_TRACE)
+    trace["side_constraints"] = []
+    trace["requirements"] = trace["requirements"][:2]
+    trace["restatement"] = ("Pick items for the van so the total value (value_rm) is as high as possible. "
+                            "The total weight (weight_kg) stays within 20 kg.")
+    with traced_app(tmp_path, monkeypatch, key=False) as box:
+        ds = t_upload(box, "van.csv", VAN_CSV)
+        status, result = t_solve(box, text, ds, {**trace, "prompt_version": PROMPT_VERSION}, {"seed": 3})
+        art = box.client.get(f"/v1/jobs/{result['job_id']}/artifacts", headers=auth(box.key)).json()
+    assert status["status"] == "succeeded", status
+    assert art["verification"]["witness_checked"] is True and art["verification"]["witness_source"] == "caller"
+
+
+# ---------------------------------------------------------------------------
+# T3 — objective_value from the IR, pair bonus included, customer's direction
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("scenario", ["knapsack_maximize", "generic_minimize"])
+def test_t3_the_objective_includes_the_pair_bonus_in_the_customers_direction(tmp_path, monkeypatch, scenario):
+    csv_text, text, trace, spec = {
+        "knapsack_maximize": (BONUS_CSV, BONUS_TEXT, BONUS_TRACE, BONUS_PLAIN),
+        "generic_minimize": (ROWS_CSV, ROWS_TEXT, ROWS_TRACE, ROWS_PLAIN),
+    }[scenario]
+    with traced_app(tmp_path, monkeypatch, key=False) as box:
+        ds = t_upload(box, "t3.csv", csv_text)
+        status, result = t_solve(box, text, ds, {**trace, "prompt_version": PROMPT_VERSION}, {"seed": 3})
+    assert status["status"] == "succeeded", status
+    t_invariants(result)
+    ir, a, chosen = t_reaudit(result, spec)
+    best = plain_best(spec)
+    assert result["objective_value"] == float(best)
+    assert (best, chosen) == ((Fraction(10), {2, 3}) if scenario == "knapsack_maximize" else (Fraction(2), {0, 1}))
+    # the bonus is in the IR as ONE quadratic term that improves the (minimize-normalised) objective
+    bonus = list(ir.objective.quadratic)
+    assert len(bonus) == 1 and bonus[0].coef == -5.0
+    assert result["quality"]["certificate"] == "optimal" and result["quality"]["optimal_objective"] == float(best)
+    assert result["kpis"]["baseline_comparison"]["solution_objective"] == result["objective_value"]
+    if scenario == "generic_minimize":
+        assert result["kpis"]["objective_value"] == float(best)
+
+
+def test_t3_a_traced_objective_survives_energy_corruption():
+    rows = [dict(zip(["name", "weight_kg", "value_rm"], line.split(",")))
+            for line in BONUS_CSV.strip().split("\n")[1:]]
+    trace = parse_trace(BONUS_TRACE)
+    resolved = resolve_trace(trace, rows=lambda: iter(rows), columns=["name", "weight_kg", "value_rm"], settings=S())
+    formulation, ir = lower_bundle(resolved.bundle, trace, prompt_version=PROMPT_VERSION)
+    compiled = compile_ir(ir, settings=S())
+    result = ExactBackend().solve(compiled.bqm, SolveParams(seed=7, constrained=True))
+    knapsack = get_template("knapsack")
+
+    def run(res):
+        return strip_timings(postprocess(ir, compiled, res, template=knapsack, data=formulation.data, budget_s=5.0,
+                                         seed=7, settings=S()).to_dict())
+
+    clean = run(result)
+    assert clean["objective_value"] == 10.0 and clean["kpis"]["total_value"] == 5.0
+    for corrupt in (lambda e: -e, lambda e: e + 1e6, lambda e: e - 1e6, lambda e: float("nan")):
+        bad = copy.copy(result)
+        bad.samples = [(b_, corrupt(e), o) for b_, e, o in result.samples]
+        bad.best_energy = float("nan")
+        bad.certificate_hint = "optimal"
+        assert run(bad) == clean
+
+
+def test_t3_prose_states_the_objective_when_a_bonus_makes_it_differ_from_the_reported_value(tmp_path, monkeypatch):
+    """Enumeration off, so the classical baseline is the ratio greedy (A + B,
+    value 9) and the solver finds C + D (value 5, objective 10).  Today the
+    body reads '... worth 5 ... A classical baseline heuristic scored 9 on the
+    same objective. The returned solution improves on that baseline by 1.' -
+    three numbers no reader can reconcile.  The objective (10) must be said."""
+    with traced_app(tmp_path, monkeypatch, key=False, exact_max_vars=0) as box:
+        ds = t_upload(box, "bonus.csv", BONUS_CSV)
+        status, result = t_solve(box, BONUS_TEXT, ds, {**BONUS_TRACE, "prompt_version": PROMPT_VERSION},
+                                 {"seed": 3, "llm": "offline"})
+    assert status["status"] == "succeeded", status
+    assert result["objective_value"] == 10.0 and result["kpis"]["total_value"] == 5.0
+    assert result["quality"]["baseline_objective"] == 9.0 and result["quality"]["gap_vs_baseline"] == 1.0
+    body = t_body(result)
+    assert 10.0 in {float(t) for t in re.findall(r"\d+(?:\.\d+)?", body)}, body
+
+
+# ---------------------------------------------------------------------------
+# T4 — what the customer confirmed is what is solved
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("scenario", ["binding_rule", "pair_bonus", "generic_rows"])
+def test_t4_the_solved_model_is_the_previewed_model(tmp_path, monkeypatch, scenario):
+    csv_text, text, trace, spec = {
+        "binding_rule": (VAN_CSV, VAN_TEXT, VAN_TRACE, VAN_PLAIN),
+        "pair_bonus": (BONUS_CSV, BONUS_TEXT, BONUS_TRACE, BONUS_PLAIN),
+        "generic_rows": (ROWS_CSV, ROWS_TEXT, ROWS_TRACE, ROWS_PLAIN),
+    }[scenario]
+    with traced_app(tmp_path, monkeypatch, key=True) as box:
+        ds = t_upload(box, "t4.csv", csv_text)
+        dry = t_formulate(box, text, ds, trace)
+        calls = len(box.messages.tool_calls)
+        status, result = t_solve(box, text, ds, dry["trace"], {"seed": 3, "llm": "offline"})
+        status2, again = t_solve(box, text, ds, dry["trace"], {"seed": 11, "llm": "offline"})
+        assert len(box.messages.tool_calls) == calls  # confirming formulates nothing
+    assert status["status"] == status2["status"] == "succeeded"
+    t_invariants(result)
+    f = result["formulation"]
+    assert f["ir"] == dry["ir"] == again["formulation"]["ir"]
+    assert f["trace"] == dry["trace"] and f["review"] == dry["review"]
+    t_reaudit(result, spec)
+    assert result["objective_value"] == float(plain_best(spec))
+
+
+def _tamper_bonus_value(trace, text):
+    trace["side_constraints"][0]["value"]["value"] = 50
+    return trace, text, "NUMBER_NOT_IN_QUOTE"
+
+
+def _tamper_bonus_entity(trace, text):
+    trace["side_constraints"][0]["mentions"][1]["entity"] = "item A"
+    return trace, text, "RESTATEMENT_MISSING_ENTITY"
+
+
+def _tamper_capacity(trace, text):
+    trace["base"]["bindings"]["capacity"]["value"] = 3
+    return trace, text, "NUMBER_NOT_IN_QUOTE"
+
+
+def _tamper_direction(trace, text):
+    trace["direction"]["sense"] = "minimize"
+    return trace, text, "DIRECTION_MISMATCH"
+
+
+def _tamper_drop_rule_keep_ref(trace, text):
+    trace["side_constraints"] = []
+    return trace, text, "DANGLING_REF"
+
+
+def _tamper_added_sentence(trace, text):
+    return trace, text + " Never load item A.", "UNCOVERED_SENTENCE"
+
+
+def _tamper_version(trace, text):
+    trace["prompt_version"] = "FORMULATOR_V3"
+    return trace, text, "TRACE_VERSION"
+
+
+@pytest.mark.parametrize("tamper", [_tamper_bonus_value, _tamper_bonus_entity, _tamper_capacity, _tamper_direction,
+                                    _tamper_drop_rule_keep_ref, _tamper_added_sentence, _tamper_version])
+def test_t4_a_confirmation_edited_against_its_text_or_table_is_refused(tmp_path, monkeypatch, tamper):
+    with traced_app(tmp_path, monkeypatch, key=False) as box:
+        ds = t_upload(box, "bonus.csv", BONUS_CSV)
+        trace, text, code = tamper(copy.deepcopy({**BONUS_TRACE, "prompt_version": PROMPT_VERSION}), BONUS_TEXT)
+        r = box.client.post("/v1/jobs", headers=auth(box.key), json={
+            "problem_text": text, "data_ref": {"dataset_id": ds}, "confirmed_trace": trace})
+        listed = box.client.get("/v1/jobs", headers=auth(box.key)).json()
+    assert r.status_code == 422, r.text
+    assert r.json()["error_code"] == "FORMULATION_INVALID"
+    assert code in {e["code"] for e in r.json()["errors"]}
+    assert listed["jobs"] == []  # nothing was queued
+
+
+@pytest.mark.parametrize("version", ["FORMULATOR_V4", "FORMULATOR_V3"])
+def test_t4_a_confirmed_trace_is_never_solved_without_its_checks(tmp_path, monkeypatch, version):
+    """Upload a JSON object shaped like the materialised bundle, with NO side
+    constraint, and send the van trace (whose C1 and restatement promise that
+    A and B never travel together).  Today: 202, succeeded, A + B,
+    certificate optimal, formulation.source 'llm', the stated prompt_version
+    (even V3, which the table route refuses), the trace attached - and
+    formulation.ir without C1.  Either refuse it, or never let the result
+    claim the checked traced route."""
+    bundle = {"trace_bundle": 1, "kind": "knapsack", "side_constraints": [], "mapping_assumptions": [],
+              "data": {"items": [{"name": "item A", "weight": 10, "value": 100},
+                                 {"name": "item B", "weight": 10, "value": 100},
+                                 {"name": "item C", "weight": 10, "value": 50}], "capacity": 20}}
+    with traced_app(tmp_path, monkeypatch, key=False) as box:
+        ds = t_upload(box, "bundle.json", json.dumps(bundle))
+        payload = {"problem_text": VAN_TEXT, "problem_type": "auto", "data_ref": {"dataset_id": ds},
+                   "confirmed_trace": {**VAN_TRACE, "prompt_version": version}}
+        r = box.client.post("/v1/jobs", headers=auth(box.key), json=payload)
+        if r.status_code != 202:
+            return  # refused at submit: the fix
+        status, result = t_wait(box, r.json()["job_id"])
+    if status["status"] != "succeeded":
+        return
+    f = result["formulation"]
+    assert f["source"] != "llm" and "trace" not in f, (f["source"], f["prompt_version"],
+                                                       [c["label"] for c in f["ir"]["constraints"]])
+
+
+def test_t4_note_the_result_discloses_which_dataset_a_confirmation_was_solved_against(tmp_path, monkeypatch):
+    """Note V4-N2: the trace carries no dataset fingerprint, so the same
+    confirmation sent with ANOTHER table holding the same names solves that
+    table.  What keeps this honest is disclosure: the result's review names
+    the dataset id and sha256 actually used, and formulation.ir is its model."""
+    other_csv = VAN_CSV.replace("item C,10,50", "item C,10,500")
+    with traced_app(tmp_path, monkeypatch, key=True) as box:
+        ds1 = t_upload(box, "van1.csv", VAN_CSV)
+        ds2 = t_upload(box, "van2.csv", other_csv)
+        dry = t_formulate(box, VAN_TEXT, ds1, VAN_TRACE)
+        status, result = t_solve(box, VAN_TEXT, ds2, dry["trace"], {"seed": 3, "llm": "offline"})
+    assert status["status"] == "succeeded", status
+    review = result["formulation"]["review"]
+    assert review["dataset"]["dataset_id"] == ds2 != dry["review"]["dataset"]["dataset_id"]
+    assert review["dataset"]["sha256"] != dry["review"]["dataset"]["sha256"]
+    assert result["formulation"]["ir"] != dry["ir"]
+    assert result["objective_value"] == 600.0  # A (or B) + C at 500: the second table's answer, re-audited below
+    t_reaudit(result, dict(VAN_PLAIN, values=[100, 100, 500]))
+
+
+# ---------------------------------------------------------------------------
+# T5 — disclosure: what is not in the model reaches result.warnings
+# ---------------------------------------------------------------------------
+
+
+def test_t5_every_unmodelled_hard_or_soft_requirement_reaches_the_result_warnings(tmp_path, monkeypatch):
+    text = VAN_TEXT + " Prefer item C. Stay within the handling limit."
+    trace = copy.deepcopy(VAN_TRACE)
+    trace["requirements"] += [
+        t_req("R4", "Prefer item C", "soft", status="not_modelled", reason="a preference without a weight"),
+        t_req("R5", "Stay within the handling limit", "hard", status="not_modelled", reason="no figure given"),
+    ]
+    trace["open_questions"] = [{"id": "Q1", "requirement_id": "R5", "question": "What is the handling limit?",
+                                "blocking": False}]
+    trace["restatement"] += (" The preference for item C is not modelled: it has no weight. The handling limit "
+                             "is not modelled: no figure was given, and we ask for it.")
+    expected = [
+        'not in the model (soft requirement R4): "Prefer item C" - a preference without a weight',
+        'not in the model (hard requirement R5): "Stay within the handling limit" - no figure given',
+        "open question Q1 for R5 (answered later, not blocking): What is the handling limit?",
+    ]
+    with traced_app(tmp_path, monkeypatch, key=True) as box:
+        ds = t_upload(box, "van.csv", VAN_CSV)
+        dry = t_formulate(box, text, ds, trace)
+        status, result = t_solve(box, text, ds, dry["trace"], {"seed": 3})
+    assert status["status"] == "succeeded", status
+    t_invariants(result)
+    for line in expected:
+        assert line in dry["warnings"] and result["warnings"].count(line) == 1, line
+    assert {r["requirement_id"] for r in result["formulation"]["review"]["not_modelled"]} == {"R4", "R5"}
+
+
+def test_t5_text_scope_warning_exactly_once_on_every_structured_and_offline_route(tmp_path, monkeypatch):
+    knap = {"items": [{"name": "a", "weight": 2, "value": 3}, {"name": "b", "weight": 3, "value": 4}], "capacity": 4}
+    generic = {"sense": "minimize", "variables": [{"name": "x", "meaning": "x"}], "constraints": [],
+               "objective": {"linear": [{"var": "x", "coef": 1.0}], "quadratic": [], "constant": 0.0},
+               "decode_spec": {"shape": "selection"}}
+    with traced_app(tmp_path, monkeypatch, key=True) as box:
+        table = t_upload(box, "k.csv", "item,w,v\na,2,3\nb,3,4\n")
+        obj = t_upload(box, "k.json", json.dumps(knap))
+        routes = {
+            "template": {"problem_type": "knapsack", "problem_text": OBJECTIVE_TEXT["knapsack"], "data": knap},
+            "generic": {"problem_type": "generic", "problem_text": "Minimize the objective of the model supplied below.",
+                        "data": generic},
+            "auto_data_with_key": {"problem_type": "auto", "problem_text": OBJECTIVE_TEXT["knapsack"], "data": knap},
+            "auto_data_offline": {"problem_type": "auto", "problem_text": OBJECTIVE_TEXT["knapsack"], "data": knap,
+                                  "options": {"llm": "offline"}},
+            "auto_json_object_ref": {"problem_type": "auto", "problem_text": OBJECTIVE_TEXT["knapsack"],
+                                     "data_ref": {"dataset_id": obj}},
+            "template_table_mapping": {"problem_type": "knapsack", "problem_text": OBJECTIVE_TEXT["knapsack"],
+                                       "data_ref": {"dataset_id": table, "mapping": {"name": "item", "weight": "w",
+                                                                                     "value": "v"},
+                                                    "options": {"capacity": 4}}},
+        }
+        seen = {}
+        for name, payload in routes.items():
+            status, result = run_job(box.client, box.key, payload)
+            assert status["status"] == "succeeded", (name, status)
+            seen[name] = (result["warnings"].count(TEXT_SCOPE_WARNING), result["formulation"]["source"])
+            # the dry run of the same request discloses it exactly once too
+            dry = box.client.post("/v1/formulate", headers=auth(box.key),
+                                  json={k: v for k, v in payload.items() if k != "options"}).json()
+            assert dry["warnings"].count(TEXT_SCOPE_WARNING) == 1, (name, dry)
+        assert box.messages.tool_calls == []  # no route above ever asked the formulation engine
+    assert {k: v[0] for k, v in seen.items()} == dict.fromkeys(routes, 1), seen
+    assert seen["auto_data_with_key"][1] == seen["auto_data_offline"][1] == "offline"
+
+
+HOLLOW_CASES = {
+    # a hard rule "modelled" by the objective alone: nothing implements it
+    "hard_rule_modelled_by_objective": (
+        VAN_TEXT, VAN_CSV,
+        lambda t: (t.update(side_constraints=[]), t["requirements"][2].update(model_refs=["objective"]))),
+    # a second hard rule borrowing another requirement's constraint id
+    "hard_rule_borrowing_C1": (
+        VAN_TEXT + " Item C must be left behind.", VAN_CSV,
+        lambda t: t["requirements"].append(t_req("R4", "Item C must be left behind", "hard", ["C1"]))),
+    # tsp carries no side-constraint pattern: a hard rule must become a question, not "modelled"
+    "tsp_hard_rule_modelled_by_objective": (
+        "Minimise the total distance of the round trip. Visit Penang straight after KL.",
+        "city,KL,Ipoh,Penang\nKL,0,200,350\nIpoh,200,0,160\nPenang,350,160,0\n",
+        lambda t: t.clear() or t.update({
+            "language": "en", "direction": {"sense": "minimize", "quote": "Minimise the total distance"},
+            "base": {"kind": "tsp", "bindings": {"city": {"column": "city"}, "origin": None, "destination": None,
+                                                 "distance": None}},
+            "side_constraints": [],
+            "requirements": [t_req("R1", "Minimise the total distance of the round trip", "objective", ["objective"]),
+                             t_req("R2", "Visit Penang straight after KL", "hard", ["objective"])],
+            "assumptions": [], "open_questions": [],
+            "restatement": "Find the shortest round trip through every city. Penang is visited straight after KL."})),
+}
+
+
+def _hollow_trace(case: str) -> tuple[str, str, dict]:
+    text, csv_text, edit = HOLLOW_CASES[case]
+    trace = copy.deepcopy(VAN_TRACE)
+    edit(trace)
+    return text, csv_text, trace
+
+
+@pytest.mark.parametrize("case", list(HOLLOW_CASES))
+def test_t5_a_hard_rule_labelled_modelled_but_implemented_by_nothing_is_refused_or_disclosed(case):
+    text, csv_text, trace = _hollow_trace(case)
+    header, *lines = csv_text.strip().split("\n")
+    rows = [dict(zip(header.split(","), line.split(","))) for line in lines]
+    parsed = parse_trace(trace)
+    issues = check_trace(parsed, make_ctx(text, rows))
+    assert issues or trace_scope_warnings(parsed), "passes every check with no warning"
+
+
+def test_t5_a_confirmed_rule_is_never_dropped_silently_end_to_end(tmp_path, monkeypatch):
+    """The restatement the customer confirms says 'Item A and item B are
+    never loaded together'.  Today the answer is A + B, feasible: true,
+    certificate optimal, objective 200, and result.warnings says nothing about
+    R3.  The fix may refuse the trace at formulate (the fake engine repeats it,
+    so a refusal ends the test) or disclose R3; it may not do neither."""
+    text, csv_text, trace = _hollow_trace("hard_rule_modelled_by_objective")
+    with traced_app(tmp_path, monkeypatch, key=True) as box:
+        ds = t_upload(box, "van.csv", csv_text)
+        box.traces = [copy.deepcopy(trace)]
+        r = box.client.post("/v1/formulate", json={"problem_text": text, "data_ref": {"dataset_id": ds}},
+                            headers=auth(box.key))
+        if r.status_code != 200 or r.json().get("status") != "ready":
+            return  # refused before anything was solved: the fix
+        status, result = t_solve(box, text, ds, r.json()["trace"], {"seed": 3, "llm": "offline"})
+    assert status["status"] == "succeeded", status
+    chosen = set(result["solution"]["domain"]["selected"])
+    disclosed = any("R3" in w for w in result["warnings"])
+    assert not ({"item A", "item B"} <= chosen and result["solution"]["feasible"] and not disclosed), (
+        chosen, result["quality"]["certificate"], result["objective_value"], result["warnings"])
+
+
+@pytest.mark.parametrize("kind, sentence, reason", [
+    ("objective", "Also minimise the total weight", "only one objective is supported"),
+    ("out_of_scope", "Also email the loading list to the depot", "not an optimisation request"),
+])
+def test_t5_a_dropped_objective_or_out_of_scope_request_reaches_the_warnings(kind, sentence, reason):
+    text = VAN_TEXT + f" {sentence}."
+    trace = copy.deepcopy(VAN_TRACE)
+    trace["requirements"].append(t_req("R4", sentence, kind, status="not_modelled", reason=reason))
+    rows = [dict(zip(["name", "weight_kg", "value_rm"], line.split(",")))
+            for line in VAN_CSV.strip().split("\n")[1:]]
+    parsed = parse_trace(trace)
+    assert check_trace(parsed, make_ctx(text, rows)) == []  # a trace QOPT accepts and solves
+    assert any("R4" in w or sentence in w for w in trace_scope_warnings(parsed))
+
+
+# ---------------------------------------------------------------------------
+# T1-T3 fuzz — random tables and rules, lowered and solved, judged by the
+#              plain oracle (never the IR)
+# ---------------------------------------------------------------------------
+
+_FUZZ_PATTERNS = ("not_together", "include", "exclude", "requires", "at_least_k", "at_most_k", "exactly_k",
+                  "at_least_one", "linear_le", "linear_ge", "pair_bonus")
+
+
+def _fuzz_instance(rng: random.Random, kind: str) -> tuple[list[dict], dict, dict]:
+    n = rng.randint(3, 6)
+    names = [f"row {chr(65 + i)}" for i in range(n)]
+    cats = [rng.choice(["red", "blue"]) for _ in range(n)]
+    weights = [rng.randint(1, 5) for _ in range(n)]
+    values = [rng.randint(1, 9) for _ in range(n)] if kind == "knapsack" else [rng.randint(-4, 9) for _ in range(n)]
+    costs = [rng.randint(0, 5) for _ in range(n)]
+    sense = "maximize" if kind == "knapsack" else rng.choice(["maximize", "minimize"])
+    rows = [{"name": names[i], "cat": cats[i], "w": str(weights[i]), "v": str(values[i]), "c": str(costs[i])}
+            for i in range(n)]
+    side: list[dict] = []
+    rules: list[tuple] = []
+    for j in range(rng.randint(1, 3)):
+        pattern = rng.choice(_FUZZ_PATTERNS)
+        sc: dict[str, Any] = {**T_NULLS, "id": f"C{j + 1}", "pattern": pattern, "requirement_id": "R1", "mentions": []}
+        picked = rng.sample(range(n), rng.randint(2, min(4, n)))
+        use_group = pattern not in ("requires", "pair_bonus") and rng.random() < 0.3
+        all_rows = pattern in ("at_least_k", "at_most_k", "exactly_k", "at_least_one", "linear_le", "linear_ge") \
+            and not use_group and rng.random() < 0.25
+        if pattern in ("requires", "pair_bonus"):
+            picked = picked[:2]
+        if pattern in ("include", "exclude"):
+            picked = picked[: rng.randint(1, 2)]
+        if use_group:
+            value = rng.choice(["red", "blue"])
+            if value not in cats:
+                value = cats[0]
+            sc["group"] = {"column": "cat", "value": value, "quote": value}
+            scope = {i for i in range(n) if cats[i] == value}
+        elif all_rows:
+            scope = set(range(n))
+        else:
+            sc["mentions"] = [{"quote": names[i], "entity": names[i]} for i in picked]
+            scope = set(picked)
+        if pattern in ("at_least_k", "at_most_k", "exactly_k"):
+            k = rng.randint(0, len(scope) + (1 if rng.random() < 0.2 else 0))
+            sc["k"] = {"value": k, "quote": str(k)}
+            rules.append((pattern, scope, k))
+        elif pattern in ("linear_le", "linear_ge"):
+            rhs = rng.randint(0, 10)
+            sc["coef_column"], sc["rhs"] = "c", {"value": rhs, "quote": str(rhs)}
+            rules.append((pattern, scope, costs, rhs))
+        elif pattern == "requires":
+            rules.append((pattern, picked[0], picked[1]))
+        elif pattern == "pair_bonus":
+            bonus = rng.randint(1, 6)
+            sc["value"] = {"value": bonus, "quote": str(bonus)}
+            rules.append((pattern, picked[0], picked[1], bonus))
+        else:
+            rules.append((pattern, scope))
+        side.append(sc)
+    bindings = ({"name": {"column": "name"}, "weight": {"column": "w"}, "value": {"column": "v"},
+                 "capacity": {"value": (cap := rng.randint(3, 12)), "quote": str(cap)}}
+                if kind == "knapsack" else {"name": {"column": "name"}, "objective": {"column": "v"}})
+    trace = {
+        "language": "en", "direction": {"sense": sense, "quote": "x"},
+        "base": {"kind": kind, "bindings": bindings}, "side_constraints": side,
+        "requirements": [t_req("R1", "x", "hard", [sc["id"] for sc in side])],
+        "assumptions": [], "open_questions": [], "restatement": "x",
+    }
+    spec: dict[str, Any] = {"values": values, "sense": sense, "rules": rules}
+    if kind == "knapsack":
+        spec.update(weights=weights, capacity=cap)
+    return rows, trace, spec
+
+
+def test_t1_t3_fuzz_the_lowered_rules_mean_what_the_customer_said():
+    """120 seeded random tables x rules, both kinds, both directions, two
+    settings (enumeration on / off).  Judged by the plain oracle only:
+    feasible never True with a broken rule; objective_value == the plain value
+    of the returned rows; 'optimal' only at the plain optimum; a refused
+    formulation is genuinely contradictory; a template baseline that breaks a
+    rule is never the reported baseline."""
+    rng = random.Random(20260923)
+    knapsack = get_template("knapsack")
+    tally = {"instances": 0, "refused": 0, "infeasible": 0, "feasible": 0, "optimal": 0,
+             "greedy_discarded": 0, "runs": 0, "annealer_runs": 0}
+    patterns_seen: set[str] = set()
+    for i in range(120):
+        kind = "knapsack" if i % 2 == 0 else "generic"
+        rows, raw_trace, spec = _fuzz_instance(rng, kind)
+        tally["instances"] += 1
+        patterns_seen |= {sc["pattern"] for sc in raw_trace["side_constraints"]}
+        trace = parse_trace(raw_trace)
+        try:
+            resolved = resolve_trace(trace, rows=lambda r=rows: iter(r), columns=list(rows[0]), settings=S())
+        except FormulationInvalidError as exc:
+            assert {e["code"] for e in exc.errors} == {"CONSTRAINT_UNSATISFIABLE"}, exc.errors
+            no_capacity = {k: v for k, v in spec.items() if k != "capacity"}
+            assert plain_best(no_capacity) is None, ("refused a satisfiable rule set", spec)
+            tally["refused"] += 1
+            continue
+        formulation, ir = lower_bundle(resolved.bundle, trace, prompt_version=PROMPT_VERSION)
+        best = plain_best(spec)
+        for settings in (S(), NO_ENUM):
+            compiled = compile_ir(ir, settings=settings)
+            backend = ExactBackend() if compiled.n_binary_vars <= 16 else AnnealerBackend()
+            tally["annealer_runs"] += backend.name == "annealer"
+            solved = backend.solve(compiled.bqm, SolveParams(seed=7, constrained=True))
+            template = knapsack if kind == "knapsack" else None
+            data = formulation.data if kind == "knapsack" else None
+            res = postprocess(ir, compiled, solved, template=template, data=data, budget_s=5.0, seed=7,
+                              settings=settings)
+            tally["runs"] += 1
+            chosen = chosen_rows(res.solution["assignments"])
+            broken = plain_violations(spec, chosen)
+            assert res.solution["feasible"] is (not broken), (spec, chosen, broken)
+            assert res.objective_value == float(plain_value(spec, chosen)), (spec, chosen)
+            q_ = res.quality
+            if q_["certificate"] == "optimal":
+                assert best is not None and res.objective_value == float(best), (spec, chosen, best)
+                tally["optimal"] += 1
+            if q_["optimal_objective"] is not None:
+                assert q_["optimal_objective"] == float(best)
+            if q_["baseline_objective"] is not None:
+                base_rows = chosen_rows(res.baseline.assignments)
+                assert not plain_violations(spec, base_rows), ("an infeasible baseline was reported", spec)
+                assert q_["baseline_objective"] == float(plain_value(spec, base_rows))
+            if best is None:
+                assert res.solution["feasible"] is False and res.solution["violations"]
+                assert q_["certificate"] == "heuristic" and q_["baseline_objective"] is None
+            elif settings is not NO_ENUM:
+                assert res.solution["feasible"] is True and res.objective_value == float(best)
+            if kind == "knapsack" and settings is NO_ENUM:
+                greedy = chosen_rows(knapsack.baseline(data, 1.0, 7)[0])
+                discarded = any("template baseline (ratio_greedy) failed the feasibility audit" in w
+                                for w in res.warnings)
+                assert discarded is bool(plain_violations(spec, greedy)), (spec, greedy, res.warnings)
+                tally["greedy_discarded"] += discarded
+            out = explain(problem_text="x", solution=res.solution, objective_value=res.objective_value,
+                          kpis=res.kpis, quality=q_, violations=res.solution["violations"], template=template,
+                          feasible=res.solution["feasible"])
+            if not res.solution["feasible"]:
+                assert out.text.startswith(infeasibility_notice(len(res.solution["violations"])))
+                assert not AFFIRMATIVE.search(out.text), out.text
+            assert out.text.count(CAVEAT) == 1 and out.text.endswith(CAVEAT)
+        if best is None:
+            tally["infeasible"] += 1
+        else:
+            tally["feasible"] += 1
+    # every branch was exercised (the numbers go in the report)
+    assert tally["refused"] and tally["infeasible"] and tally["feasible"] and tally["greedy_discarded"], tally
+    assert patterns_seen == set(_FUZZ_PATTERNS), patterns_seen
+    print("T-fuzz tally:", tally)
+
+
+# ---------------------------------------------------------------------------
+# T6 — unchanged invariants on the new surface
+# ---------------------------------------------------------------------------
+
+
+def test_t6_auto_never_routes_to_qaoa_across_every_traced_model_size():
+    """A traced generic model is at most 256 rows; a knapsack/portfolio model
+    at most QOPT_MAX_VARS.  Sweep every n a traced job can compile to at the
+    shipped defaults (plus slack headroom): never qaoa."""
+    names = {choose_solver(n, "auto", max_vars=10_000, auto_gpu_sb=False).name for n in range(0, 1025)}
+    names |= {choose_solver(n, " AUTO ", max_vars=10_000, auto_gpu_sb=False).name for n in (0, 18, 19, 256, 300)}
+    assert "qaoa" not in names and names <= {"exact", "annealer"}, names
+
+
+def test_t6_the_new_traced_modules_make_no_speed_or_advantage_claim():
+    files = ["app/llm/trace.py", "app/llm/trace_checks.py", "app/llm/trace_lowering.py", "app/llm/prompts.py",
+             "app/llm/strict_schema.py", "app/services/traced.py", "app/datasets/entities.py",
+             "app/api/routes_formulate.py", "app/errors.py", "app/llm/explainer.py", "app/services/pipeline.py"]
+    hits = []
+    for rel in files:
+        lines = (ROOT / rel).read_text(encoding="utf-8").splitlines()
+        for i, line in enumerate(lines):
+            low = line.lower()
+            for phrase in _CLAIM_PHRASES:
+                if phrase in low and not _is_denial(phrase, line, lines[i - 1] if i else ""):
+                    hits.append(f"{rel}:{i + 1}: {line.strip()}")
+    assert hits == [], hits
+    # the review and warnings the traced route serves never assert optimality on their own
+    from app.llm.trace import PATTERN_MEANINGS
+
+    for text in PATTERN_MEANINGS.values():
+        assert not AFFIRMATIVE.search(text) and not any(p in text.lower() for p in _CLAIM_PHRASES)

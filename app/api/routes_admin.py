@@ -115,3 +115,13 @@ def export_usage(
     if format == "csv":
         return Response(content=export_csv(rows), media_type="text/csv")
     return rows
+
+
+@router.post("/gpu/check", summary="Run a GPU watchdog check (and repair) now")
+async def gpu_check(request: Request) -> dict[str, Any]:
+    """Probe immediately instead of waiting for the next tick; always includes
+    the fresh-process probe when the in-process one fails."""
+    watchdog = getattr(request.app.state, "gpu_watchdog", None)
+    if watchdog is None:
+        return {"status": "disabled", "healthy": None}
+    return await watchdog.check(force_fresh=True)

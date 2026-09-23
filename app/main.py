@@ -50,6 +50,7 @@ from app.observability import (
     log_event,
     metrics,
 )
+from app.services.gpu_watchdog import GpuWatchdog
 from app.services.worker import Worker
 from app.store import datasets as datasets_repo
 from app.store import db as db_module
@@ -206,11 +207,18 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         worker = Worker(settings, db_path=settings.db_path)
         app.state.worker = worker
         await worker.start()
+        watchdog = None
+        if settings.gpu_watchdog_enabled:
+            watchdog = GpuWatchdog(settings, get_worker=lambda: app.state.worker)
+            app.state.gpu_watchdog = watchdog
+            await watchdog.start()
         log_event("startup", version=__version__, mode="llm" if settings.llm_available else "offline",
                   db_path=settings.db_path, worker_concurrency=settings.worker_concurrency)
         try:
             yield
         finally:
+            if watchdog is not None:
+                await watchdog.stop()
             await worker.stop()
             log_event("shutdown")
 
@@ -224,6 +232,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.state.settings = settings
     app.state.rate_limiter = TokenBucketLimiter()
     app.state.worker = None
+    app.state.gpu_watchdog = None
     app.state.demo_api_key = None
 
     # add_middleware prepends, so the LAST call is the outermost layer:

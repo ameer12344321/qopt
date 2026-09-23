@@ -1,5 +1,11 @@
 """POST /v1/formulate - synchronous dry run (SPEC section 5): formulate +
-validate + compile preview, no solve, metered as LLM-only (job_id NULL)."""
+validate + compile preview, no solve, metered as LLM-only (job_id NULL).
+
+An uploaded table under ``problem_type: "auto"`` is read by the formulation
+engine (FORMULATOR_V4, ``app/services/traced.py``): the response adds
+``status``, the ``trace`` to confirm and the ``review`` to check it against,
+and the customer sends that trace back to ``POST /v1/jobs`` as
+``confirmed_trace`` to solve it."""
 
 from __future__ import annotations
 
@@ -14,14 +20,13 @@ from app.errors import ObjectiveMismatchError, QoptError
 from app.ir.sense import model_sense, read_sense
 from app.llm.formulator import (
     FormulationOutcome,
-    formulate,
     formulate_from_template,
     lower_formulation,
     parse_formulation,
 )
 from app.llm.offline import formulate_offline
 from app.observability import log_event, metrics
-from app.services import intake, metering
+from app.services import intake, metering, traced
 from app.services.pipeline import TEXT_SCOPE_WARNING
 from app.templates.registry import TEMPLATE_IDS
 
@@ -50,10 +55,11 @@ def route_dry_run(payload: schemas.FormulateRequest, settings: Any,
             assumptions=list(ir.assumptions),
             warnings=[TEXT_SCOPE_WARNING],
         )
-    elif settings.llm_available and payload.options.llm != "offline":
-        outcome = formulate(text, partial_data=data, settings=settings)
     else:
+        # auto + a data object: its own keys name the template, with or without
+        # a key -- the formulation engine reads tables, never re-types data
         outcome = formulate_offline(text, data)
+        outcome.warnings.append(TEXT_SCOPE_WARNING)
     _check_dry_run_objective(text, outcome)
     return outcome
 
@@ -101,9 +107,71 @@ def _formulation_view(outcome: FormulationOutcome) -> dict[str, Any]:
     return {"kind": kind, "model": model}
 
 
+def _usage(usage: dict[str, Any]) -> dict[str, int]:
+    return {
+        "llm_input_tokens": int(usage.get("llm_input_tokens") or 0),
+        "llm_output_tokens": int(usage.get("llm_output_tokens") or 0),
+    }
+
+
+def _compile_preview(outcome: FormulationOutcome, settings: Any) -> tuple[dict[str, Any], list[str]]:
+    compiled = compile_ir(outcome.ir, settings=settings, max_vars=settings.max_vars)
+    summary = compiled.to_summary_dict()
+    preview = {
+        "n_binary_vars": int(compiled.n_binary_vars),
+        "penalty_report": summary["penalty_report"],
+        "verification": summary["verification"],
+    }
+    return preview, list(compiled.warnings)
+
+
+def _traced_dry_run(payload: schemas.FormulateRequest, tenant_id: str, settings: Any) -> dict[str, Any]:
+    """A table read by the formulation engine: the trace to confirm, its
+    review, and -- unless a blocking question is open -- the model."""
+    try:
+        result = traced.formulate_for_ref(
+            payload.problem_text, payload.data_ref, tenant_id, settings,
+            llm_option=payload.options.llm,
+        )
+    except QoptError as exc:
+        usage = getattr(exc, "usage", None)
+        if isinstance(usage, dict):
+            _meter(tenant_id, usage, settings.db_path)
+        raise
+    _meter(tenant_id, result.usage, settings.db_path)
+    body: dict[str, Any] = {
+        "status": result.status,
+        "trace": result.trace.model_dump(mode="json"),
+        "review": result.review,
+        "assumptions": list(result.trace.assumptions),
+        "warnings": list(result.warnings),
+        "usage": _usage(result.usage),
+    }
+    outcome = result.outcome
+    if outcome is not None:
+        preview, compile_warnings = _compile_preview(outcome, settings)
+        body.update({
+            "formulation": _formulation_view(outcome),
+            "ir": outcome.ir.model_dump(mode="json"),
+            "assumptions": list(outcome.ir.assumptions),
+            "warnings": (
+                [f"dataset mapping: {a}" for a in result.mapping_assumptions]
+                + list(outcome.warnings) + compile_warnings
+            ),
+            "compile_preview": preview,
+        })
+    log_event(
+        "formulate_dry_run", tenant_id=tenant_id, source="llm", route="traced",
+        status=result.status, kind=result.trace.kind,
+        n_binary_vars=(body.get("compile_preview") or {}).get("n_binary_vars"),
+    )
+    return body
+
+
 @router.post(
     "",
     response_model=schemas.FormulateResponse,
+    response_model_exclude_unset=True,
     summary="Dry run: formulate + validate + compile preview (no solve)",
 )
 def formulate_dry_run(
@@ -113,6 +181,12 @@ def formulate_dry_run(
 ) -> dict[str, Any]:
     settings = request.app.state.settings
     tenant_id = str(tenant["id"])
+    if (
+        payload.data_ref is not None
+        and payload.problem_type == "auto"
+        and traced.is_table_ref(payload.data_ref, tenant_id, settings)
+    ):
+        return _traced_dry_run(payload, tenant_id, settings)
     data = payload.data
     assumptions_from_intake: list[str] = []
     if payload.data_ref is not None:
@@ -131,28 +205,20 @@ def formulate_dry_run(
         raise
     _meter(tenant_id, outcome.usage, settings.db_path)
 
-    compiled = compile_ir(outcome.ir, settings=settings, max_vars=settings.max_vars)
-    summary = compiled.to_summary_dict()
+    preview, compile_warnings = _compile_preview(outcome, settings)
     warnings = (
         [f"dataset mapping: {a}" for a in assumptions_from_intake]
-        + list(outcome.warnings) + list(compiled.warnings)
+        + list(outcome.warnings) + compile_warnings
     )
     log_event(
         "formulate_dry_run", tenant_id=tenant_id, source=outcome.source,
-        kind=outcome.kind, n_binary_vars=compiled.n_binary_vars,
+        kind=outcome.kind, n_binary_vars=preview["n_binary_vars"],
     )
     return {
         "formulation": _formulation_view(outcome),
         "ir": outcome.ir.model_dump(mode="json"),
         "assumptions": list(outcome.ir.assumptions),
         "warnings": warnings,
-        "compile_preview": {
-            "n_binary_vars": int(compiled.n_binary_vars),
-            "penalty_report": summary["penalty_report"],
-            "verification": summary["verification"],
-        },
-        "usage": {
-            "llm_input_tokens": int(outcome.usage.get("llm_input_tokens") or 0),
-            "llm_output_tokens": int(outcome.usage.get("llm_output_tokens") or 0),
-        },
+        "compile_preview": preview,
+        "usage": _usage(outcome.usage),
     }

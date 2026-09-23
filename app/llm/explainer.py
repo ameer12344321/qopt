@@ -28,7 +28,7 @@ from app.llm.prompts import build_explainer_system_blocks
 # finding H-15, round 2): the five template renderers gate every feasibility
 # and optimality claim through these two helpers, so this one uses the very
 # same functions rather than a parallel copy that can drift out of step.
-from app.templates._common import feasibility_verdict, quality_sentences
+from app.templates._common import AUDIT_FLAG, feasibility_verdict, quality_sentences
 
 _log = logging.getLogger("qopt.llm")
 
@@ -84,9 +84,9 @@ _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?")
 _SIGNS = "-+−"
 
 
-def _iter_number_tokens(text: str):
-    """Yield ``(token, is_scientific)`` for every number token in ``text``
-    that is a real figure rather than part of an identifier.
+def iter_number_spans(text: str):
+    """Yield ``(start, end, token, is_scientific)`` for every number token in
+    ``text`` that is a real figure rather than part of an identifier.
 
     Never yielded (identifiers and labels, not measurements):
 
@@ -98,6 +98,9 @@ def _iter_number_tokens(text: str):
     Everything else is a figure and gets checked, including currency-prefixed
     (``RM999``, ``$1,200``) and unit-suffixed (``5kg``, ``30s``, ``12%``)
     forms, which the previous letter-adjacency guard silently skipped.
+
+    The spans are what the formulation checks use to tie a figure to the
+    customer's own words (app/llm/trace_checks.py).
     """
     skip = [m.span() for m in _ISO_DATE.finditer(text)]
     for match in _NUM_TOKEN.finditer(text):
@@ -114,7 +117,14 @@ def _iter_number_tokens(text: str):
             before = text[core - 2] if core >= 2 else ""
             if before.isalpha():
                 continue
-        yield token, bool(_SCIENTIFIC.search(token))
+        yield start, end, token, bool(_SCIENTIFIC.search(token))
+
+
+def _iter_number_tokens(text: str):
+    """``(token, is_scientific)`` for every figure in ``text`` (see
+    ``iter_number_spans``)."""
+    for _start, _end, token, is_scientific in iter_number_spans(text):
+        yield token, is_scientific
 
 
 def _normalize_token(token: str) -> str:
@@ -260,7 +270,16 @@ def render_generic(
             f"The returned solution has an objective value of {_fmt(objective_value)}."
         )
     assignments = solution.get("assignments") if isinstance(solution, dict) else None
-    if isinstance(assignments, dict):
+    domain = _domain_solution(solution)
+    chosen_labels = domain.get("selected_labels") if isinstance(domain, dict) else None
+    if isinstance(chosen_labels, list):
+        # a traced generic model: name the chosen rows, not their variables
+        if chosen_labels:
+            shown = ", ".join(str(n) for n in chosen_labels[:30])
+            parts.append(f"Chosen: {shown}{', ...' if len(chosen_labels) > 30 else ''}.")
+        else:
+            parts.append("Nothing is chosen in this solution.")
+    elif isinstance(assignments, dict):
         chosen = [str(k) for k, v in assignments.items() if v in (1, True)]
         if chosen:
             shown = ", ".join(chosen[:30]) + (", ..." if len(chosen) > 30 else "")
@@ -326,14 +345,26 @@ def _render_deterministic(
     violations: Any,
     feasible: Optional[bool],
     warnings: list[str],
+    objective_includes_bonus: bool = False,
 ) -> str:
     if template is not None:
+        domain = _domain_solution(solution)
+        if isinstance(domain, dict) and isinstance(feasible, bool):
+            # the audit's verdict over every IR constraint, so a side constraint
+            # the template knows nothing about still gates the prose
+            domain = {**domain, AUDIT_FLAG: feasible}
         try:
-            text = template.render_explanation(
-                _domain_solution(solution), kpis or {}, quality or {}
-            )
+            text = template.render_explanation(domain, kpis or {}, quality or {})
             if isinstance(text, str) and text.strip():
-                return text.strip()
+                text = text.strip()
+                if objective_includes_bonus and _is_number(objective_value):
+                    # the template's headline figure is its own (e.g. total value);
+                    # a pair bonus makes the objective differ, so say what it is
+                    text += (
+                        " Counting the pair bonus, the objective value is "
+                        f"{_fmt(objective_value)}."
+                    )
+                return text
             warnings.append("template renderer returned no text; generic renderer used")
         except Exception as exc:  # noqa: BLE001 — explanation failures never fail a job
             warnings.append(
@@ -371,8 +402,13 @@ def explain(
     use_llm: bool = False,
     settings: Optional[Settings] = None,
     client: Any = None,
+    objective_includes_bonus: bool = False,
 ) -> ExplanationOutcome:
-    """Build the customer explanation.  Never raises."""
+    """Build the customer explanation.  Never raises.
+
+    ``objective_includes_bonus`` marks a model whose objective carries a pair
+    bonus on top of the template's own objective (FORMULATOR_V4), so the
+    deterministic template prose also states the objective value."""
     warnings: list[str] = []
     usage = zero_usage()
     violations = list(violations or [])
@@ -417,7 +453,8 @@ def explain(
 
     if body is None:
         body = _render_deterministic(
-            template, solution, objective_value, kpis, quality, violations, feasible, warnings
+            template, solution, objective_value, kpis, quality, violations, feasible, warnings,
+            objective_includes_bonus=objective_includes_bonus,
         )
         generated_by = "template"
 

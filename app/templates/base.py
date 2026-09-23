@@ -35,8 +35,8 @@ class ProblemTemplate(ABC):
     #: at import that it agrees with ``build_ir``.
     sense: str
     data_model: type[BaseModel]  # pydantic schema for `data`
-    example_text: str  # NL prompt for docs + few-shot
-    example_formulation: dict  # kind=<id> few-shot instance for the formulator prompt
+    example_text: str  # NL request for docs + the catalog's example_request
+    example_formulation: dict  # kind=<id> instance whose data is the catalog's example
 
     @property
     def limits(self) -> dict[str, Any]:

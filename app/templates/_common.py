@@ -75,17 +75,27 @@ def join_names(names: list) -> str:
     return ", ".join(items[:-1]) + " and " + items[-1]
 
 
+#: Set by the explainer on the domain it hands a template renderer: the
+#: feasibility audit's verdict on the returned answer over EVERY IR constraint.
+#: The template's own flags below only cover the template's own constraints,
+#: so without this an answer that breaks a side constraint appended to a
+#: template model (FORMULATOR_V4) but fits the capacity would be narrated as
+#: having passed the audit while the server prepends its infeasibility notice.
+AUDIT_FLAG = "audit_feasible"
+
 #: Domain-solution keys whose ``False`` value means the returned answer breaks
 #: one of the template's own IR constraints (tsp row/column one_hot, knapsack
-#: capacity, portfolio exactly_k, scheduling per-task one_hot).  Scheduling's
-#: ``n_conflicts`` is deliberately absent: conflicts are soft objective
-#: penalties, not constraints, so a conflicted schedule is still IR-feasible.
+#: capacity, portfolio exactly_k, scheduling per-task one_hot), plus
+#: ``AUDIT_FLAG`` for the whole model.  Scheduling's ``n_conflicts`` is
+#: deliberately absent: conflicts are soft objective penalties, not
+#: constraints, so a conflicted schedule is still IR-feasible.
 FEASIBILITY_FLAGS = (
     "valid_permutation",
     "valid_tour",
     "within_capacity",
     "meets_budget",
     "valid_assignment",
+    AUDIT_FLAG,
 )
 
 

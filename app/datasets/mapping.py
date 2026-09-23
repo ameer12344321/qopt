@@ -20,7 +20,8 @@ produces has to exist in RAM, which is what ``QOPT_MAX_VARS`` bounds.
 
 from __future__ import annotations
 
-from typing import Any, Iterable, Iterator, Optional
+from dataclasses import dataclass
+from typing import Any, Iterable, Iterator, Mapping, Optional
 
 from app.datasets.tabular import to_number
 from app.errors import DatasetInvalidError
@@ -431,4 +432,158 @@ def build_data(
     )
 
 
-__all__ = ["DEFAULT_MAX_ROWS", "MAPPABLE_TEMPLATES", "build_data"]
+# ---------------------------------------------------------------------------
+# binding specs: what the formulation engine binds for each template
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class BindingField:
+    """One template field the formulation engine (FORMULATOR_V4) binds.
+
+    ``kind`` is ``column`` (a dataset column, by its exact name), ``figure``
+    (a number quoted from the customer's text) or ``count`` (a whole-number
+    figure).  ``key`` is the ``build_data`` key it feeds: ``mapping[key]`` for
+    a column, ``options[key]`` for a figure or count.
+    """
+
+    name: str
+    kind: str
+    required: bool
+    key: str
+    numeric: bool = False
+    meaning: str = ""
+
+
+@dataclass(frozen=True)
+class MappingSpec:
+    template_id: str
+    fields: tuple[BindingField, ...]
+    #: what the template's second file holds, when it takes one
+    secondary: Optional[str] = None
+    secondary_required: bool = False
+    #: extra binding rule stated to the engine (tsp's two layouts)
+    note: Optional[str] = None
+
+    def field(self, name: str) -> Optional[BindingField]:
+        for f in self.fields:
+            if f.name == name:
+                return f
+        return None
+
+
+#: The single source for what each template binds.  ``build_data`` reads the
+#: keys, ``app/llm/trace.py`` asserts its binding models match the names, and
+#: the formulator prompt's ``<templates>`` catalogue is rendered from it.
+MAPPING_SPECS: dict[str, MappingSpec] = {
+    "knapsack": MappingSpec(
+        "knapsack",
+        (
+            BindingField("name", "column", True, "name",
+                         meaning="the item name; one row is one item"),
+            BindingField("weight", "column", True, "weight", numeric=True,
+                         meaning="the item's weight, in the unit the capacity is stated in"),
+            BindingField("value", "column", True, "value", numeric=True,
+                         meaning="what the item is worth when it is chosen"),
+            BindingField("capacity", "figure", True, "capacity",
+                         meaning="the limit the total weight of the chosen items must stay within"),
+        ),
+    ),
+    "portfolio": MappingSpec(
+        "portfolio",
+        (
+            BindingField("name", "column", True, "name",
+                         meaning="the asset name; one row is one asset"),
+            BindingField("expected_return", "column", True, "expected_return", numeric=True,
+                         meaning="the asset's expected return"),
+            BindingField("budget_k", "count", True, "budget_k",
+                         meaning="exactly how many assets to hold"),
+            BindingField("risk_aversion", "figure", True, "risk_aversion",
+                         meaning="how strongly risk counts: the objective is return minus "
+                                 "risk_aversion times variance"),
+        ),
+        secondary="the covariance matrix, one row and one column per asset in the same "
+                  "order (optionally labelled), uploaded as a second dataset",
+        secondary_required=True,
+    ),
+    "tsp": MappingSpec(
+        "tsp",
+        (
+            BindingField("city", "column", False, "city",
+                         meaning="matrix layout: the first column, naming the cities; every "
+                                 "other column holds the distances to one city"),
+            BindingField("origin", "column", False, "from",
+                         meaning="long layout: where a leg starts"),
+            BindingField("destination", "column", False, "to",
+                         meaning="long layout: where a leg ends"),
+            BindingField("distance", "column", False, "distance", numeric=True,
+                         meaning="long layout: the leg's distance or cost"),
+        ),
+        note="bind either city alone (matrix layout) or origin, destination and distance "
+             "(long layout, one row per leg; a leg given in one direction only is used for "
+             "both directions, and the customer is told so)",
+    ),
+    "maxcut": MappingSpec(
+        "maxcut",
+        (
+            BindingField("u", "column", True, "u", meaning="one end of a link"),
+            BindingField("v", "column", True, "v", meaning="the other end of the link"),
+            BindingField("weight", "column", False, "weight", numeric=True,
+                         meaning="the link's weight; null when the table has none, and then "
+                                 "every link counts once"),
+        ),
+    ),
+    "scheduling": MappingSpec(
+        "scheduling",
+        (
+            BindingField("task", "column", True, "task", meaning="the task name; one row is one task"),
+            BindingField("allowed_slots", "column", True, "allowed_slots",
+                         meaning="the slots the task may take: 0-based slot numbers separated by ';'"),
+            BindingField("n_slots", "count", True, "n_slots", meaning="how many slots there are"),
+        ),
+        secondary="the conflicts list, two columns naming a pair of tasks that should not share "
+                  "a slot (a soft penalty in this template, not a hard rule), uploaded as a "
+                  "second dataset",
+    ),
+}
+
+assert set(MAPPING_SPECS) == set(MAPPABLE_TEMPLATES)
+
+
+def mapping_from_bindings(
+    template_id: str, bindings: Mapping[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A formulation's bindings -> ``build_data``'s ``(mapping, options)``.
+
+    ``bindings`` maps a field name to ``None``, ``{"column": ...}`` or
+    ``{"value": ..., "quote": ...}`` (the plain-dict form of the formulation).
+    """
+    spec = MAPPING_SPECS[template_id]
+    mapping: dict[str, Any] = {}
+    options: dict[str, Any] = {}
+    for f in spec.fields:
+        bound = bindings.get(f.name)
+        if not isinstance(bound, Mapping):
+            continue
+        if f.kind == "column":
+            mapping[f.key] = str(bound.get("column"))
+        elif f.kind == "count":
+            options[f.key] = int(bound.get("value"))
+        else:
+            options[f.key] = bound.get("value")
+    if template_id == "tsp":
+        # the matrix layout reads its labels from the first column itself
+        mapping.pop("city", None)
+        mapping["layout"] = "long" if "from" in mapping or "to" in mapping else "matrix"
+    return mapping, options
+
+
+__all__ = [
+    "BindingField",
+    "DEFAULT_MAX_ROWS",
+    "MAPPABLE_TEMPLATES",
+    "MAPPING_SPECS",
+    "MappingSpec",
+    "build_data",
+    "mapping_from_bindings",
+]

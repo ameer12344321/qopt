@@ -280,3 +280,54 @@ def test_list_datasets_is_scoped_to_the_calling_tenant(client, tenants):
     _, ours = call(client, a, "qopt_list_datasets", {})
     assert [d["filename"] for d in ours["datasets"]] == ["mine.csv"]
     assert ours["datasets"][0]["n_rows"] == 14
+
+
+# ---------------------------------------------------------------------------
+# the formulation engine over MCP (FORMULATOR_V4)
+# ---------------------------------------------------------------------------
+
+
+def test_qopt_formulate_previews_a_template_and_refuses_a_table_without_a_model(client, tenants):
+    key = tenants["a"]["api_key"]
+    assert "qopt_formulate" in [t["name"] for t in TOOLS]
+    _, uploaded = call(client, key, "qopt_upload_dataset",
+                       {"filename": "items.csv", "content": CSV, "final": True})
+    ds = uploaded["dataset_id"]
+    result, body = call(client, key, "qopt_formulate", {
+        "problem_text": objective_text("knapsack"), "problem_type": "knapsack",
+        "data_ref": {"dataset_id": ds, "mapping": KNAPSACK_MAP, "options": {"capacity": 20}},
+    })
+    assert result["isError"] is False
+    assert body["formulation"]["kind"] == "knapsack" and body["compile_preview"]["n_binary_vars"] >= 14
+    # a table under 'auto' is the engine's to read, and this box has no model
+    result, body = call(client, key, "qopt_formulate",
+                        {"problem_text": objective_text("knapsack"), "data_ref": {"dataset_id": ds}})
+    assert result["isError"] is True and body["error_code"] == "NO_LLM_AVAILABLE"
+
+
+def test_qopt_submit_job_carries_a_confirmed_trace(client, tenants):
+    from app.llm.prompts import PROMPT_VERSION
+    from tests.conftest import wait_for_job
+    from tests.llm_fakes import example_csv, example_trace, prompt_example
+
+    key = tenants["a"]["api_key"]
+    text = prompt_example()[0]
+    _, uploaded = call(client, key, "qopt_upload_dataset",
+                       {"filename": "cargo.csv", "content": example_csv(), "final": True})
+    ref = {"dataset_id": uploaded["dataset_id"]}
+    # without the confirmation: refused, with the way forward
+    result, body = call(client, key, "qopt_submit_job", {"problem_text": text, "data_ref": ref})
+    assert result["isError"] is True and body["error_code"] == "CONFIRMATION_REQUIRED"
+    assert body["details"]["next"] == "POST /v1/formulate"
+    # a malformed trace is a readable VALIDATION_ERROR, never an opaque INTERNAL
+    result, body = call(client, key, "qopt_submit_job",
+                        {"problem_text": text, "data_ref": ref, "confirmed_trace": {"language": "fr"}})
+    assert result["isError"] is True and body["error_code"] == "VALIDATION_ERROR" and body["errors"]
+    # the confirmed trace is solved
+    result, submitted = call(client, key, "qopt_submit_job", {
+        "problem_text": text, "data_ref": ref,
+        "confirmed_trace": {**example_trace(), "prompt_version": PROMPT_VERSION},
+        "options": {"explain": False},
+    })
+    assert result["isError"] is False, submitted
+    assert wait_for_job(client, key, submitted["job_id"])["status"] == "succeeded"

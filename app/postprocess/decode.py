@@ -283,6 +283,11 @@ def generic_domain(
         }
     else:
         out = {"selected": [n for n in binaries if as_bit(full[n]) == 1]}
+        labels = ir.decode_spec.labels or {}
+        names = labels.get("names_by_var") if isinstance(labels, dict) else None
+        if isinstance(names, dict):
+            # a traced generic model knows which row each variable is
+            out["selected_labels"] = [str(names.get(n, n)) for n in out["selected"]]
     if amounts:
         out["amounts"] = amounts
     out["assignments"] = {

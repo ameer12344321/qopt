@@ -10,7 +10,9 @@ responses per operation — the full status and error vocabulary is the table in
 
 Every payload in this document was captured verbatim from a running server
 (`python run.py`, offline mode, `QOPT_PORT=8765`, scratch SQLite). Ids, keys and timestamps are the
-real ones from that session; treat them as illustrative, not as live credentials.
+real ones from that session; treat them as illustrative, not as live credentials. The exception is
+[an uploaded table under `auto`](#an-uploaded-table-under-auto-formulate-confirm-solve), captured
+in-process through the test client, with a fake model client where a model answer was needed.
 
 ---
 
@@ -20,7 +22,8 @@ real ones from that session; treat them as illustrative, not as live credentials
   [Request ids](#request-ids) · [Errors](#errors) · [Polling](#polling)
 - Jobs: [submit](#post-v1jobs) · [status](#get-v1jobsjob_id) · [result](#get-v1jobsjob_idresult) ·
   [artifacts](#get-v1jobsjob_idartifacts) · [list](#get-v1jobs) · [cancel](#delete-v1jobsjob_id)
-- [Dry run: `POST /v1/formulate`](#post-v1formulate)
+- [Dry run: `POST /v1/formulate`](#post-v1formulate) ·
+  [an uploaded table under `auto`: formulate, confirm, solve](#an-uploaded-table-under-auto-formulate-confirm-solve)
 - Catalog and account: [templates](#get-v1templates) · [solvers](#get-v1solvers) · [usage](#get-v1usage)
 - Health and ops: [`/healthz`](#get-healthz) · [`/readyz`](#get-readyz) · [`/metrics`](#get-metrics)
 - [Admin](#admin) · [Versioning](#versioning)
@@ -155,8 +158,8 @@ Errors are RFC7807 `application/problem+json`:
 
 Branch on `error_code`, never on `title` or `detail` — those are prose and may be reworded. Some
 errors add extension members (`job_status`, `cap_kind`, `setting`, `supported`, `template_id`,
-`tenant_id`, `rate_per_minute`, `job_id`); an extension can never overwrite one of the seven reserved
-members above.
+`tenant_id`, `rate_per_minute`, `job_id`, `dataset_id`, `next`, `llm_available`,
+`blocking_questions`); an extension can never overwrite one of the seven reserved members above.
 
 | `error_code` | HTTP | When |
 |---|---|---|
@@ -166,10 +169,12 @@ members above.
 | `RESULT_NOT_READY` | 409 | `/result` or `/artifacts` on a job that is not ready |
 | `JOB_NOT_CANCELLABLE` | 409 | `DELETE` on a job that is no longer `queued` |
 | `VALIDATION_ERROR` | 422 | request body, query or path failed validation |
-| `FORMULATION_INVALID` | 422 | the formulation failed the schema or the semantic lint (carries `errors[]`) |
-| `NO_LLM_AVAILABLE` | 422 | free text in offline mode that the keyword router could not route. **No longer reachable over HTTP**: `data` is required, and offline formulation now routes on the dataset's shape, so an unroutable payload is `VALIDATION_ERROR` or `DATASET_INVALID` instead. Retained for the legacy text-only path and for clients that still branch on it. |
+| `FORMULATION_INVALID` | 422 | the formulation failed the schema or the semantic lint; or, for an uploaded table under `auto`, failed the server-side checks again after the one repair round, or a `confirmed_trace` no longer matches its text and table (paths prefixed `confirmed_trace.`) (carries `errors[]`) |
+| `NO_LLM_AVAILABLE` | 422 | `POST /v1/formulate` on an uploaded table under `problem_type: "auto"` when the server has no `ANTHROPIC_API_KEY` or the request sent `options.llm: "offline"`: reading a table from your words takes the formulation model. Name the template and map the columns yourself (`problem_type` + `data_ref.mapping`) to go without it. |
 | `DATASET_INVALID` | 422 | `data` was recognised by shape but fails that template's schema (carries `errors[]` with exact field paths) |
 | `OBJECTIVE_MISMATCH` | 422 | the direction stated in `problem_text` is the opposite of the model's; nothing is queued or billed |
+| `CONFIRMATION_REQUIRED` | 422 | `POST /v1/jobs` with an uploaded table under `auto` and no `confirmed_trace`: formulate it first and confirm the restatement. Extension members `dataset_id`, `next` (`"POST /v1/formulate"`) and `llm_available` |
+| `FORMULATION_NEEDS_ANSWER` | 422 | a `confirmed_trace` still has a blocking question open; `blocking_questions` lists them. Answer them in `problem_text` and formulate again |
 | `PROBLEM_TOO_LARGE_FOR_TIER` | 422 | binary variables exceed `QOPT_MAX_VARS` — estimated from the dataset at submit (`details.estimated: true`) and recomputed exactly after compile — (`cap_kind: "deployment"`), a backend's own cap (`"backend"`), or the free GPU memory (`"gpu_memory"` — qaoa: the 2ⁿ statevector, the detail names the GiB figure and the largest n the card affords; sb: the (n+1)² coupling matrix; pt: the coupling matrix plus the floor state of one replica per temperature, naming the largest n the card affords). Never a plan — the name is historical |
 | `RATE_LIMITED` | 429 | per-minute token bucket exhausted (sends `Retry-After`) |
 | `QUOTA_EXCEEDED` | 429 | daily job quota exhausted (no `Retry-After`) |
@@ -339,7 +344,9 @@ You must send **both** `data` and `problem_text`. Neither is optional, and neith
   submitted under (see [DATASET_FORMAT.md](DATASET_FORMAT.md)). A non-object, an empty object, or one
   missing that shape's required top-level keys is a `422`. Under `problem_type: "auto"` the dataset's
   own shape selects the template — the five shapes are pairwise distinct — so a payload matching none
-  of them is a `422`.
+  of them is a `422`. That routing is deterministic with or without an API key: the formulation model
+  reads uploaded tables (see [below](#an-uploaded-table-under-auto-formulate-confirm-solve)), never a
+  data object.
 - **`problem_text`** must state an optimization **direction**: `minimize`/`minimise`,
   `maximize`/`maximise`, or a superlative (`shortest`, `cheapest`, `lowest`, `highest`, `largest`).
   Bahasa Melayu is recognised (`minimumkan`, `kurangkan`, `maksimumkan`, `tingkatkan`, `terpendek`,
@@ -364,8 +371,9 @@ model that gets built. A contradiction is **`422 OBJECTIVE_MISMATCH`** and nothi
 tokens, works in every mode, and is the recommended production integration.
 
 > **The prose sets the direction; the dataset sets everything else.** On the structured routes (a named
-> `problem_type`, or `generic`) the model is built **entirely from `data`**. The text is read for its
-> direction and for nothing else, so a requirement stated only in prose ("and never load the textiles",
+> `problem_type`, `generic`, or `auto` with a data object, which its own keys route) the model is
+> built **entirely from `data`**. The text is read for its direction and for nothing else, so a
+> requirement stated only in prose ("and never load the textiles",
 > "prefer the morning slots") is **absent from the model**, and `quality.certificate` refers only to the
 > model shown in `formulation.ir`.
 >
@@ -380,7 +388,10 @@ tokens, works in every mode, and is the recommended production integration.
 > ```
 >
 > **To get such a requirement into the model, encode it in the dataset, or send `problem_type:
-> "generic"` with your own `constraints`.**
+> "generic"` with your own `constraints`.** Or upload the table and state the rule in words under
+> `auto`: that route reads every sentence and carries no such warning, because it lists each
+> requirement it left out by name instead
+> ([below](#an-uploaded-table-under-auto-formulate-confirm-solve)).
 
 Captured request and response:
 
@@ -545,7 +556,7 @@ Auth: `X-API-Key`. Three outcomes.
       "a single capacity limit applies to the total weight"
     ],
     "source": "template",                   // llm | template | offline
-    "prompt_version": null                  // "FORMULATOR_V2" on the LLM path
+    "prompt_version": null                  // "FORMULATOR_V4" on a confirmed trace, which also adds "trace" and "review"
   },
 
   "solver": {
@@ -600,8 +611,13 @@ Reading the result:
 - **`solution.source`** tells you where the answer came from. `classical_baseline` means the classical
   baseline was feasible and better, so we returned it instead of the solver sample.
 - `solver.params` echoes what was actually used, including diagnostics the backend added.
+- **`formulation.trace` and `formulation.review`** appear only on a job solved from a
+  `confirmed_trace` ([an uploaded table under `auto`](#an-uploaded-table-under-auto-formulate-confirm-solve)):
+  the trace exactly as you confirmed it and the review you confirmed it against. A `generic` model
+  built that way also names the chosen rows in `solution.domain.selected_labels`.
 - `warnings[]` is deduplicated and always worth logging — it carries the time-limit clamp, the
-  ignored-`problem_text` notice, baseline swap-ins and every compiler caveat.
+  ignored-`problem_text` notice, baseline swap-ins, every compiler caveat and, on a confirmed trace,
+  one `not in the model (…)` line per requirement the model does not carry.
 
 **Failed → `200`** with a closure body (not an error response — the request succeeded; the job did
 not):
@@ -857,9 +873,16 @@ dataset is uploading, so a client that lost its place can ask where to resume.
 }
 ```
 
-`problem_type` must be named: `auto` routes on a data object's top-level keys
-and a CSV has none. Assumptions the mapping made ride out on the finished job
-as `dataset mapping: …` warnings.
+With a `mapping`, `problem_type` must be named: `auto` routes on a data object's
+top-level keys and a CSV has none. Assumptions the mapping made ride out on the
+finished job as `dataset mapping: …` warnings.
+
+The other way in is to describe the table in words: `problem_type: "auto"` and a
+`data_ref` with no `mapping` or `options`. That route needs a model key and a
+confirmation — `POST /v1/formulate` first, then this call with its trace as
+`confirmed_trace` — and without the confirmation the job is
+`422 CONFIRMATION_REQUIRED`. See
+[an uploaded table under `auto`](#an-uploaded-table-under-auto-formulate-confirm-solve).
 
 `POST /v1/formulate` accepts `data_ref` on the same terms.
 
@@ -878,8 +901,12 @@ as `dataset mapping: …` warnings.
 JSON-RPC 2.0, same `X-API-Key`, same tenant scope — every tool wraps a `/v1`
 route. Tools: `qopt_list_templates`, `qopt_upload_dataset`,
 `qopt_list_datasets`, `qopt_get_dataset`, `qopt_preview_mapping`,
-`qopt_submit_job`, `qopt_job_status`, `qopt_job_result`. Disable with
-`QOPT_MCP_ENABLED=false`. See [REMOTE_ACCESS.md](REMOTE_ACCESS.md).
+`qopt_formulate` (`POST /v1/formulate`), `qopt_submit_job` (takes
+`confirmed_trace`), `qopt_job_status`, `qopt_job_result`. `qopt_formulate` and
+`qopt_submit_job` arguments that do not form a valid request come back as a tool
+error with `VALIDATION_ERROR` and the `errors[]` list. Disable with
+`QOPT_MCP_ENABLED=false`. See
+[REMOTE_ACCESS.md](REMOTE_ACCESS.md).
 
 ## `POST /v1/formulate`
 
@@ -887,10 +914,12 @@ The synchronous dry run: formulate, validate and compile-preview, with **no solv
 pre-sales trust feature — inspect the exact model before paying for solver time. Auth: `X-API-Key`.
 → `200`. Metered as LLM tokens only.
 
-Body: `{problem_text?, problem_type?, data?, options: {llm}}` — same input rules as `POST /v1/jobs`,
-including the ignored-`problem_text` rule: sending prose alongside `problem_type` + `data` is
-accepted, the prose does not shape the model, and the same warning is returned in the top-level
-`warnings` array of this response.
+Body: `{problem_text, problem_type?, data? | data_ref?, options: {llm}}` — same input rules as
+`POST /v1/jobs`, including the ignored-`problem_text` rule: sending prose alongside `problem_type` +
+`data` is accepted, the prose does not shape the model, and the same warning is returned in the
+top-level `warnings` array of this response. An uploaded table under `problem_type: "auto"` is the
+exception: it is read from your words, and the response adds three keys — see
+[below](#an-uploaded-table-under-auto-formulate-confirm-solve).
 
 ```http
 POST /v1/formulate
@@ -946,22 +975,166 @@ Two things to check here before you spend money on a solve: `ir` is the exact mo
 solved (read `variables[].meaning` and `assumptions[]` — that is where a misunderstanding shows up),
 and `compile_preview.n_binary_vars` is the number `QOPT_MAX_VARS` is measured against.
 
-Errors use the same codes. Free text that the offline router cannot place:
+Errors use the same codes; `FORMULATION_INVALID` carries the `errors[]` list.
 
+### An uploaded table under `auto`: formulate, confirm, solve
+
+With a model key configured, a table does not have to be mapped by hand. Upload it
+([Datasets](#datasets-remote-intake)), send `problem_type: "auto"` and a `data_ref` with **no**
+`mapping` or `options`, and say what you want in your own words — English, Malay or a mix. Nothing is
+solved until you have read what the formulation engine made of those words and sent it back.
+
+**Step 1 — formulate.** The model reads your text and a summary of the table (column names and
+types, the row count, the first five rows, the distinct values of the text columns — see
+[the privacy note](OPERATIONS.md#data-privacy)), and never types a number from it: code builds the
+model from the columns it binds. It turns every sentence into a requirement with a verbatim quote,
+binds the template's fields to your columns, turns every extra rule into a side constraint, asks when
+something is missing, and writes a restatement. Code then checks the answer against your text and the
+whole table — quotes copied exactly, every name naming exactly one row, every figure inside its own
+quote, every sentence covered — and gives the model one chance to repair it.
+
+This example comes from the test harness (`tests/test_traced_api.py`), not a live model: its fake
+model client answers with the formulation prompt's own worked example, and the weights and values
+in `cargo.csv` are the harness's. The uploaded table:
+
+```csv
+item,weight_kg,value_rm
+marine spare parts,30,400
+frozen prawns,35,550
+palm kernel samples,25,300
+batik textiles,40,650
+rubber gloves,20,250
+```
 ```http
 POST /v1/formulate
-{"problem_text": "Please compute the aesthetic quality of my haiku collection.",
- "options": {"llm": "offline"}}
+Content-Type: application/json
+
+{"problem_text": "Van ni boleh bawa 90 kg lagi. Pilih barang untuk maksimumkan jumlah nilai. Udang beku dan alat ganti marin tak boleh dibawa bersama.",
+ "data_ref": {"dataset_id": "b88d7e3c47ac448aa658818b362bcfe1"}}
 ```
+```jsonc
+HTTP/1.1 200 OK
+
+{
+  "status": "ready",                            // "needs_answer" while a blocking question is open
+  "trace": {                                    // send this back unchanged as confirmed_trace
+    "language": "ms",
+    "direction": {"sense": "maximize", "quote": "maksimumkan jumlah nilai"},
+    "base": {"kind": "knapsack", "bindings": {
+      "name": {"column": "item"}, "weight": {"column": "weight_kg"}, "value": {"column": "value_rm"},
+      "capacity": {"value": 90.0, "quote": "boleh bawa 90 kg lagi"}}},
+    "side_constraints": [{"id": "C1", "pattern": "not_together", "requirement_id": "R3",
+      "mentions": [{"quote": "Udang beku", "entity": "frozen prawns"},
+                   {"quote": "alat ganti marin", "entity": "marine spare parts"}],
+      "group": null, "k": null, "coef_column": null, "rhs": null, "value": null}],
+    "requirements": [
+      {"id": "R1", "quote": "Van ni boleh bawa 90 kg lagi", "kind": "hard",
+       "status": "modelled", "model_refs": ["base.capacity"], "reason": null},
+      …],                                       // R2 objective -> "objective", R3 hard -> "C1"
+    "assumptions": ["Setiap barang dibawa sepenuhnya atau ditinggalkan."],
+    "open_questions": [],
+    "restatement": "Pilih barang untuk dimuatkan ke dalam van supaya jumlah nilai (value_rm) paling tinggi. Jumlah berat (weight_kg) tidak boleh melebihi 90 kg. Frozen prawns (udang beku) dan marine spare parts (alat ganti marin) tidak boleh dipilih bersama. Andaian: setiap barang dibawa sepenuhnya atau ditinggalkan.",
+    "prompt_version": "FORMULATOR_V4"
+  },
+  "review": {                                   // built by code, from the trace and the table
+    "status": "ready",
+    "base": {"kind": "knapsack", "columns": {"name": "item", "weight": "weight_kg", "value": "value_rm"},
+             "figures": {"capacity": {"value": 90.0, "quote": "boleh bawa 90 kg lagi"}}},
+    "entity_mappings": [{"constraint_id": "C1", "quote": "Udang beku", "entity": "frozen prawns",
+                         "column": "item", "row": 3, "variable": "x_1", "translated": true}, …],
+    "constraints": [{"id": "C1", "requirement_id": "R3", "pattern": "not_together",
+                     "meaning": "at most one row of S is chosen (no two of them together); S has at least two rows",
+                     "ir_label": "C1_not_together", "n_rows": 2,
+                     "rows": ["frozen prawns", "marine spare parts"], "always_satisfied": false}],
+    "modelled": [{"requirement_id": "R1", "kind": "hard", "quote": "Van ni boleh bawa 90 kg lagi",
+                  "model_refs": ["base.capacity"]}, …],
+    "not_modelled": [], "questions": [], "blocking_questions": [], "notes": [],
+    "mapping_assumptions": ["each row is one indivisible item"],
+    "dataset": {"dataset_id": "b88d7e3c47ac448aa658818b362bcfe1", "filename": "cargo.csv", "sha256": "bc9fab4b…", …},
+    …
+  },
+  "formulation": {"kind": "knapsack", "data": {…}},
+  "ir": {… "constraints": [{"label": "capacity", …, "rhs": 90.0},
+                           {"label": "C1_not_together", "type": "linear_le", …, "rhs": 1.0}], …},
+  "assumptions": [ … ],
+  "warnings": ["dataset mapping: each row is one indivisible item"],
+  "compile_preview": {"n_binary_vars": 13, …},
+  "usage": {"llm_input_tokens": …, "llm_output_tokens": …}
+}
+```
+
+What to read before you confirm:
+
+- **`trace.restatement`** is the text you are confirming, in your language. It has to state every
+  figure the model uses and name every row a rule is about as the dataset names it — `frozen prawns
+  (udang beku)` — so a wrong figure or a wrong row shows up there.
+- **`review.entity_mappings`** says which row each of your phrases was mapped to (`row` counts the
+  header as row 1); `translated: true` means your words and the row's name differ.
+- **`review.modelled`** lists what carries each rule the model does carry (`model_refs`): a hard
+  rule is carried by its own side constraint (`C1`) or by a limit quoted from its own sentence
+  (`base.capacity`), never by the objective alone — the server refuses that.
+- **`review.not_modelled`** lists every requirement that is not in the model, with its reason, and
+  `review.questions` what the engine asked. While a question is **blocking**, `status` is
+  `"needs_answer"` and the response has only `status`, `trace`, `review`, `assumptions`, `warnings`
+  and `usage` — no `formulation`, `ir` or `compile_preview`. Answer in `problem_text` and formulate
+  again.
+
+**Step 2 — confirm and solve.** Send the same `problem_text` and `data_ref` to `POST /v1/jobs`, with
+the `trace` exactly as it came back:
+
+```json
+{"problem_text": "Van ni boleh bawa 90 kg lagi. Pilih barang untuk maksimumkan jumlah nilai. Udang beku dan alat ganti marin tak boleh dibawa bersama.",
+ "data_ref": {"dataset_id": "b88d7e3c47ac448aa658818b362bcfe1"},
+ "confirmed_trace": { … the trace from step 1, unchanged … }}
+```
+
+→ `202`, like any job. The server re-runs every check against the same text and table without
+calling the formulation model — so this step works with no key — and lowers the trace the way step 1
+did, so the job solves the model you previewed. The result's `formulation` block adds `trace` and `review`,
+with `"source": "llm"` and `"prompt_version": "FORMULATOR_V4"`. A `confirmed_trace` is accepted only with
+a `data_ref` to the uploaded table it was formulated against (anything else is `422
+VALIDATION_ERROR`). On both steps, each requirement the model does not carry (every kind but
+background `context`) is a line in `warnings[]` (from the harness):
+
+```json
+"not in the model (soft requirement R4): \"Lebih baik bawa sarung tangan getah\" - a preference without a weight"
+```
+
+| Situation | Response |
+|---|---|
+| step 1 with no key on the server, or `options.llm: "offline"` | `422 NO_LLM_AVAILABLE` |
+| step 1 with `data_ref.mapping` or `options`, or a `problem_text` containing `<problem_text>`, `<dataset_profile>`, `<entity_index>` or `<templates>` | `422 VALIDATION_ERROR`, before any model call |
+| step 1: the answer fails the checks after the one repair round | `422 FORMULATION_INVALID` with `errors[]`; the tokens are billed |
+| step 2 without `confirmed_trace` | `422 CONFIRMATION_REQUIRED` |
+| step 2 with `confirmed_trace` under another `problem_type`, with `data`, or with `data_ref.mapping`/`options`; a trace that does not match its schema, or one over 256 KB | `422 VALIDATION_ERROR` |
+| step 2 with an edited trace, other text, another table, or a trace from another prompt version | `422 FORMULATION_INVALID`, `errors[].path` prefixed `confirmed_trace.` (`TRACE_VERSION` for the version) |
+| step 2 while a blocking question is open | `422 FORMULATION_NEEDS_ANSWER` with `blocking_questions` |
+
+Step 1 is synchronous: the request stays open for the model call — two with the repair round — and
+the client timeout per call is `QOPT_LLM_TIMEOUT_S` (90 s). A proxy that cuts requests at 60 s can
+time out first; retry the call.
+
+Captured refusals from a server with no key — step 1, then step 2 without a confirmation:
+
 ```http
 HTTP/1.1 422 Unprocessable Entity
 
 {"supported_types": ["tsp", "knapsack", "maxcut", "portfolio", "scheduling"],
  "type": "https://qopt.dev/errors/NO_LLM_AVAILABLE",
  "title": "No LLM available for free-text formulation", "status": 422,
- "detail": "No LLM is configured (offline mode) and the text could not be matched to one of the five supported offline problem types: tsp, knapsack, maxcut, portfolio, scheduling. Mention one of them in the text, or submit problem_type + data to use a template directly (zero LLM tokens, works in every mode).",
+ "detail": "A table submitted with problem_type 'auto' is read by the formulation engine, and no language model is available here (no ANTHROPIC_API_KEY is configured). Name the template (problem_type) and map the columns yourself (data_ref.mapping) to formulate without it.",
  "error_code": "NO_LLM_AVAILABLE", "stage": "formulating",
- "request_id": "35a1ea26-7bc2-40f0-81f2-759f3a7cd42d"}
+ "request_id": "0343803d-1848-4802-8bbd-5c11cab26f37"}
+```
+```http
+HTTP/1.1 422 Unprocessable Entity
+
+{"dataset_id": "341777ce257a4dc38e7ebc136dedcec1", "next": "POST /v1/formulate", "llm_available": false,
+ "type": "https://qopt.dev/errors/CONFIRMATION_REQUIRED",
+ "title": "The formulation must be confirmed before it is solved", "status": 422,
+ "detail": "problem_type 'auto' cannot route an uploaded table on its own: a table becomes a model only through the formulation engine, and its restatement has to be confirmed before anything is solved. POST /v1/formulate with this problem_text and data_ref, check the restatement and review it returns, then send its trace back here as confirmed_trace. Or name the template (problem_type) and map the columns yourself (data_ref.mapping).",
+ "error_code": "CONFIRMATION_REQUIRED", "stage": null,
+ "request_id": "8ab22ab7-8090-41cf-bda3-606dc807fe95"}
 ```
 
 ---
@@ -1283,8 +1456,10 @@ restarts, tabu reads or simulated-bifurcation replicas actually used), `shots`, 
   defensively: ignore keys you do not know.
 - The model carries its own `ir_version` (currently `"1.1"` — v1.1 added the optional
   `integer_variables` list), versioned independently of the HTTP API.
-- On the LLM path, `formulation.prompt_version` (currently `"FORMULATOR_V2"`) records which prompt
-  produced the model, so a formulation can be reproduced and diffed after a prompt revision.
+- On the LLM path, `formulation.prompt_version` (currently `"FORMULATOR_V4"`) records which prompt
+  produced the model, so a formulation can be reproduced and diffed after a prompt revision. A
+  `confirmed_trace` is accepted only under the prompt version that produced it: after a revision,
+  formulate again (`FORMULATION_INVALID`, issue code `TRACE_VERSION`).
 - `error_code` values are stable. Titles and `detail` prose are not — never match on them.
 - This document is the contract. `/openapi.json` is generated and is a convenience, not the source of
   truth; in particular it does not enumerate the `401`/`403`/`404`/`409`/`429`/`5xx` responses that

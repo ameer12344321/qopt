@@ -361,6 +361,8 @@ def postprocess(
         "certificate": certificate,
         "baseline_method": base.method,
         "baseline_objective": baseline_objective,
+        # how long the classical baseline took to find its answer (not the solver)
+        "baseline_wall_ms": int(base.wall_ms),
         "gap_vs_baseline": gap,
         "gap_vs_baseline_pct": gap_pct,
         "optimal_objective": optimal_objective,

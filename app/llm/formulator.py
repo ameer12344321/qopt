@@ -1,33 +1,19 @@
-"""Stage 2 FORMULATE — the strict-tool LLM path, the template fast path and
-the shared lowering step (SPEC section 3 stage 2, 4.2, 4.3).
+"""Stage 2 FORMULATE — the traced LLM path, the template fast path and the
+shared lowering step (SPEC section 3 stage 2, 4.2, 4.3).
 
-* ``build_emit_formulation_tool()`` — the ``emit_formulation`` strict tool.
-  Its ``input_schema`` is derived from ``Formulation.model_json_schema()``
-  and then made strict-tool-safe HERE (never in ``app/ir``):
-
-  - the root is wrapped as ``{"type": "object", "properties": {"formulation":
-    <union>}, "required": ["formulation"], "additionalProperties": false}``
-    because the SDK's ``ToolParam.input_schema`` typed form requires a root
-    ``type: "object"`` (a bare ``oneOf`` root is not an object schema);
-  - ``oneOf`` becomes ``anyOf`` (the supported combinator), the OpenAPI-only
-    ``discriminator`` block is dropped, ``const`` becomes a one-value ``enum``;
-  - keywords the API's structured-output grammar does not support
-    (``minimum``, ``exclusiveMinimum``, ``maximum``, ``multipleOf``,
-    ``minLength``, ``maxLength``, ``pattern``, ``maxItems``, ``minItems`` > 1,
-    ``default``) are removed from the wire schema and folded into the node's
-    ``description`` as a prose hint — the same policy the SDK's own
-    ``lib/_parse/_transform.py`` applies to ``output_format`` schemas.  Every
-    removed constraint is still enforced by pydantic when the response is
-    validated, and a violation feeds the repair loop as ``SCHEMA_ERROR``.
-
-* ``formulate()`` — one forced strict-tool call, pydantic parse, template
-  lowering / generic ``to_ir``, ``validate_ir``; on failure exactly ONE repair
-  round (assistant ``tool_use`` turn + user ``tool_result`` with
-  ``is_error: true`` carrying ``[{code, path, message}]``); a second failure
-  raises ``FormulationInvalidError`` with the list.
+* ``formulate_traced()`` — the formulation engine (FORMULATOR_V4): one forced
+  call of the strict ``emit_formulation`` tool (``app/llm/trace.py``) with
+  the customer's text and a summary of their uploaded table, then the
+  server-side checks (``app/llm/trace_checks.py``); on failure exactly ONE
+  repair round (assistant ``tool_use`` turn + user ``tool_result`` with
+  ``is_error: true`` carrying ``[{code, path, message}]``); a second
+  failure raises ``FormulationInvalidError`` with the list.  It returns the
+  checked trace; ``app/services/traced.py`` lowers it.
 
 * ``formulate_from_template()`` — the zero-token fast path.
-* ``lower_formulation()`` — shared by the LLM, template and offline paths.
+* ``parse_formulation()`` / ``lower_formulation()`` — the typed template and
+  generic formulations, shared by the template, generic, offline and traced
+  paths.
 """
 
 from __future__ import annotations
@@ -54,21 +40,18 @@ from app.llm.client import (
     find_tool_use,
     zero_usage,
 )
-from app.llm.prompts import PROMPT_VERSION, build_formulator_system_blocks
+from app.llm.prompts import (
+    build_formulator_system_blocks,
+    render_formulator_user_message,
+)
+from app.llm.trace import (
+    TOOL_NAME,
+    TracedFormulation,
+    build_emit_formulation_tool,
+    parse_trace,
+)
+from app.llm.trace_checks import TraceContext, check_trace
 from app.templates.registry import TEMPLATE_IDS, get_template
-
-TOOL_NAME = "emit_formulation"
-TOOL_DESCRIPTION = (
-    "Emit the structured optimization formulation for the user's problem. "
-    "Prefer a template kind (tsp, knapsack, maxcut, portfolio, scheduling) with "
-    "the data extracted from the text; use kind 'generic' (a full binary "
-    "quadratic model) only when no template fits."
-)
-UNION_DESCRIPTION = (
-    "The formulation: either one template instance (kind tsp | knapsack | "
-    "maxcut | portfolio | scheduling with that template's data) or a generic "
-    "binary quadratic model (kind generic)."
-)
 
 #: Issue code for failures caught by pydantic before the semantic lint runs.
 SCHEMA_ERROR = "SCHEMA_ERROR"
@@ -96,116 +79,22 @@ class FormulationOutcome:
     assumptions: list[str] = field(default_factory=list)
     usage: dict[str, int] = field(default_factory=zero_usage)
     warnings: list[str] = field(default_factory=list)
+    #: the traced route only: the ConfirmedTrace (JSON) and its review
+    trace: Optional[dict[str, Any]] = None
+    review: Optional[dict[str, Any]] = None
 
     @property
     def kind(self) -> str:
         return str(getattr(self.formulation, "kind", self.ir.problem_type))
 
 
-# ---------------------------------------------------------------------------
-# strict tool schema
-# ---------------------------------------------------------------------------
+@dataclass
+class TracedLlmResult:
+    """What the formulation engine returned, after the checks passed."""
 
-_SUPPORTED_STRING_FORMATS = {
-    "date-time", "time", "date", "duration", "email", "hostname", "uri",
-    "ipv4", "ipv6", "uuid",
-}
-
-
-def _strict_node(node: Any) -> Any:
-    """Rewrite one JSON-schema node into the strict-tool vocabulary.
-    Mirrors the SDK's ``transform_schema`` policy (see module docstring)."""
-    if not isinstance(node, dict):
-        return node
-    src = dict(node)
-    out: dict[str, Any] = {}
-
-    defs = src.pop("$defs", None)
-    if defs is not None:
-        out["$defs"] = {name: _strict_node(sub) for name, sub in defs.items()}
-
-    ref = src.pop("$ref", None)
-    if ref is not None:
-        out["$ref"] = ref
-        return out
-
-    src.pop("discriminator", None)  # OpenAPI-only; not a validation keyword
-    src.pop("default", None)  # strict tools always supply every field
-
-    type_ = src.pop("type", None)
-    combinator_seen = False
-    for comb in ("anyOf", "oneOf", "allOf"):
-        variants = src.pop(comb, None)
-        if isinstance(variants, list):
-            key = "allOf" if comb == "allOf" else "anyOf"
-            out.setdefault(key, []).extend(_strict_node(v) for v in variants)
-            combinator_seen = True
-    if not combinator_seen:
-        if type_ is None:
-            raise ValueError("schema node needs a 'type' or a combinator")
-        out["type"] = type_
-
-    enum = src.pop("enum", None)
-    if isinstance(enum, list):
-        out["enum"] = enum
-    if "const" in src:
-        const = src.pop("const")
-        out.setdefault("enum", [const])
-
-    for key in ("description", "title"):
-        if key in src:
-            out[key] = src.pop(key)
-
-    if type_ == "object":
-        props = src.pop("properties", {}) or {}
-        out["properties"] = {k: _strict_node(v) for k, v in props.items()}
-        src.pop("additionalProperties", None)
-        src.pop("required", None)
-        out["additionalProperties"] = False
-        out["required"] = list(out["properties"].keys())
-    elif type_ == "string":
-        fmt = src.pop("format", None)
-        if fmt in _SUPPORTED_STRING_FORMATS:
-            out["format"] = fmt
-        elif fmt:
-            src["format"] = fmt
-    elif type_ == "array":
-        items = src.pop("items", None)
-        if items is not None:
-            out["items"] = _strict_node(items)
-        min_items = src.pop("minItems", None)
-        if min_items in (0, 1):
-            out["minItems"] = min_items
-        elif min_items is not None:
-            src["minItems"] = min_items
-
-    if src:  # unsupported constraints -> prose hint the model can follow
-        hint = "{" + ", ".join(f"{k}: {v}" for k, v in src.items()) + "}"
-        desc = out.get("description")
-        out["description"] = f"{desc}\n\n{hint}" if desc else hint
-    return out
-
-
-def build_emit_formulation_tool() -> dict[str, Any]:
-    """The ``emit_formulation`` strict tool (pure; safe to call per request)."""
-    schema = Formulation.model_json_schema()
-    defs = schema.pop("$defs", {}) or {}
-    union = _strict_node(schema)
-    union["description"] = UNION_DESCRIPTION
-    input_schema: dict[str, Any] = {
-        "type": "object",
-        "description": "Container for the single formulation object.",
-        "properties": {"formulation": union},
-        "required": ["formulation"],
-        "additionalProperties": False,
-        "$defs": {name: _strict_node(sub) for name, sub in defs.items()},
-    }
-    return {
-        "name": TOOL_NAME,
-        "description": TOOL_DESCRIPTION,
-        "strict": True,
-        "input_schema": input_schema,
-    }
+    trace: TracedFormulation
+    usage: dict[str, int] = field(default_factory=zero_usage)
+    warnings: list[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -330,18 +219,6 @@ def formulate_from_template(problem_type: str, data: Any) -> FormulationOutcome:
 # ---------------------------------------------------------------------------
 
 
-def _user_message(problem_text: str, partial_data: Optional[dict[str, Any]]) -> str:
-    text = problem_text.strip()
-    if partial_data:
-        text += (
-            "\n\ndataset (authoritative; these are the customer's own numbers - use "
-            "them verbatim and do not invent, round, rescale, reorder or drop any "
-            "value, and do not add entries that are not here):\n"
-            + json.dumps(partial_data, sort_keys=True, default=str)
-        )
-    return text
-
-
 def _block_id(block: Any) -> Optional[str]:
     if block is None:
         return None
@@ -378,38 +255,41 @@ def _as_llm_client(client: Any, settings: Settings) -> LlmClient:
     return LlmClient(settings, client=client)
 
 
-def formulate(
-    problem_text: str,
-    partial_data: Optional[dict[str, Any]] = None,
+def formulate_traced(
+    ctx: TraceContext,
     *,
     settings: Optional[Settings] = None,
     client: Any = None,
-) -> FormulationOutcome:
-    """The LLM formulation path (SPEC 3 stage 2 route 2).
+) -> TracedLlmResult:
+    """The formulation engine (SPEC 3 stage 2, FORMULATOR_V4).
 
-    ``client`` may be an ``LlmClient`` or a raw SDK-like object exposing
-    ``messages.create`` (tests inject a fake).  Any ``QoptError`` raised
-    carries the tokens consumed so far in ``.usage`` so failed jobs can still
-    be metered.
+    ``ctx`` carries the customer's text (canonical form) and the uploaded
+    table's columns, entity index and sample rows.  One forced strict-tool
+    call; the answer is parsed and put through ``check_trace``; a rejected
+    answer gets exactly one repair round.  ``client`` may be an ``LlmClient``
+    or a raw SDK-like object exposing ``messages.create`` (tests inject a
+    fake).  Any ``QoptError`` raised carries the tokens consumed so far in
+    ``.usage`` so a failed formulation is still metered.
     """
     settings = settings if settings is not None else get_settings()
-    if not isinstance(problem_text, str) or not problem_text.strip():
+    if not isinstance(ctx.text, str) or not ctx.text.strip():
         raise ValidationApiError(
             "problem_text is required for free-text formulation", stage="formulating"
         )
     llm = _as_llm_client(client, settings)
     if not llm.is_available():
         raise NoLlmAvailableError(
-            "No ANTHROPIC_API_KEY is configured, so free-text formulation is "
-            "unavailable; submit problem_type + data to use a template directly "
-            "(zero LLM tokens), or use offline mode.",
+            "No ANTHROPIC_API_KEY is configured, so the formulation engine cannot read "
+            "free text here. Name the template and map the table's columns yourself "
+            "(problem_type + data_ref.mapping), or submit problem_type + data "
+            "(zero LLM tokens).",
             stage="formulating",
             details={"supported_types": list(TEMPLATE_IDS)},
         )
 
     tool = build_emit_formulation_tool()
     system_blocks = build_formulator_system_blocks()
-    user_text = _user_message(problem_text, partial_data)
+    user_text = render_formulator_user_message(ctx)
     messages: list[dict[str, Any]] = [{"role": "user", "content": user_text}]
     total = zero_usage()
     warnings: list[str] = []
@@ -429,41 +309,31 @@ def formulate(
             raise
         total = add_usage(total, usage)
         try:
-            formulation = parse_formulation(tool_input)
-            ir = lower_formulation(
-                formulation, source="llm", prompt_version=PROMPT_VERSION
-            )
+            trace = parse_trace(tool_input)
+            issues = check_trace(trace, ctx)
         except FormulationInvalidError as exc:
             issues = list(exc.errors or [])
-            if attempt >= MAX_REPAIR_ROUNDS:
-                final = FormulationInvalidError(
-                    "The formulation failed validation again after one repair "
-                    f"round ({len(issues)} issue(s)); rephrase the problem or submit "
-                    "problem_type + data.",
-                    stage="formulating",
-                    errors=issues,
-                    details={"repair_rounds": MAX_REPAIR_ROUNDS},
-                )
-                final.usage = dict(total)  # type: ignore[attr-defined]
-                raise final from None
-            warnings.append(
-                f"formulation failed validation ({len(issues)} issue(s)); "
-                "one repair round was used"
+        if not issues:
+            return TracedLlmResult(trace=trace, usage=total, warnings=warnings)
+        if attempt >= MAX_REPAIR_ROUNDS:
+            final = FormulationInvalidError(
+                "The formulation failed the checks again after one repair round "
+                f"({len(issues)} issue(s)). Rephrase the request, or name the template "
+                "and map the table's columns yourself.",
+                stage="formulating",
+                errors=issues,
+                details={"repair_rounds": MAX_REPAIR_ROUNDS},
             )
-            block = find_tool_use(raw, TOOL_NAME)
-            tool_use_id = str(_block_id(block) or "toolu_repair")
-            messages = messages + [
-                assistant_turn_from_response(raw),
-                _tool_result_turn(tool_use_id, issues),
-            ]
-            continue
-        return FormulationOutcome(
-            formulation=formulation,
-            ir=ir,
-            source="llm",
-            prompt_version=PROMPT_VERSION,
-            assumptions=list(ir.assumptions),
-            usage=total,
-            warnings=warnings,
+            final.usage = dict(total)  # type: ignore[attr-defined]
+            raise final from None
+        warnings.append(
+            f"formulation failed the checks ({len(issues)} issue(s)); "
+            "one repair round was used"
         )
+        block = find_tool_use(raw, TOOL_NAME)
+        tool_use_id = str(_block_id(block) or "toolu_repair")
+        messages = messages + [
+            assistant_turn_from_response(raw),
+            _tool_result_turn(tool_use_id, issues),
+        ]
     raise AssertionError("unreachable")  # pragma: no cover

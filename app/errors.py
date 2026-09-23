@@ -206,6 +206,31 @@ class ObjectiveMismatchError(QoptError):
     title = "Stated objective does not match the model"
 
 
+class ConfirmationRequiredError(QoptError):
+    """``problem_type: "auto"`` with an uploaded table and no confirmed trace.
+
+    A table only becomes a model through the formulation engine
+    (FORMULATOR_V4), and the customer has to confirm the engine's restatement
+    before anything is solved: ``POST /v1/formulate`` returns it, and the same
+    trace is sent back to ``POST /v1/jobs`` as ``confirmed_trace``.  Solving
+    first and confirming never is exactly what this refuses.
+    """
+
+    error_code = "CONFIRMATION_REQUIRED"
+    http_status = 422
+    title = "The formulation must be confirmed before it is solved"
+
+
+class FormulationNeedsAnswerError(QoptError):
+    """The confirmed trace still carries a blocking open question: an answer
+    that would change which solutions are allowed, or which one is best, is
+    missing.  ``details.blocking_questions`` lists them."""
+
+    error_code = "FORMULATION_NEEDS_ANSWER"
+    http_status = 422
+    title = "The formulation is waiting for an answer"
+
+
 class ProblemTooLargeForTierError(QoptError):
     """422 when a model is bigger than a real capacity limit.
 
@@ -292,6 +317,8 @@ ERROR_CLASSES: dict[str, type[QoptError]] = {
         NoLlmAvailableError,
         DatasetInvalidError,
         ObjectiveMismatchError,
+        ConfirmationRequiredError,
+        FormulationNeedsAnswerError,
         ProblemTooLargeForTierError,
         RateLimitedError,
         QuotaExceededError,

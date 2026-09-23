@@ -98,7 +98,7 @@ tool well before that.
 `distance_matrix` must be square and match the length of `cities`. Row `i`, column `j` is the cost of
 going from `cities[i]` to `cities[j]`.
 
-### Example prompt (LLM or offline free-text path)
+### Example request text
 
 > Our delivery van starts in Kuala Lumpur and must visit Seremban, Melaka, Johor Bahru and Kuantan
 > exactly once each before returning to Kuala Lumpur. Road distances in km: Kuala Lumpur-Seremban 65,
@@ -212,7 +212,7 @@ shortlist under one hard constraint. **Where it does not:** multiple simultaneou
 }
 ```
 
-### Example prompt
+### Example request text
 
 > A courier van leaving Port Klang has 100 kg of spare capacity. Candidate shipments (weight, value):
 > electronic components 25 kg worth RM 650, frozen durian 35 kg worth RM 550, palm oil samples 30 kg
@@ -322,7 +322,7 @@ terms at all.
 `u` and `v` must both appear in `nodes`. `weight` defaults to `1.0`, so an unweighted graph can omit
 it. Edges are undirected and each cut edge counts once; self-loops are ignored.
 
-### Example prompt
+### Example request text
 
 > Split our five data centres — Cyberjaya, Bangsar, Shah Alam, Putrajaya and Klang — into two groups
 > so that the total capacity of links running between the two groups is as large as possible. Link
@@ -439,7 +439,7 @@ much* of each.
 `budget_k` must satisfy `1 ≤ k < n`. `risk_aversion` defaults to `0.5`; the objective is
 `Σ return − risk_aversion · variance`.
 
-### Example prompt
+### Example request text
 
 > Pick exactly 2 of these 4 funds for the pension mandate. Expected annual returns: Malayan Banking
 > Fund 0.08, Klang Valley REIT 0.06, Borneo Plantation Trust 0.11, Penang Tech Growth Fund 0.14.
@@ -596,7 +596,7 @@ Slots are zero-indexed integers in `[0, n_slots)`. `conflicts` is an optional li
 `[task_name, task_name]` pairs that **should** not land in the same slot — a strong preference the
 model pays a heavy penalty to honour, not a hard constraint (see the box above).
 
-### Example prompt
+### Example request text
 
 > Assign four warehouse activities to 3 morning slots (slot 0, slot 1 and slot 2). Forklift
 > certification can run in slot 0, 1 or 2; the warehouse stocktake in slot 0 or 1; cold room
