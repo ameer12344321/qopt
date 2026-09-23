@@ -232,7 +232,17 @@ def test_entry_point_shape_and_json():
                for c in d["solution"]["checks"])
     assert d["solution"]["feasible"] is all(c["satisfied"] for c in d["solution"]["checks"])
     assert set(d["quality"]) == {"certificate", "baseline_method", "baseline_objective", "baseline_wall_ms", "gap_vs_baseline",
-                                 "gap_vs_baseline_pct", "optimal_objective", "baseline_feasible", "solver_feasible"}
+                                 "gap_vs_baseline_pct", "optimal_objective", "baseline_feasible", "solver_feasible",
+                                 # the exact classical reference (none handed in here) and the QUBO path's own answer
+                                 "reference", "gap_vs_exact", "gap_vs_exact_pct", "optimality_gap_bound",
+                                 "optimality_gap_bound_pct", "solver_objective", "solver_gap_vs_exact",
+                                 "solver_gap_vs_exact_pct"}
+    assert d["quality"]["reference"] == {"method": None, "status": "skipped", "objective": None, "bound": None,
+                                         "time_s": None, "reason": "no exact reference was run for this result"}
+    assert all(d["quality"][k] is None for k in ("gap_vs_exact", "gap_vs_exact_pct", "optimality_gap_bound",
+                                                 "optimality_gap_bound_pct", "solver_gap_vs_exact",
+                                                 "solver_gap_vs_exact_pct"))
+    assert d["quality"]["solver_objective"] == 7.0  # the solver's own answer, original sense
     assert set(d["timings"]) == {"baseline_wall_ms", "postprocess_wall_ms"}
     assert set(d["kpis"]["baseline_comparison"]) == {"baseline_objective", "solution_objective", "improvement_pct"}
     assert d["solution"]["domain"] == {"selected": ["a", "b"], "assignments": {"a": 1, "b": 1, "c": 0}}

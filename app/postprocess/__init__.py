@@ -12,14 +12,21 @@ Order of the algorithm (each step is a module):
 4. ranking fallback — least-violating by (count, magnitude, objective).
 5. ``baseline``    — IR-space enumeration when small, else template baseline +
                      local search; audited before any swap-in.
-6. certificate     — "optimal" only by rule (a) or (b); ``certificate_hint``
+6. ``reference``   — the exact classical reference the pipeline computed from
+                     the IR before compiling: re-audited, voided when an
+                     audited answer contradicts it, swapped in when strictly
+                     better.
+7. certificate     — "optimal" only by rule (a) or (b), rule (b) covering the
+                     exact references (enumeration, knapsack DP, Held-Karp);
+                     "optimal_milp" for a HiGHS proof, "bounded" for a
+                     time-limited reference with a bound; ``certificate_hint``
                      is never read.
-7. sense           — computed minimize-normalized, re-negated at this boundary.
+8. sense           — computed minimize-normalized, re-negated at this boundary.
 
 Entry point::
 
     postprocess(ir, compiled, solve_result, *, template=None, data=None,
-                budget_s, seed=None, settings=None) -> PostprocessResult
+                budget_s, seed=None, settings=None, reference=None) -> PostprocessResult
 """
 
 from __future__ import annotations
@@ -27,7 +34,7 @@ from __future__ import annotations
 import copy
 import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Any, Optional
 
@@ -55,14 +62,31 @@ from app.postprocess.feasibility import (
     constraint_checks,
     ranking_key,
 )
+from app.postprocess.reference import (
+    STATUS_ERROR,
+    STATUS_INFEASIBLE,
+    STATUS_PROVEN,
+    STATUS_TIME_LIMIT,
+    ReferenceResult,
+    json_number,
+    quality_block,
+    run_reference,
+)
 from app.postprocess.repair import TOP_K, RepairOutcome, repair_candidate
 
 SOURCE_SOLVER = "solver"
 SOURCE_REPAIRED = "repaired_solver"
 SOURCE_BASELINE = "classical_baseline"
+SOURCE_REFERENCE = "exact_reference"
 
 #: strict-improvement threshold for a baseline swap-in (minimize-normalized)
 SWAP_IN_EPS = Fraction(1, 10**12)
+
+#: a HiGHS run stopped by the clock is not reproducible (SPEC section 1): say so
+RERUN_WARNING = (
+    "the exact reference stopped at its time limit before proving optimality; its "
+    "incumbent and bound depend on machine speed, so a rerun can report different figures"
+)
 
 
 @dataclass
@@ -81,6 +105,7 @@ class PostprocessResult:
     candidate: Optional[Candidate] = field(default=None, repr=False, compare=False)
     baseline: Optional[BaselineResult] = field(default=None, repr=False, compare=False)
     candidates: list[Candidate] = field(default_factory=list, repr=False, compare=False)
+    reference: Optional[ReferenceResult] = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -100,6 +125,65 @@ def _report_sign(ir: IR) -> int:
 
 def _float(value: Optional[Fraction], sign: int = 1) -> Optional[float]:
     return None if value is None else float(sign * value)
+
+
+def _worse_by(
+    value: Optional[Fraction], against: Optional[Fraction], against_reported: Optional[float]
+) -> tuple[Optional[float], Optional[float]]:
+    """(gap, gap_pct): how much WORSE ``value`` is than ``against``.  Both are
+    minimize-normalized, so a positive gap means worse in either sense and 0
+    means equal; the relative form divides by ``|against|`` in the reported
+    sense when that exceeds 1e-9."""
+    if value is None or against is None:
+        return None, None
+    gap = float(value - against)
+    pct = None
+    if against_reported is not None and abs(against_reported) > 1e-9:
+        pct = 100.0 * gap / abs(against_reported)
+    return json_number(gap), json_number(pct)
+
+
+def _void_reference(ref: ReferenceResult, why: str, warnings: list[str]) -> ReferenceResult:
+    warnings.append(f"exact reference discarded: {why}")
+    return replace(
+        ref, status=STATUS_ERROR, assignments=None, objective=None, bound=None,
+        reason=f"discarded: {why}",
+    )
+
+
+def _check_reference(
+    ir: IR,
+    reference: ReferenceResult,
+    snap: int,
+    best_known: Optional[Fraction],
+    warnings: list[str],
+) -> tuple[ReferenceResult, Optional[Fraction]]:
+    """Re-audit the reference with this call's snapping rule, like every
+    baseline and repair, and void it when an audited answer contradicts it.
+    Returns (the reference as reported, its usable objective or None).
+    ``best_known`` is the best audited-feasible objective already in hand."""
+    ref = replace(reference, warnings=list(reference.warnings))
+    warnings.extend(ref.warnings)
+    if ref.snap_max_denom is not None and int(ref.snap_max_denom) != snap:
+        return _void_reference(ref, "it was computed under a different coefficient-snapping rule", warnings), None
+    objective: Optional[Fraction] = None
+    if ref.assignments is not None and ref.objective is not None:
+        if not audit_exact(ir, ref.assignments, snap)["feasible"]:
+            return _void_reference(ref, "its answer did not re-pass the feasibility audit", warnings), None
+        objective = objective_of(ir, ref.assignments, snap)
+        if objective != ref.objective:
+            return _void_reference(ref, "its objective did not recompute to the stated value", warnings), None
+    if best_known is not None:
+        if ref.status == STATUS_INFEASIBLE:
+            return _void_reference(
+                ref, "it reported the model infeasible, but an audited feasible answer exists", warnings
+            ), None
+        if ref.status == STATUS_PROVEN and objective is not None and best_known < objective - SWAP_IN_EPS:
+            return _void_reference(ref, "an audited answer scored better than its proven optimum", warnings), None
+        if ref.bound is not None and best_known < ref.bound - SWAP_IN_EPS:
+            warnings.append("exact reference: its bound lies above an audited answer and was dropped")
+            ref = replace(ref, bound=None)
+    return ref, objective
 
 
 def _domain(
@@ -167,13 +251,18 @@ def postprocess(
     budget_s: float,
     seed: Optional[int] = None,
     settings: Any = None,
+    reference: Optional[ReferenceResult] = None,
 ) -> PostprocessResult:
-    """Decode -> audit -> repair -> rank -> baseline -> certificate -> sense.
+    """Decode -> audit -> repair -> rank -> baseline -> reference ->
+    certificate -> sense.
 
     ``ir`` is the validated, minimize-normalized IR the model was compiled
     from; ``compiled`` the ``CompiledModel``; ``solve_result`` the
     ``SolveResult``.  ``template``/``data`` enable the domain decode, KPIs
-    and the template baseline (generic listings otherwise).
+    and the template baseline (generic listings otherwise).  ``reference``
+    is the exact classical reference the pipeline ran on the same IR
+    (``run_reference``); without one, nothing below changes except that the
+    reference fields report "not run".
     """
     t0 = time.perf_counter()
     if settings is None:
@@ -255,6 +344,9 @@ def postprocess(
             )
 
     solver_feasible = bool(chosen is not None and chosen.feasible)
+    # the QUBO path's own best feasible answer, before any swap-in: reported
+    # as solver_objective so the benchmark stays visible whatever is returned
+    solver_objective = chosen.objective if solver_feasible else None
 
     # 5 — classical baseline (always), audited before any swap-in
     base = run_baseline(
@@ -312,13 +404,68 @@ def postprocess(
         source = SOURCE_SOLVER
         warnings.append("no solver sample and no baseline candidate; the all-zero assignment is reported")
 
+    # 6 — the exact classical reference: audited like the baseline, voided when
+    # an audited answer contradicts it, swapped in when strictly better (or when
+    # the answer so far failed the audit).  A failure here never loses the
+    # answer: everything is restored and the result is reported without it.
+    ref: Optional[ReferenceResult] = None
+    ref_objective: Optional[Fraction] = None
+    if reference is not None:
+        saved = (dict(final_assign), final_obj, final_feasible, list(final_violations),
+                 source, repair_applied, list(repair_log), len(warnings))
+        try:
+            known = [
+                v for v in (
+                    final_obj if final_feasible else None,
+                    solver_objective,
+                    base.objective if base.feasible else None,
+                ) if v is not None
+            ]
+            ref, ref_objective = _check_reference(
+                ir, reference, snap, min(known) if known else None, warnings
+            )
+            if ref_objective is not None and ref.assignments is not None and (
+                not final_feasible or ref_objective < final_obj - SWAP_IN_EPS
+            ):
+                reason = (
+                    "the returned answer failed the feasibility audit"
+                    if not final_feasible
+                    else "it is strictly better on the true objective"
+                )
+                final_assign = dict(ref.assignments)
+                final_obj = ref_objective
+                final_feasible = True
+                final_violations = []
+                source = SOURCE_REFERENCE
+                repair_applied = False
+                repair_log = list(repair_log) + [
+                    {
+                        "action": "exact_reference_swap_in",
+                        "message": f"the exact classical reference ({ref.method}) replaced the returned answer: {reason}",
+                    }
+                ]
+                warnings.append(
+                    f"the exact classical reference ({ref.method}) replaced the returned answer because {reason}"
+                )
+            if ref.status == STATUS_TIME_LIMIT:
+                warnings.append(RERUN_WARNING)
+        except Exception as exc:  # noqa: BLE001 - the reference never sinks a job
+            (final_assign, final_obj, final_feasible, final_violations,
+             source, repair_applied, repair_log, n_warnings) = saved
+            del warnings[n_warnings:]
+            why = f"the exact reference could not be applied ({type(exc).__name__})"
+            ref = replace(reference, status=STATUS_ERROR, assignments=None, objective=None,
+                          bound=None, reason=why, warnings=[])
+            ref_objective = None
+            warnings.append(f"{why}; the answer is reported without it")
+
     if not final_feasible:
         warnings.append(
             f"the returned answer violates {len(final_violations)} constraint(s); "
             "see solution.violations"
         )
 
-    # 6 — certificate: rule (b) exhaustive IR-space confirmation, else rule (a)
+    # 7 — certificate: rule (b) exhaustive IR-space confirmation, else rule (a)
     certificate = "heuristic"
     if base.exhaustive:
         if (
@@ -337,8 +484,17 @@ def postprocess(
         and bool((getattr(compiled, "verification", None) or {}).get("separation_certified", False))
     ):
         certificate = "optimal"
+    # ... then the exact reference: rule (b) again for an exact-arithmetic proof
+    # (enumeration, knapsack DP, Held-Karp), "optimal_milp" for a HiGHS proof,
+    # "bounded" for a time-limited run that left a bound.  "heuristic" means
+    # nothing certified or bounded the returned answer.
+    if certificate == "heuristic" and final_feasible and ref is not None:
+        if ref.status == STATUS_PROVEN and ref_objective is not None and final_obj == ref_objective:
+            certificate = "optimal" if ref.exact_proof else "optimal_milp"
+        elif ref.status == STATUS_TIME_LIMIT and ref.bound is not None:
+            certificate = "bounded"
 
-    # 7 — sense: re-negate at the reporting boundary
+    # 8 — sense: re-negate at the reporting boundary
     sign = _report_sign(ir)
     objective_value = float(sign * final_obj)
     baseline_objective = _float(base.objective, sign) if base.feasible else None
@@ -349,6 +505,25 @@ def postprocess(
         if baseline_objective is not None and abs(baseline_objective) > 1e-9:
             gap_pct = 100.0 * gap / abs(baseline_objective)
     optimal_objective = _float(base.optimal_objective, sign)
+    if (
+        optimal_objective is None
+        and ref is not None
+        and ref.exact_proof
+        and ref.status == STATUS_PROVEN
+        and ref_objective is not None
+    ):
+        # reserved for exact-arithmetic proofs: a HiGHS optimum stays in
+        # quality.reference only
+        optimal_objective = _float(ref_objective, sign)
+    # the exact reference, in the original sense; every gap "positive = worse"
+    ref_bound = ref.bound if ref is not None else None
+    ref_reported = _float(ref_objective, sign)
+    final_for_gap = final_obj if final_feasible else None
+    gap_vs_exact, gap_vs_exact_pct = _worse_by(final_for_gap, ref_objective, ref_reported)
+    optimality_gap_bound, optimality_gap_bound_pct = _worse_by(
+        final_for_gap, ref_bound, _float(ref_bound, sign)
+    )
+    solver_gap_vs_exact, solver_gap_vs_exact_pct = _worse_by(solver_objective, ref_objective, ref_reported)
 
     domain = _domain(ir, final_assign, template, data, warnings, snap)
     kpis = _kpis(ir, domain, final_assign, objective_value, template, data, warnings)
@@ -368,6 +543,14 @@ def postprocess(
         "optimal_objective": optimal_objective,
         "baseline_feasible": bool(base.feasible),
         "solver_feasible": solver_feasible,
+        "reference": quality_block(ref if reference is not None else None, sign),
+        "gap_vs_exact": gap_vs_exact,
+        "gap_vs_exact_pct": gap_vs_exact_pct,
+        "optimality_gap_bound": optimality_gap_bound,
+        "optimality_gap_bound_pct": optimality_gap_bound_pct,
+        "solver_objective": json_number(_float(solver_objective, sign)),
+        "solver_gap_vs_exact": solver_gap_vs_exact,
+        "solver_gap_vs_exact_pct": solver_gap_vs_exact_pct,
     }
     solution = {
         "domain": domain,
@@ -399,6 +582,7 @@ def postprocess(
         candidate=chosen,
         baseline=base,
         candidates=candidates,
+        reference=ref,
     )
 
 
@@ -406,6 +590,7 @@ __all__ = [
     "EXHAUSTIVE_METHOD",
     "GENERIC_METHOD",
     "SOURCE_BASELINE",
+    "SOURCE_REFERENCE",
     "SOURCE_REPAIRED",
     "SOURCE_SOLVER",
     "TOP_K",
@@ -413,6 +598,7 @@ __all__ = [
     "Candidate",
     "ObjectiveIndex",
     "PostprocessResult",
+    "ReferenceResult",
     "RepairOutcome",
     "audit",
     "audit_exact",
@@ -424,4 +610,5 @@ __all__ = [
     "ranking_key",
     "repair_candidate",
     "run_baseline",
+    "run_reference",
 ]
