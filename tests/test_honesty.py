@@ -982,7 +982,7 @@ def test_h8_api_all_infeasible_job_succeeds_with_the_exact_notice(client, tenant
 
 def test_h8_api_llm_mode_prose_denying_infeasibility_still_gets_the_notice(llm_stack):
     client, tenants, set_client = llm_stack
-    set_client(fake_llm("Good news: every constraint is satisfied and the plan is ready."))
+    set_client(fake_llm("Good news: the solver says every constraint is satisfied and the plan is ready."))
     status, result = run_job(client, tenants["a"]["api_key"], {"problem_type": "generic", "problem_text": OBJECTIVE_TEXT["generic"],
                                                                   "data": CONTRADICTORY_GENERIC_PAYLOAD,
                                                                   "options": {"seed": 1}})
@@ -1047,19 +1047,19 @@ def test_h9_api_offline_every_mode_ends_with_the_caveat(client, tenants, options
 
 def test_h9_api_llm_mode_prose_without_caveat_still_ends_with_it(llm_stack):
     client, tenants, set_client = llm_stack
-    fake = fake_llm("Load Anchor and Bolt. This is the final answer; no disclaimer needed.")
+    fake = fake_llm("The solver chose Anchor and Bolt. This is the final answer; no disclaimer needed.")
     set_client(fake)
     status, result = run_job(client, tenants["a"]["api_key"], {"problem_type": "knapsack", "problem_text": OBJECTIVE_TEXT["knapsack"],
                                                                  "data": KNAPSACK_TOY, "options": {"seed": 2}})
     assert status["status"] == "succeeded", status
     assert fake.messages.calls, "the fake SDK was never called: the LLM path was not exercised"
     assert result["explanation"]["generated_by"] == "claude"
-    assert result["explanation"]["text"] == ("Load Anchor and Bolt. This is the final answer; no disclaimer needed.\n\n"
-                                             + check_result_caveat(result))
+    assert result["explanation"]["text"] == ("The solver chose Anchor and Bolt. This is the final answer; no "
+                                             "disclaimer needed.\n\n" + check_result_caveat(result))
     assert result["usage"]["llm_input_tokens"] == 11 and result["usage"]["llm_output_tokens"] == 7
     # the LLM explainer used to be plan-gated; every tenant reaches it now, and
     # the server-appended caveat survives on all of them
-    set_client(fake_llm("Load Anchor and Bolt. This is the final answer; no disclaimer needed."))
+    set_client(fake_llm("The solver chose Anchor and Bolt. This is the final answer; no disclaimer needed."))
     status_b, result_b = run_job(client, tenants["b"]["api_key"], {"problem_type": "knapsack", "problem_text": OBJECTIVE_TEXT["knapsack"],
                                                                    "data": KNAPSACK_TOY, "options": {"seed": 2}})
     assert status_b["status"] == "succeeded" and result_b["explanation"]["generated_by"] == "claude"
@@ -1118,6 +1118,8 @@ def test_h10_invented_number_discards_prose_and_uses_the_template_renderer_with_
     "The 2nd fund is x_2; 2 assets of 3.",
 ], ids=["plain", "0-4-decimals", "trailing-zeros", "thousands-sign", "ordinal-identifier"])
 def test_h10_payload_numbers_rendered_at_0_to_4_decimals_are_accepted(prose):
+    # every accepted explanation also says who produced the answer (EXPLAINER_V3)
+    prose = "The solver's answer. " + prose
     payload = {"solution": PAYLOAD_SOLUTION, "objective_value": 0.135, "kpis": PAYLOAD_KPIS, "quality": PAYLOAD_QUALITY,
                "violations": [], "feasible": True}
     assert numeral_post_check(prose, payload) == []
@@ -1221,17 +1223,21 @@ def test_h10_payload_numbers_glued_to_units_or_currency_are_accepted(text):
 @pytest.mark.parametrize("template_id, data", TEMPLATE_TOYS, ids=[t for t, _ in TEMPLATE_TOYS])
 def test_h10_real_renderer_prose_is_never_discarded(template_id, data):
     """The strongest false-positive test available: the deterministic renderers
-    are guaranteed to print only payload numbers, so ANY token flagged on their
-    output is a post-check false positive -- and would downgrade every LLM
-    explanation writing equally good prose."""
+    are guaranteed to print only payload numbers and to say who produced the
+    answer, so ANY token or attribution problem flagged on their output is a
+    post-check false positive -- and would downgrade every LLM explanation
+    writing equally good prose."""
     template, ir, compiled, solved, res = template_round_trip(template_id, data)
     payload = {"solution": res.solution, "objective_value": res.objective_value, "kpis": res.kpis,
                "quality": res.quality, "violations": res.solution["violations"], "feasible": res.solution["feasible"]}
-    template_prose = template.render_explanation(res.solution["domain"], res.kpis, res.quality)
+    # the renderer as the explainer calls it: told where the answer came from
+    flags = {SOURCE_FLAG: res.solution["source"], PRODUCED_BY_FLAG: res.solution["produced_by"],
+             SOLVER_FLAG: solved.backend}
+    template_prose = template.render_explanation({**res.solution["domain"], **flags}, res.kpis, res.quality)
     assert template_prose.strip()
     assert numeral_post_check(template_prose, payload) == [], template_prose
     generic_prose = render_generic(res.solution, res.objective_value, res.kpis, res.quality,
-                                   res.solution["violations"], res.solution["feasible"])
+                                   res.solution["violations"], res.solution["feasible"], solver=solved.backend)
     assert numeral_post_check(generic_prose, payload) == [], generic_prose
     # and prose in that same register survives the real explain() path
     out = _explain_llm_payload(template_prose, payload)
@@ -2196,7 +2202,7 @@ from app.llm.trace import parse_trace
 from app.llm.trace_checks import check_trace
 from app.llm.trace_lowering import lower_bundle, resolve_trace, trace_scope_warnings
 from app.services.pipeline import TEXT_SCOPE_WARNING
-from app.templates._common import AUDIT_FLAG
+from app.templates._common import AUDIT_FLAG, PRODUCED_BY_FLAG, SOLVER_FLAG, SOURCE_FLAG
 from tests.llm_fakes import RoutingMessages, make_ctx
 from tests.test_datasets_intake import upload as upload_table
 
@@ -2637,7 +2643,7 @@ def test_t1_residual_accepted_llm_prose_is_kept_behind_the_notice(tmp_path, monk
     pass survives.  What the server guarantees is that its own notice comes
     FIRST and the caveat LAST.  Pinned so a change in either direction is seen."""
     with traced_app(tmp_path, monkeypatch, key=True) as box:
-        box.messages.prose = "This load passed the feasibility audit and is certified optimal."
+        box.messages.prose = "The solver's load passed the feasibility audit and is certified optimal."
         ds = t_upload(box, "tight.csv", TIGHT_CSV)
         body = t_formulate(box, TIGHT_TEXT, ds, TIGHT_TRACE)
         status, result = t_solve(box, TIGHT_TEXT, ds, body["trace"], {"seed": 3})

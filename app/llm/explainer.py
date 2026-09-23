@@ -3,9 +3,13 @@
 * LLM path: one plain-text call given problem_text + the machine payload,
   then the **numeral post-check** — every number token in the prose must be
   present in the payload (solution + objective_value + kpis + quality +
-  violations) rendered at 0-4 decimal precisions; any miss discards the prose
-  and uses the template's deterministic renderer (or the generic renderer
-  when there is no template), with a warning.
+  violations + solver + attribution) rendered at 0-4 decimal precisions —
+  and the **attribution post-check** — the prose names the method that
+  produced the answer shown, gives the solver's own answer (or says it found
+  none) when a classical method's answer replaced it, and never says such a
+  copied answer "matches" anything.  Any miss discards the prose and uses the
+  template's deterministic renderer (or the generic renderer when there is no
+  template), with a warning.
 * Any exception anywhere -> deterministic renderer.  ``explain`` never raises.
 * The caveat is appended by code (never LLM-authored) and, when the solution
   is infeasible, the deterministic notice is prepended by code.  The caveat is
@@ -24,7 +28,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal, Optional
 
-from app.attribution import AUDIT_NOTE, NO_QUANTUM_HARDWARE
+from app.attribution import AUDIT_NOTE, NO_QUANTUM_HARDWARE, solver_label
 from app.attribution import job_caveat as build_job_caveat
 from app.config import Settings, get_settings
 from app.llm.client import LlmClient, zero_usage
@@ -220,6 +224,92 @@ def numeral_post_check(text: str, payload: Any) -> list[str]:
         if missing and token not in offending:
             offending.append(token)
     return offending
+
+
+# ---------------------------------------------------------------------------
+# attribution: the payload block and the post-check (EXPLAINER_V3)
+# ---------------------------------------------------------------------------
+
+_COPIED = ("classical_baseline", "exact_reference")
+_MATCH = re.compile(r"\bmatch(?:es|ed|ing)?\b", re.IGNORECASE)
+
+
+def attribution_payload(
+    solution: Any, objective_value: Any, quality: Any, solver: Optional[dict[str, Any]]
+) -> dict[str, Any]:
+    """Who produced the answer, gathered in one place for the model.  Every
+    number is a copy of a ``quality`` / ``objective_value`` number, so the
+    numeral post-check accepts nothing it did not accept before; the solver's
+    gap to the answer shown is the one that applies to where it came from."""
+    sol = solution if isinstance(solution, dict) else {}
+    q = quality if isinstance(quality, dict) else {}
+    ref = q.get("reference") if isinstance(q.get("reference"), dict) else {}
+    source = sol.get("source")
+    gap_key = {"classical_baseline": "solver_gap_vs_baseline", "exact_reference": "solver_gap_vs_exact"}.get(source)
+    return {
+        "source": source,
+        "produced_by": sol.get("produced_by"),
+        "solver_backend": (solver or {}).get("backend"),
+        "answer_shown_objective": objective_value,
+        "solver_objective": q.get("solver_objective"),
+        "solver_gap_vs_answer_shown": q.get(gap_key) if gap_key else None,
+        "solver_gap_vs_answer_shown_pct": q.get(gap_key + "_pct") if gap_key else None,
+        "baseline_objective": q.get("baseline_objective"),
+        "reference_method": ref.get("method") if ref.get("status") != "skipped" else None,
+        "reference_objective": ref.get("objective"),
+        "gap_vs_exact": q.get("gap_vs_exact"),
+        "gap_vs_exact_pct": q.get("gap_vs_exact_pct"),
+        "solver_gap_vs_exact": q.get("solver_gap_vs_exact"),
+        "solver_gap_vs_exact_pct": q.get("solver_gap_vs_exact_pct"),
+    }
+
+
+def _mentions_number(text: str, value: Any) -> bool:
+    wanted = _renderings(value)
+    return any(_normalize_token(tok) in wanted for tok, _ in _iter_number_tokens(text or ""))
+
+
+def attribution_post_check(text: str, payload: Any) -> list[str]:
+    """What LLM prose must say about who produced the answer.  Returns the
+    problems found; empty == pass.
+
+    * It names the producer: the solver (by name or as "the solver") when the
+      solver's own answer is shown, the classical baseline or the exact
+      reference when theirs is.
+    * When a classical method's answer replaced the solver's, it gives the
+      solver's own answer (a payload rendering of ``solver_objective``) or
+      says the solver found no feasible answer, and it never says "match".
+    Payloads that do not say where the answer came from are not judged."""
+    attribution = payload.get("attribution") if isinstance(payload, dict) else None
+    if not isinstance(attribution, dict):
+        return []
+    source = attribution.get("source")
+    low = (text or "").lower()
+    produced = str(attribution.get("produced_by") or "").lower()
+    problems: list[str] = []
+    if source == "classical_baseline":
+        if "baseline" not in low and not (produced and produced in low):
+            problems.append("it does not say that the classical baseline produced the answer shown")
+    elif source == "exact_reference":
+        if "reference" not in low and not (produced and produced in low):
+            problems.append("it does not say that the exact reference produced the answer shown")
+    elif source in ("solver", "repaired_solver"):
+        backend = attribution.get("solver_backend")
+        names = {"solver", produced.split(" + ")[0], str(backend or "").lower()}
+        if backend:
+            names.add(solver_label(backend).lower())
+        if not any(name and name in low for name in names):
+            problems.append("it does not name the solver that produced the answer shown")
+    if source in _COPIED:
+        own = attribution.get("solver_objective")
+        if _is_number(own):
+            if not _mentions_number(text, own):
+                problems.append("it does not give the solver's own answer")
+        elif "no feasible" not in low:
+            problems.append("it does not say that the solver found no feasible answer")
+        if _MATCH.search(text or ""):
+            problems.append('it says "match" about an answer copied from a classical method')
+    return problems
 
 
 # ---------------------------------------------------------------------------
@@ -474,6 +564,8 @@ def explain(
         "quality": quality,
         "violations": violations,
         "feasible": feasible if feasible is None else bool(feasible),
+        "solver": {"backend": backend, "device": _str_or_none(solver.get("device"))},
+        "attribution": attribution_payload(solution, objective_value, quality, solver),
     }
     body: Optional[str] = None
     generated_by: Literal["claude", "template"] = "template"
@@ -490,10 +582,16 @@ def explain(
                     stage="explaining",
                 )
                 offending = numeral_post_check(text, payload)
+                unattributed = attribution_post_check(text, payload) if text.strip() else []
                 if offending:
                     warnings.append(
                         "LLM explanation discarded: numbers not present in the "
                         "result payload: " + ", ".join(offending[:10])
+                    )
+                elif unattributed:
+                    warnings.append(
+                        "LLM explanation discarded: " + "; ".join(unattributed)
+                        + " (deterministic renderer used)"
                     )
                 elif not text.strip():
                     warnings.append("LLM explanation was empty; deterministic renderer used")

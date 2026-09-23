@@ -46,7 +46,7 @@ from app.llm.offline import (
 )
 from app.llm.prompts import (
     EXPLAINER_PROMPT_VERSION,
-    EXPLAINER_SYSTEM_V1,
+    EXPLAINER_SYSTEM_V3,
     FORMULATOR_SYSTEM_V4,
     PROMPT_VERSION,
     build_explainer_system_blocks,
@@ -103,7 +103,7 @@ __all__ = [
     "formulate_offline",
     "route_problem_type",
     "EXPLAINER_PROMPT_VERSION",
-    "EXPLAINER_SYSTEM_V1",
+    "EXPLAINER_SYSTEM_V3",
     "FORMULATOR_SYSTEM_V4",
     "PROMPT_VERSION",
     "build_explainer_system_blocks",

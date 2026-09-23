@@ -184,7 +184,7 @@ QOPT/
 │   ├── llm/
 │   │   ├── __init__.py             # Package marker
 │   │   ├── client.py               # ONLY module importing anthropic: lazy client, model from settings (default claude-opus-5), strict tool call + text call, prompt-cache cache_control on static system block, typed-exception retry chain, optional server-side fallbacks, token usage capture, is_available()
-│   │   ├── prompts.py              # Versioned prompt constants (FORMULATOR_SYSTEM_V4 verbatim + the generated <templates> catalogue, EXPLAINER_SYSTEM_V1) and the per-request user message (<problem_text>, <dataset_profile>, <entity_index>); version string stored on every job
+│   │   ├── prompts.py              # Versioned prompt constants (FORMULATOR_SYSTEM_V4 verbatim + the generated <templates> catalogue, EXPLAINER_SYSTEM_V3) and the per-request user message (<problem_text>, <dataset_profile>, <entity_index>); version string stored on every job
 │   │   ├── formulator.py           # Uploaded table + text → checked TracedFormulation via forced strict tool `emit_formulation` (formulate_traced); max-1-round repair loop feeding the check_trace issues back; zero-token template path; parse/lower of the Formulation union
 │   │   ├── trace.py                # TracedFormulation / ConfirmedTrace models = the `emit_formulation` tool schema; per-kind binding specs (MAPPING_SPECS + GENERIC_SPEC), the eleven side-constraint patterns, PATTERN_SUPPORT, PATTERN_MEANINGS
 │   │   ├── trace_checks.py         # check_trace: a trace against the text and the whole table (quotes, entities, numbers, coverage, columns, direction, patterns, references, restatement, units) → [{code, path, message}]
@@ -228,6 +228,8 @@ QOPT/
 │   ├── test_reference_dispatch.py  # Method order, the template-IR gate (side constraints and bonuses go to the converter), budget and refusals, containment, discarded answers
 │   ├── test_reference_postprocess.py # Swap-in as exact_reference, the four certificates, contradiction guards, rescue of an infeasible answer, unchanged without a reference
 │   ├── test_reference_prose.py     # H-16: a copied answer never "matches" its source; optimal_milp / bounded prose; the H-15 veto ignores a rescue
+│   ├── test_attribution.py         # Who produced the answer: produced_by, solver_gap_vs_baseline, a stub-sampler swap-in through the pipeline, the EXPLAINER_V3 attribution post-check, retired phrases absent from app/
+│   ├── caveat_check.py             # Independent checker of the per-job caveat (what ran, the producer, no other method), used by every caveat test
 │   ├── test_reference_pipeline.py  # Through run_job: the goldens (optimal; optimal_milp with Held-Karp off), the 1033 swap-in, tiny and hard budgets, determinism, strict JSON
 │   ├── test_postprocess.py         # Feasible-first decode; violations report correctness; each repair family on hand-built infeasible samples; baseline swap-in when classically better; certificate/gap math
 │   ├── test_formulator.py          # Formulator with a faked anthropic client (canned tool_use, rejected-then-repaired round, refusal stop_reason); FORMULATOR_V4 verbatim + <templates> catalogue, user message blocks; tokens metered; NO live API
@@ -468,9 +470,17 @@ answer the nearest-neighbour + 2-opt baseline replaced:
 > *"Computed on a classical computer, not on quantum hardware. In this job, simulated annealing (the annealer), a classical heuristic, ran on the CPU against the compiled QUBO; the classical nearest-neighbour + 2-opt baseline and the exact classical reference (Held-Karp) ran on the original model. The answer shown was produced by the classical nearest-neighbour + 2-opt baseline. Solutions are audited for feasibility; optimality is certified only where marked."*
 
 The deterministic renderers describe all four certificates exactly (`optimal_milp` as a
-floating-point proof, `bounded` with its proven bound). The LLM prompt (`EXPLAINER_V2`, pinned) tells
-the model to call anything but `optimal` a heuristic solution, so LLM prose under-describes
-`optimal_milp` and `bounded` — an under-claim, never an over-claim.
+floating-point proof, `bounded` with its proven bound), and every one of them opens its quality prose
+with the attribution: the method that produced the answer shown (`solution.produced_by`), the QUBO
+path's own best feasible answer with its gap to the answer shown (or that it found none), and how both
+compare with the exact reference; no sentence says an answer "matches" anything. The LLM prompt
+(`EXPLAINER_V3`, pinned; V2 had no attribution rule) gets the same facts gathered in an `attribution`
+block of its payload (source, producer, the solver's own answer and every gap, all copies of payload
+numbers) plus the `solver` block, and an **attribution post-check** discards prose that does not name
+the producer, or — when a classical method's answer replaced the solver's — does not give the solver's
+own answer (or say it found none), or says "match"; the deterministic renderer is used instead, with a
+warning. V3 still tells the model to call anything but `optimal` a heuristic solution, so LLM prose
+under-describes `optimal_milp` and `bounded` — an under-claim, never an over-claim.
 
 When `solution.feasible` is `false`, the backend also **prepends** a deterministic server-side notice
 (same mechanism as the caveat — never LLM-authored, cannot be forgotten; audit finding W-3):
@@ -1414,7 +1424,8 @@ Trigger: key unset, or `options.llm == "offline"`. Behavior:
 | `test_reference_milp.py` | IR → MILP on 320 random IRs (seed 42, ≤ 14 atoms, every constraint type, both-sign products of every kind, bounded integers, 101 infeasible) equals brute force exactly after the exact re-check, and every infeasible one reports infeasible; converter and MTZ agree with the fast paths; MTZ proves the TSP goldens; stubbed HiGHS statuses (model error, time limit with and without a point, fractional point) |
 | `test_reference_dispatch.py` | method order; a side constraint or a pair bonus sends a template model to the converter; the budget rule and every `skipped`; a real HiGHS time limit; containment of exceptions; wrong answers discarded with a warning |
 | `test_reference_postprocess.py` | swap-in as `exact_reference`; `optimal` / `optimal_milp` / `bounded`; contradiction guards; rescue of an infeasible answer; strict JSON; nothing changes without a reference |
-| `test_reference_prose.py` | H-16 (a copied answer never "matches" its source); `optimal_milp` and `bounded` prose; the H-15 veto ignores a rescue; payload numbers only |
+| `test_reference_prose.py` | H-16 (a copied answer never "matches" its source); attribution first (the producer, the QUBO path's own answer and its gap, both against the reference); `optimal_milp` and `bounded` prose; the H-15 veto ignores a rescue; payload numbers only |
+| `test_attribution.py` | `solution.produced_by` for every source; `solver_gap_vs_baseline`; a stub annealer (its `sampler_factory` hook) returning a known worse feasible answer, through the whole pipeline, for a baseline and a reference swap-in: the explanation gives the producer, the returned and the solver's own objective and the gap %, never "match", and the caveat names the producer; LLM prose that omits the source, the solver's own answer, or says "match" is discarded for the template renderer; the retired phrases occur nowhere in `app/` |
 | `test_reference_pipeline.py` | through `run_job`: the ten goldens report their proven optimum (`optimal`; `optimal_milp` with Held-Karp off); knapsack seed 42 returns 1033 while `solver_objective` keeps the QUBO path's own answer; tiny and hard budgets never claim optimality; the reference is not the compile witness; same seed twice = same result JSON apart from wall-clock fields; `JobResult` validates |
 | `test_postprocess.py` | feasible-first pick; violation ranking (not energy); each repair family **re-audited against all constraints** (a repair that fixes one_hot but breaks linear_le is rejected); baseline gated by the feasibility audit before swap-in; certificate downgrades to `heuristic` on an uncertified-penalty instance; maximize-sense reporting golden (portfolio: original-sense values, gap sign invariant); certificate/gap math |
 | `test_formulator.py` | faked anthropic client: the strict `emit_formulation` tool (TracedFormulation, only supported keywords), FORMULATOR_V4 installed verbatim and its worked example passing the tool schema and `check_trace`, the `<templates>` catalogue, exact `messages.create` kwargs, the user message blocks with dataset content escaped, rejected→repair→valid, second-failure error, refusal stop_reason, token metering |

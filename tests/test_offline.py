@@ -657,7 +657,7 @@ def _settings():
 def test_llm_explanation_with_only_payload_numbers_is_kept():
     template, solution, kpis, quality = knapsack_case()
     prose = (
-        f"Load the selected shipments for a total value of {kpis['total_value']:.0f} "
+        f"The solver's plan: load the selected shipments for a total value of {kpis['total_value']:.0f} "
         f"within the {kpis['capacity']:.0f} capacity."
     )
     fake = _TextClient(text=prose)

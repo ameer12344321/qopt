@@ -54,7 +54,7 @@ from app.llm import (
 )
 from app.llm.prompts import (
     EXPLAINER_PROMPT_VERSION,
-    EXPLAINER_SYSTEM_V1,
+    EXPLAINER_SYSTEM_V3,
     FORMULATOR_SYSTEM_V4,
     render_templates_catalogue,
     system_text,
@@ -206,8 +206,8 @@ def test_prompt_is_v4_and_its_blocks_are_static_and_cache_marked():
     assert blocks[1]["text"].startswith("<templates>") and blocks[1]["text"].endswith("</templates>")
     assert blocks == build_formulator_system_blocks()  # byte-stable (cache-friendly)
     assert PROMPT_VERSION == "FORMULATOR_V4"
-    # the explainer prompt did not change, and says so
-    assert EXPLAINER_PROMPT_VERSION == "EXPLAINER_V2"
+    # the explainer prompt changed on its own (attribution, V3), and says so
+    assert EXPLAINER_PROMPT_VERSION == "EXPLAINER_V3"
 
 
 def test_prompt_carries_the_rules_the_server_implements():
@@ -581,7 +581,8 @@ def test_lower_formulation_sets_provenance_and_merges_assumptions():
 
 
 # ---------------------------------------------------------------------------
-# 8. the explainer prompt (external audit finding H-15) -- unchanged by V4
+# 8. the explainer prompt (external audit finding H-15) -- kept in V3, which
+#    adds the attribution rules (tests/test_attribution.py)
 # ---------------------------------------------------------------------------
 
 # The exact V1 sentence the external evaluation flagged: it told the model to
@@ -591,21 +592,21 @@ V1_UNCONDITIONAL = "otherwise describe it as a heuristic solution that passed th
 
 
 def test_explainer_prompt_has_no_unconditional_audit_pass_instruction():
-    assert V1_UNCONDITIONAL not in EXPLAINER_SYSTEM_V1
+    assert V1_UNCONDITIONAL not in EXPLAINER_SYSTEM_V3
     # every audit-pass mention is either a conditional permission or a ban
-    for line in EXPLAINER_SYSTEM_V1.splitlines():
+    for line in EXPLAINER_SYSTEM_V3.splitlines():
         if "passed the feasibility audit" not in line:
             continue
         assert any(
             marker in line
             for marker in ("is true", "unless the payload states it", "NEVER", "never")
         ), line
-    assert "Never assert that an answer is feasible" in EXPLAINER_SYSTEM_V1
-    assert "leave the claim out" in EXPLAINER_SYSTEM_V1
+    assert "Never assert that an answer is feasible" in EXPLAINER_SYSTEM_V3
+    assert "leave the claim out" in EXPLAINER_SYSTEM_V3
 
 
 def test_explainer_prompt_keys_feasibility_on_the_payload_evidence():
-    text = EXPLAINER_SYSTEM_V1
+    text = EXPLAINER_SYSTEM_V3
     # the permission is gated on the audited outcome the payload carries
     assert "`feasible` is true and `violations` is empty -> you may say" in text
     # the infeasible branch is spelled out, and forbids the audit-pass claim
@@ -633,5 +634,5 @@ def test_explainer_prompt_and_template_renderer_agree_on_an_infeasible_answer():
     assert "passed the feasibility audit" in feasible
     # the prompt grants the same claim under the same condition, and bans it
     # under the other one
-    assert "`feasible` is true and `violations` is empty -> you may say" in EXPLAINER_SYSTEM_V1
-    assert "NEVER write that it passed the feasibility audit" in EXPLAINER_SYSTEM_V1
+    assert "`feasible` is true and `violations` is empty -> you may say" in EXPLAINER_SYSTEM_V3
+    assert "NEVER write that it passed the feasibility audit" in EXPLAINER_SYSTEM_V3

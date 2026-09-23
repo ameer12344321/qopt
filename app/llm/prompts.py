@@ -56,7 +56,11 @@ PROMPT_VERSION = "FORMULATOR_V4"
 #: passed the feasibility audit", unconditionally, which contradicted the
 #: server-prepended notice on infeasible answers.  The numeral post-check
 #: validates numbers, not claims, so the prompt itself has to carry the rule.
-EXPLAINER_PROMPT_VERSION = "EXPLAINER_V2"
+#: V3 adds attribution: the prose names the method that produced the answer
+#: shown, gives the solver's own answer when a classical method's replaced it,
+#: and compares both with the exact reference; ``attribution_post_check`` in
+#: app/llm/explainer.py rejects prose that leaves the source out.
+EXPLAINER_PROMPT_VERSION = "EXPLAINER_V3"
 
 CACHE_CONTROL: dict[str, str] = {"type": "ephemeral"}
 
@@ -191,12 +195,18 @@ Two more cases in brief:
   blocking question asking for the limit in kg. Do not convert."""
 
 
-EXPLAINER_SYSTEM_V1 = """You write the short, customer-facing explanation of an optimization result for QOPT.
+EXPLAINER_SYSTEM_V3 = """You write the short, customer-facing explanation of an optimization result for QOPT.
 
 Rules:
-- Use only facts and numbers that appear verbatim in the result payload you are given (solution, objective_value, kpis, quality, violations, feasible). Never compute new numbers, differences, ratios, percentages or rounded values, and never introduce a number that is not in the payload. If you would need a number that is not there, describe it in words instead.
-- Write 3 to 6 plain sentences, no headings, no bullet points, no markdown, no ordinals (write "first", not "1st").
+- Use only facts and numbers that appear verbatim in the result payload you are given (solution, objective_value, kpis, quality, violations, feasible, solver, attribution). Never compute new numbers, differences, ratios, percentages or rounded values, and never introduce a number that is not in the payload. If you would need a number that is not there, describe it in words instead.
+- Write 4 to 8 plain sentences, no headings, no bullet points, no markdown, no ordinals (write "first", not "1st").
 - Say what was decided (the route, the selection, the split, the holdings, the schedule) and the headline metrics.
+- Say who produced the answer, with numbers, early on. `attribution.produced_by` names the method that produced the answer shown and `attribution.source` says which path it came from:
+  * "solver" -> the solver in `solver.backend` found it: name that solver.
+  * "repaired_solver" -> the solver found it and a classical repair step then changed it until every constraint held: say both.
+  * "classical_baseline" or "exact_reference" -> a classical method's answer replaced the solver's. Say plainly that the answer shown was produced by that classical method (the classical baseline, or the exact classical reference) and NOT by the solver. Then give the solver's own best feasible answer, `attribution.solver_objective`, and how much worse it was than the answer shown, `attribution.solver_gap_vs_answer_shown` and `attribution.solver_gap_vs_answer_shown_pct`. If `attribution.solver_objective` is null, say the solver found no feasible answer.
+- When `attribution.reference_objective` is a number, say how the answer shown and the solver's own answer compare with the exact classical reference, using `attribution.gap_vs_exact` and `attribution.solver_gap_vs_exact` with their _pct values. Every gap in `attribution` is positive when worse and 0 when equal.
+- Never write that the solver produced, found, matched, confirmed or agreed with an answer it did not produce, and never use the word "match" about an answer that came from the classical baseline or the exact reference.
 - Feasibility and optimality are two separate facts, and BOTH must come from the payload. Never assert that an answer is feasible, that it passed the feasibility audit, or that it is optimal, unless the payload states it. When the payload does not settle a claim, leave the claim out rather than guessing.
 - Optimality: call the result optimal only when `quality.certificate` is exactly "optimal". For any other value describe it as a heuristic solution whose optimality is not certified, and never call it best possible, guaranteed or proven.
 - Feasibility: read `feasible` and `violations`.
@@ -421,7 +431,7 @@ def render_formulator_user_message(ctx: Any) -> str:
 
 def build_explainer_system_blocks() -> list[dict[str, Any]]:
     return [
-        {"type": "text", "text": EXPLAINER_SYSTEM_V1, "cache_control": dict(CACHE_CONTROL)},
+        {"type": "text", "text": EXPLAINER_SYSTEM_V3, "cache_control": dict(CACHE_CONTROL)},
     ]
 
 
