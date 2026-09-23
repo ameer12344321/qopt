@@ -5,6 +5,10 @@ It is the only module that knows the whole flow:
 
   formulating -> compiling -> solving -> postprocessing -> explaining -> succeeded
 
+* the exact classical reference (``app/postprocess/reference.py``) solves the
+  formulated IR at the start of "compiling" -- no new public stage -- on at
+  most min(reference_time_limit_s, 25 % of the time limit, 25 % of the time
+  left); it is kept on the context for postprocess and never fails a job;
 * every stage transition stamps its wall-ms into ``stage_timings``;
 * artifacts (IR, compiled summary, penalty_report, verification, variable_map,
   samples_top) are persisted as they become available;
@@ -46,6 +50,12 @@ from app.llm.trace import ConfirmedTrace, parse_trace
 from app.llm.trace_lowering import lower_bundle, trace_scope_warnings
 from app.observability import log_event, metrics
 from app.postprocess import audit, postprocess
+from app.postprocess.reference import (
+    STATUS_ERROR,
+    ReferenceResult,
+    reference_budget,
+    run_reference,
+)
 from app.services import metering
 from app.solvers import GpuLeaseCancelled, SolveParams, choose_solver
 from app.store import datasets as datasets_repo
@@ -148,6 +158,10 @@ class _Ctx:
         self.skip_witness = False
         self.template: Any = None
         self.data: Any = None
+        # the exact classical reference, solved from the IR after formulate and
+        # before compile; postprocess measures and bounds the answer with it.
+        # It is not handed to compile_ir (not the compile witness, yet).
+        self.reference: Optional[ReferenceResult] = None
         self.compiled: Any = None
         self.backend: Any = None
         self.solve_result: Any = None
@@ -408,8 +422,33 @@ def _meter_llm(ctx: _Ctx, usage: dict[str, Any]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# stage 3 - compile
+# stage 3 - the exact classical reference, then compile
 # ---------------------------------------------------------------------------
+
+
+def _stage_reference(ctx: _Ctx) -> None:
+    """Solve the formulated IR exactly (``run_reference``) at the start of the
+    compiling stage, on at most min(reference_time_limit_s, 25 % of the job's
+    time limit, 25 % of the time left), and keep it on the context.  Never
+    fails the job: anything unexpected becomes a reference with status error."""
+    assert ctx.outcome is not None
+    budget = reference_budget(ctx.settings, time_limit_s=ctx.time_limit_s, remaining_s=ctx.remaining())
+    try:
+        ref = run_reference(
+            ctx.outcome.ir, template=ctx.template, data=ctx.data, settings=ctx.settings, budget_s=budget
+        )
+    except _Cancelled:
+        raise
+    except Exception as exc:  # noqa: BLE001 - run_reference never raises; belt and braces
+        ref = ReferenceResult(
+            method=None,
+            status=STATUS_ERROR,
+            reason=f"the exact reference failed ({type(exc).__name__})",
+            snap_max_denom=int(ctx.settings.snap_max_denom),
+        )
+    ctx.reference = ref
+    ctx.log("reference_done", method=ref.method, status=ref.status, ms=round(ref.time_s * 1000, 3))
+
 
 
 def _witness(ctx: _Ctx) -> Optional[dict[str, int]]:
@@ -596,6 +635,7 @@ def _stage_postprocess(ctx: _Ctx) -> None:
         budget_s=max(ctx.remaining(), 0.0),
         seed=ctx.seed,
         settings=ctx.settings,
+        reference=ctx.reference,
     )
     ctx.post = post
     ctx.warnings.extend(post.warnings)
@@ -789,6 +829,7 @@ def run_job(
 
         _stage_formulate(ctx)
         _advance(ctx, STAGE_COMPILING, cancel)
+        _stage_reference(ctx)
         _stage_compile(ctx)
         _advance(ctx, STAGE_SOLVING, cancel)
         _stage_solve(ctx)
