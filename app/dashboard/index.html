@@ -2623,6 +2623,8 @@ function sourceLabel(src) { return {classical_baseline: 'Classical baseline', ex
 // exact classical reference beside the QUBO path's own answer, both in the problem's sense.
 function referenceLine(q) {
   q = q || {}; const r = q.reference || {};
+  // a result computed before the server added the exact reference carries neither field
+  if (!('reference' in q) && !('solver_objective' in q)) return 'Exact reference: not run (this result predates the exact reference)';
   const how = {exhaustive: 'exhaustive enumeration', knapsack_dp: 'dynamic programming', held_karp: 'Held-Karp',
     tsp_mtz_milp: 'HiGHS MILP', milp: 'HiGHS MILP'}[r.method] || null;
   let left;
@@ -2833,14 +2835,19 @@ function barChart(spec) {
   }
   return svg;
 }
-// the QUBO path's own answer when the result reports it, else the returned objective
-// (older results): the exact reference's answer may be the one returned
-function runValue(r) { return r && isFiniteNum(r.solverObjective) ? r.solverObjective : (r ? r.objective : null); }
+// the QUBO path's own answer, never a classical one that was returned instead: the
+// reported solverObjective (null = no feasible answer), or, for a run recorded before
+// that field existed, the returned objective only when the solver's answer was returned
+function runValue(r) {
+  if (!r) return null;
+  if ('solverObjective' in r) return isFiniteNum(r.solverObjective) ? r.solverObjective : null;
+  return (r.source === 'solver' || r.source === 'repaired_solver') && r.feasible !== false && isFiniteNum(r.objective) ? r.objective : null;
+}
 function bestRunIndex(runs) {
   let best = -1;
   runs.forEach((r, i) => {
     const v = runValue(r);
-    if (!isFiniteNum(v) || (r.feasible === false && !isFiniteNum(r.solverObjective))) return;
+    if (!isFiniteNum(v)) return;
     if (best < 0) { best = i; return; }
     const b = runValue(runs[best]);
     if (r.sense === 'maximize' ? v > b : v < b) best = i;

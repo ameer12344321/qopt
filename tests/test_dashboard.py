@@ -1087,7 +1087,9 @@ def test_run_summary_is_compact_and_key_order_independent():
 def test_reference_line_puts_the_exact_reference_beside_the_qubo_path():
     """The one line under the headline figures: "Exact reference: <objective>
     (<method>, <time>) | QUBO path: <objective> (+x%)", in the problem's own
-    sense, for every state the reference can be in."""
+    sense, for every state the reference can be in.  A result stored before the
+    server computed a reference reports neither field, and the line must not
+    read that absence as "no feasible answer"."""
     proven = {"reference": {"method": "knapsack_dp", "status": "proven_optimal", "objective": 1033.0,
                             "bound": 1033.0, "time_s": 0.0004, "reason": None},
               "solver_objective": 952.0, "solver_gap_vs_exact_pct": 7.841239109390126}
@@ -1100,18 +1102,44 @@ def test_reference_line_puts_the_exact_reference_beside_the_qubo_path():
     skipped = {"reference": {"method": None, "status": "skipped", "objective": None, "bound": None,
                              "time_s": None, "reason": "no exact reference was run for this result"},
                "solver_objective": None, "solver_gap_vs_exact_pct": None}
+    older = {"certificate": "heuristic", "baseline_method": "ratio_greedy", "baseline_objective": 1021.0,
+             "gap_vs_baseline": 0.0, "gap_vs_baseline_pct": 0.0, "optimal_objective": None}
     script = (
         _extract_js(("isFiniteNum", "fmtNum", "fmtMs", "referenceLine"))
         + "\nconsole.log(JSON.stringify([" + ", ".join(
-            "referenceLine(" + json.dumps(q) + ")" for q in (proven, milp, limited, skipped)) + ", referenceLine(null)]));"
+            "referenceLine(" + json.dumps(q) + ")" for q in (proven, milp, limited, skipped, older)) + ", referenceLine(null)]));"
     )
     assert _run_js(script) == [
         "Exact reference: 1033 (dynamic programming, < 1 ms) | QUBO path: 952 (+7.84%)",
         "Exact reference: 2819 (HiGHS MILP, 41 ms) | QUBO path: 2819 (0%)",
         "Exact reference: 12700 (HiGHS MILP, stopped at its time limit, 2.50 s), bound 13012.5 | QUBO path: 12690 (+0.08%)",
         "Exact reference: not run | QUBO path: no feasible answer",
-        "Exact reference: not run | QUBO path: no feasible answer",
+        "Exact reference: not run (this result predates the exact reference)",
+        "Exact reference: not run (this result predates the exact reference)",
     ]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed; JS behaviour not executed")
+def test_the_run_chart_plots_only_the_qubo_paths_own_answer():
+    """The chart and table call a value "QUBO path", so a classical answer the
+    server returned instead never stands in for it: a reported null stays a gap,
+    and a run recorded before solverObjective existed counts only when the
+    solver's own feasible answer was the one returned."""
+    runs = [
+        {"sense": "maximize", "source": "exact_reference", "feasible": True, "objective": 1033.0, "solverObjective": 952.0},
+        {"sense": "maximize", "source": "classical_baseline", "feasible": True, "objective": 1021.0, "solverObjective": None},
+        {"sense": "maximize", "source": "solver", "feasible": True, "objective": 1000.0},
+        {"sense": "maximize", "source": "repaired_solver", "feasible": True, "objective": 990.0},
+        {"sense": "maximize", "source": "classical_baseline", "feasible": True, "objective": 1021.0},
+        {"sense": "maximize", "source": "solver", "feasible": False, "objective": 2000.0},
+    ]
+    script = (
+        _extract_js(("isFiniteNum", "runValue", "bestRunIndex"))
+        + "\nconst runs = " + json.dumps(runs) + ";"
+        "\nconsole.log(JSON.stringify({values: runs.map(runValue), best: bestRunIndex(runs),"
+        " none: bestRunIndex([runs[1], runs[4]]), nil: runValue(null)}));"
+    )
+    assert _run_js(script) == {"values": [952.0, None, 1000.0, 990.0, None, None], "best": 2, "none": -1, "nil": None}
 
 
 def test_result_view_knows_every_certificate_and_source():
