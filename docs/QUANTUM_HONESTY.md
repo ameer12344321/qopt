@@ -265,7 +265,7 @@ reference, which proves or bounds it independently of the solver.
 
 **`qaoa` — never for the answer.** Use it when the question is "can this run as a quantum algorithm",
 not "what is the best schedule". Up to 24 variables on the CPU and 30 on the GPU (always subject to
-the memory guard; 27 on the reference 4 GB card), by name.
+the memory guard; 27 on a 4 GB card), by name.
 
 **`tabu`, `pt` and `sb` — measured, not assumed.** Tabu search is a second, independent classical heuristic
 and the designated baseline row the GPU solvers are benchmarked against; parallel tempering is the
