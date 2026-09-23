@@ -12,7 +12,7 @@ from pathlib import Path
 
 DASHBOARD_DIR = Path(__file__).resolve().parent
 INDEX_HTML = DASHBOARD_DIR / "index.html"
-PAGE_TITLE = "QOPT testing dashboard"
+PAGE_TITLE = "QOPT Console"
 
 
 def read_index_html() -> str:

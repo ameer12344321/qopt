@@ -779,3 +779,300 @@ def test_the_request_carries_data_ref_when_the_dataset_is_on_the_server():
 
     assert out["inline"]["data"] == {"items": [], "capacity": 1}
     assert "data_ref" not in out["inline"]
+
+
+# ---------------------------------------------------------------------------
+# the model as an equation (Preview) and the run-by-run comparison (Solve)
+# ---------------------------------------------------------------------------
+
+#: the pure, DOM-free half of the equation view, executed under node
+_EQ_FUNCS = (
+    "isFiniteNum", "fmtNum", "varParts", "numTokens", "termTokens", "polyTokens",
+    "canonicalRel", "constraintParts", "constraintGroups", "slackWeights", "slackInfo",
+    "symbolicForm", "eqText", "modelEquation",
+)
+_EQ_STUB = "const EQ_MAX_TERMS = 8; const EQ_MAX_GROUPS = 12;\n"
+
+#: the pure half of the run comparison
+_RUN_FUNCS = (
+    "isFiniteNum", "fmtNum", "hashStr", "hashAssignments", "problemFingerprint", "fmtMs",
+    "runSummary", "runLabel", "solverName",
+)
+_RUN_STUB = "const SOLVER_NAMES = {exact: 'Exact', annealer: 'Annealer', tabu: 'Tabu', sb: 'Simulated bifurcation'};\n"
+
+#: what tests/test_honesty.py forbids in the page, plus the words a comparison
+#: card must never reach for (a run "took less time"; nothing is "faster")
+_FORBIDDEN_CLAIMS = ("speedup", "speed-up", "quantum advantage", "faster", "beats", "outperform", "strong")
+
+_ENTITY_KEY = {"tsp": "cities", "knapsack": "items", "maxcut": "nodes", "portfolio": "assets", "scheduling": "tasks"}
+
+
+def test_compare_solvers_feature_is_gone():
+    """The 'run on all solvers' block and its repeatability twin are gone: a
+    comparison now comes from the runs the user actually starts."""
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    for needle in ("btn-compare", "btn-determinism", "cmp-out", "det-out", "cmp-status",
+                   "function runToCompletion(", "function renderCompare(", "tr.best"):
+        assert needle not in html, needle
+
+
+def test_the_comparison_is_charts_and_a_table_without_per_run_cards():
+    """The section reads as one report: two charts, a table and the caveat.
+    The per-run cards, their chips and their written verdicts are gone."""
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    assert "'Solver comparison '" in html and "Solver runs in this session" not in html
+    for needle in ("function renderRunCard(", "function compareRuns(", "function verdictSentence(",
+                   "function deltaChip(", "function baselineRun(", "Run by run",
+                   "rc-card", "rc-chips", "rc-verdict", "rc-title"):
+        assert needle not in html, needle
+    body = _extract_js(("renderRunComparison",))
+    for kept in ("renderRunsOverview(runs)", "details('As a table', runsTable(runs)", "note info"):
+        assert kept in body, kept
+
+
+def test_preview_and_solve_pages_carry_the_new_sections():
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    assert html.index('id="pv-stats"') < html.index('id="pv-equation"') < html.index('id="pv-assumptions"')
+    assert html.index('id="res-stats"') < html.index('id="res-compare"') < html.index('id="res-domain"')
+    assert "function renderRunComparison()" in html
+    assert "function renderEquation(" in html and "function modelEquation(" in html
+    # the run history is part of the persisted session, not of the volatile set
+    assert "runs: [], pendingRun: null" in html
+    assert "sess.runs = S.runs; sess.pendingRun = S.pendingRun;" in html
+    assert "copy.runs = []; copy.pendingRun = null;" in html
+    volatile = re.search(r"const VOLATILE = \[(.*?)\];", html).group(1)
+    assert "'runs'" not in volatile and "'pendingRun'" not in volatile
+    # the SVG namespace has to be the http one: the page may not mention https
+    assert "createElementNS(SVG_NS" in html and "const SVG_NS = 'http://www.w3.org/2000/svg';" in html
+
+
+def test_run_history_is_recorded_only_for_runs_started_here():
+    """Only a run submitted from the Run button joins the history: submitJob
+    names the job, onTerminal records it, and a job opened from the Jobs list
+    or re-fetched after a reload never sets the pending marker."""
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    assert "S.pendingRun = {jobId: sub.job_id" in _extract_js(("submitJob",))
+    assert "recordRun(jobId, res); renderResult(res);" in _extract_js(("onTerminal",))
+    assert "if (!p || p.jobId !== jobId) return false;" in _extract_js(("recordRun",))
+    for name in ("openJob", "refreshJob"):
+        assert "pendingRun" not in _extract_js((name,)), name
+    # and the comparison is drawn wherever a result is drawn
+    assert "renderRunComparison();" in _extract_js(("renderResult",))
+    assert "renderRunComparison();" in _extract_js(("restoreJobPanels",))
+
+
+def _formulate_example(client, key, tid):
+    tpl = REGISTRY[tid]
+    r = client.post(
+        "/v1/formulate",
+        json={"problem_type": tid, "problem_text": OBJECTIVE_TEXT[tid],
+              "data": tpl.example_formulation["data"], "options": {"llm": "offline"}},
+        headers=auth(key),
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed; JS behaviour not executed")
+def test_model_equation_on_every_template_example(client, tenants):
+    """The equation view is built from the real POST /v1/formulate response of
+    every template's bundled example: the customer's own direction (the IR is
+    minimize-normalised), one 'for each' group per constraint family, the
+    compiler's penalty weight per group, the slack bits of an inequality, the
+    entity index, and a binary count that matches the compiler's."""
+    key = tenants["a"]["api_key"]
+    samples = {tid: _formulate_example(client, key, tid) for tid in REGISTRY}
+    script = (
+        _EQ_STUB + _extract_js(_EQ_FUNCS)
+        + "\nconst samples = " + json.dumps(samples) + ";\nconst out = {};"
+        "\nfor (const [tid, res] of Object.entries(samples)) {"
+        " const m = modelEquation(res.ir, res.compile_preview.penalty_report);"
+        " out[tid] = {sense: m.sense, flipped: m.flipped, n: m.n, text: m.text, index: m.index,"
+        "  firstTermNegative: m.objective.expanded[0].body[0].t === 'op' && m.objective.expanded[0].body[0].v === '−',"
+        "  nTerms: m.objective.nTerms, symbolic: !!m.objective.symbolic,"
+        "  groups: m.constraints.map(g => ({pattern: g.pattern, count: g.count, rel: g.rel, rhs: g.rhs, M: g.penalty && g.penalty.M,"
+        "    slack: g.slack, symbolic: g.symbolic ? eqText(g.symbolic.tokens) : null, example: eqText(g.example.tokens)})),"
+        "  qubo: eqText(m.qubo.tokens), lines: m.qubo.lines.map(l => [l.label, eqText(l.tokens)]),"
+        "  legend: m.legend.map(r => [eqText(r.symbol), r.kind, r.meaning, r.detail])};"
+        " }\nconsole.log(JSON.stringify(out));"
+    )
+    out = _run_js(script)
+    for tid, res in samples.items():
+        ir, cp = res["ir"], res["compile_preview"]
+        m = out[tid]
+        assert m["sense"] == (ir.get("original_sense") or ir["sense"]), tid
+        assert m["flipped"] == (ir.get("original_sense") == "maximize")
+        # counting the bits the way the compiler does
+        assert m["n"]["binaryTotal"] == cp["n_binary_vars"], (tid, m["n"])
+        assert m["n"]["variables"] == len(ir["variables"])
+        assert m["nTerms"] == len([t for t in ir["objective"]["linear"] if t["coef"]]) + len(ir["objective"]["quadratic"])
+        assert m["symbolic"], "every template has a textbook form"
+        # the customer's sign: a maximize template's negated coefficients are flipped back
+        if m["flipped"]:
+            assert ir["objective"]["linear"][0]["coef"] < 0
+            assert not m["firstTermNegative"], (tid, m["text"])
+        # the penalty weight of every group is the compiler's, not invented here
+        report = {row["constraint"]: row for row in cp["penalty_report"]}
+        for g in m["groups"]:
+            first = next(c for c in ir["constraints"] if c["label"].replace("0", "#", 1) == g["pattern"] or c["label"] == g["pattern"] or re.sub(r"\d+", "#", c["label"]) == g["pattern"])
+            assert g["M"] == report[first["label"]]["M"], (tid, g)
+        assert sum(g["count"] for g in m["groups"]) == len(ir["constraints"])
+        # the legend names the unknown and the entity index is the template's own list
+        assert m["legend"][0][1] == "binary" and "1 if" in m["legend"][0][2], m["legend"][0]
+        assert m["index"]["names"] == ir["decode_spec"]["labels"][_ENTITY_KEY[tid]]
+        if ir["constraints"]:
+            assert any(row[1] == "weight" for row in m["legend"]), tid
+        for word in _FORBIDDEN_CLAIMS:
+            assert word not in m["text"].lower(), (tid, word)
+
+    tsp = out["tsp"]
+    n = len(samples["tsp"]["ir"]["decode_spec"]["labels"]["cities"])
+    assert [(g["count"], g["rel"], g["rhs"]) for g in tsp["groups"]] == [(n, "=", 1), (n, "=", 1)]
+    assert "for each city i:" in tsp["groups"][0]["symbolic"] and "= 1" in tsp["groups"][0]["symbolic"]
+    assert tsp["qubo"].startswith("H(x) = f(x) +")
+    assert all(")²" in line for _, line in tsp["lines"])
+
+    ks = out["knapsack"]
+    cap_row = samples["knapsack"]["compile_preview"]["penalty_report"][0]
+    (g,) = ks["groups"]
+    assert g["rel"] == "≤" and g["slack"]["exact"] is True
+    assert len(g["slack"]["weights"]) == cap_row["slack_bits"]
+    assert sum(g["slack"]["weights"]) == g["slack"]["U"]
+    assert ks["qubo"].startswith("H(x, s) = − f(x) +"), ks["qubo"]     # maximise: the solver minimises −f
+    assert "+ s_{0} + 2 · s_{1}" in ks["lines"][0][1]
+    assert any(row[1] == "slack" and "weights 1, 2, 4" in row[3] for row in ks["legend"])
+
+    pf = out["portfolio"]
+    labels = samples["portfolio"]["ir"]["decode_spec"]["labels"]
+    assert "λ" in pf["text"]
+    assert pf["groups"][0]["example"].endswith("= " + str(labels["budget_k"]))
+    assert any(row[0] == "λ" and row[3] == str(labels["risk_aversion"]) for row in pf["legend"])
+
+    assert out["maxcut"]["groups"] == [] and out["maxcut"]["qubo"] == "H(x) = − f(x)"
+    assert out["scheduling"]["groups"][0]["count"] == len(samples["scheduling"]["ir"]["constraints"])
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed; JS behaviour not executed")
+def test_model_equation_truncates_and_handles_integers_and_generic():
+    """A big custom model is written out only up to the cap, an amount is
+    expanded into its bits, same-shaped constraints fold into one group, and
+    an 'at least' constraint keeps its relation and subtracts its slack."""
+    n_vars = 40
+    variables = [{"name": "x_%d" % i, "meaning": "pick %d" % i} for i in range(n_vars)]
+    linear = [{"var": "x_%d" % i, "coef": float(i + 1)} for i in range(n_vars)]
+    quadratic = [{"var_a": "x_%d" % i, "var_b": "x_%d" % j, "coef": 0.5}
+                 for i in range(n_vars) for j in range(i + 1, n_vars)][:400]
+    cons = [{"label": "c%d" % k, "type": "linear_le", "terms": [{"var": "x_%d" % k, "coef": 3.0}, {"var": "x_%d" % (k + 1), "coef": 7.0}],
+             "group": None, "rhs": 10.0, "k": None, "penalty_hint": None} for k in range(1, 6)]
+    cons.append({"label": "c6", "type": "linear_ge", "terms": [{"var": "x_0", "coef": 1.0}, {"var": "x_1", "coef": 1.0}, {"var": "x_2", "coef": 1.0}],
+                 "group": None, "rhs": 1.0, "k": None, "penalty_hint": None})
+    cons.append({"label": "c7", "type": "linear_eq", "terms": [{"var": "x_3", "coef": 2.0}, {"var": "x_4", "coef": 2.0}],
+                 "group": None, "rhs": 4.0, "k": None, "penalty_hint": None})
+    ir = {"problem_type": "generic", "sense": "minimize", "original_sense": "minimize", "variables": variables,
+          "integer_variables": [{"name": "y", "meaning": "how many pallets", "lower": 0, "upper": 7, "bits": 3}],
+          "objective": {"linear": linear, "quadratic": quadratic, "constant": 0.0}, "constraints": cons,
+          "decode_spec": {"shape": "generic", "labels": None}}
+    report = [{"constraint": "c%d" % k, "type": "linear_le", "M": 100.0, "method": "bound", "scale_d": 1, "separation_certified": True,
+               "margin": 1.0, "slack_bits": 4, "reachability": "not_applicable", "note": None} for k in range(1, 6)]
+    report.append({"constraint": "c6", "type": "linear_ge", "M": 100.0, "method": "bound", "scale_d": 1, "separation_certified": True,
+                   "margin": 1.0, "slack_bits": 2, "reachability": "not_applicable", "note": None})
+    report.append({"constraint": "c7", "type": "linear_eq", "M": 100.0, "method": "bound", "scale_d": 1, "separation_certified": True,
+                   "margin": 1.0, "slack_bits": 0, "reachability": "reachable", "note": None})
+    script = (
+        _EQ_STUB + _extract_js(_EQ_FUNCS)
+        + "\nconst m = modelEquation(" + json.dumps(ir) + ", " + json.dumps(report) + ");"
+        "\nconsole.log(JSON.stringify({nTerms: m.objective.nTerms, shown: m.objective.shown, truncated: m.objective.truncated,"
+        " expanded: eqText(m.objective.expanded), symbolic: m.objective.symbolic, n: m.n,"
+        " integers: m.integers.map(v => ({name: v.name, resolution: v.resolution, bits: v.bits, text: eqText(v.tokens)})),"
+        " groups: m.constraints.map(g => ({pattern: g.pattern, count: g.count, rel: g.rel, rhs: g.rhs, weights: g.slack && g.slack.weights, exact: g.slack && g.slack.exact, example: eqText(g.example.tokens)})),"
+        " lines: m.qubo.lines.map(l => [l.label, eqText(l.tokens)]), qubo: eqText(m.qubo.tokens),"
+        " legend: m.legend.map(r => [eqText(r.symbol), r.kind, r.meaning, r.detail]), index: m.index, parts: varParts('site_A')}));"
+    )
+    out = _run_js(script)
+    assert (out["nTerms"], out["shown"], out["truncated"]) == (n_vars + 400, 8, True)
+    assert out["expanded"].startswith("x_{0} + 2 · x_{1} + 3 · x_{2}")
+    assert "… 432 more terms (440 in total)" in out["expanded"]
+    assert out["symbolic"] is None and out["index"] is None       # no textbook form for a custom model
+    assert out["n"] == {"variables": 40, "integers": 1, "constraints": 7, "linear": 40, "quadratic": 400,
+                        "slackBits": 22, "integerBits": 3, "binaryTotal": 65}
+    (y,) = out["integers"]
+    assert y["resolution"] == 1 and y["bits"] == 3
+    assert y["text"] == "y = ( b_{y,0} + 2 · b_{y,1} + 4 · b_{y,2} )"
+    assert [(g["pattern"], g["count"], g["rel"], g["rhs"]) for g in out["groups"]] == [("c#", 5, "≤", 10), ("c#", 1, "≥", 1), ("c#", 1, "=", 4)]
+    assert out["groups"][0]["weights"] == [1, 2, 4, 3] and out["groups"][0]["exact"] is True
+    assert out["groups"][1]["weights"] == [1, 1] and out["groups"][1]["exact"] is True
+    assert out["groups"][0]["example"] == "3 · x_{1} + 7 · x_{2} ≤ 10"
+    assert out["groups"][1]["example"] == "x_{0} + x_{1} + x_{2} ≥ 1"
+    assert out["qubo"] == "H(x, s) = f(x) + Σ_{c}[ M_{c} · P_{c}(x, s) ]"
+    le_line, ge_line, eq_line = (line for _, line in out["lines"])
+    assert le_line == "100 · ( 3 · x_{1} + 7 · x_{2} + s_{1,0} + 2 · s_{1,1} + 4 · s_{1,2} + 3 · s_{1,3} − 10 )²"
+    assert ge_line == "100 · ( x_{0} + x_{1} + x_{2} − s_{2,0} − s_{2,1} − 1 )²"
+    assert eq_line == "100 · ( 2 · x_{3} + 2 · x_{4} − 4 )²"
+    kinds = [row[1] for row in out["legend"]]
+    assert kinds.count("binary") == 30 + 1 and kinds.count("integer") == 1 and kinds.count("slack") == 2 and kinds.count("weight") == 1
+    assert out["parts"] == {"base": "site_A", "sub": ""}     # a custom name is never split
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed; JS behaviour not executed")
+def test_slack_weights_cover_every_value():
+    """The slack encoding shown is the compiler's (QUBO_CORRECTNESS phase 3):
+    weights 1, 2, 4, … and a coarse bit, non-negative, summing to U, and every
+    value 0..U reachable as a subset sum."""
+    script = (
+        _extract_js(("slackWeights",))
+        + "\nconst out = {}; for (let U = 1; U <= 64; U++) { const w = slackWeights(U);"
+        " const reach = new Set([0]); for (const x of w) for (const r of Array.from(reach)) reach.add(r + x);"
+        " out[U] = {w, sum: w.reduce((a, b) => a + b, 0), covers: Array.from({length: U + 1}, (_, v) => reach.has(v)).every(Boolean), nonneg: w.every(x => x > 0)}; }"
+        "\nout.zero = slackWeights(0); out.hundred = slackWeights(100); console.log(JSON.stringify(out));"
+    )
+    out = _run_js(script)
+    for U in range(1, 65):
+        row = out[str(U)]
+        assert row["sum"] == U and row["covers"] and row["nonneg"], (U, row)
+    assert out["7"]["w"] == [1, 2, 4]
+    assert out["64"]["w"] == [1, 2, 4, 8, 16, 32, 1]
+    assert out["hundred"] == [1, 2, 4, 8, 16, 32, 37]     # the knapsack example's 7 slack bits
+    assert out["zero"] == []
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed; JS behaviour not executed")
+def test_run_summary_is_compact_and_key_order_independent():
+    """A run record keeps what the cards need and nothing heavy: no
+    assignments, no domain view, under a kilobyte, with an answer hash that
+    does not depend on the key order the server happened to use."""
+    result = {
+        "job_id": "job_abc", "status": "succeeded",
+        "solution": {"feasible": True, "source": "solver", "violations": [], "checks": [], "repair_applied": False, "repair_log": [],
+                     "assignments": {"x_%d" % i: i % 2 for i in range(200)}, "domain": {"selected": ["a"] * 50}},
+        "objective_value": 1750.0, "kpis": {"total_value": 1750},
+        "quality": {"certificate": "optimal", "baseline_method": "greedy", "baseline_objective": 1700.0, "gap_vs_baseline": 50.0,
+                    "gap_vs_baseline_pct": 2.94, "optimal_objective": 1750.0, "baseline_feasible": True, "solver_feasible": True},
+        "explanation": {"text": "x" * 5000}, "formulation": {"kind": "knapsack", "ir": {"problem_type": "knapsack", "sense": "minimize", "original_sense": "maximize"}},
+        "solver": {"backend": "exact", "device": "cpu", "n_binary_vars": 13, "wall_ms": 7, "params": {"seed": 42, "time_limit_s": 30}},
+        "usage": {}, "warnings": [],
+    }
+    permuted = json.loads(json.dumps(result))
+    permuted["solution"]["assignments"] = dict(reversed(list(result["solution"]["assignments"].items())))
+    meta = {"jobId": "job_abc", "requested": "auto", "seed": 42, "timeLimitS": 30, "fingerprint": "fp", "finishedAt": "2026-09-23T10:00:00Z"}
+    script = (
+        _RUN_STUB + _extract_js(_RUN_FUNCS)
+        + "\nconst a = runSummary(" + json.dumps(result) + ", " + json.dumps(meta) + ", 3);"
+        "\nconst b = runSummary(" + json.dumps(permuted) + ", " + json.dumps(meta) + ", 3);"
+        "\nconsole.log(JSON.stringify({a, b, bytes: JSON.stringify(a).length,"
+        " labels: [runLabel(Object.assign({}, a, {requested: 'exact'})), runLabel(a), runLabel(null)],"
+        " ms: [fmtMs(312), fmtMs(3210), fmtMs(45000), fmtMs(null)],"
+        " fp: problemFingerprint({problem_type: 'knapsack', data: {items: []}, problem_text: 'x'}),"
+        " fp2: problemFingerprint({problem_type: 'knapsack', data: {items: [1]}, problem_text: 'x'})}));"
+    )
+    out = _run_js(script)
+    a = out["a"]
+    assert out["bytes"] < 1000
+    assert "assignments" not in json.dumps(a) and "domain" not in json.dumps(a)
+    assert a["answerHash"] == out["b"]["answerHash"] and a["answerHash"]
+    assert a["sense"] == "maximize" and a["problemType"] == "knapsack"
+    assert (a["jobId"], a["n"], a["backend"], a["requested"], a["seed"], a["timeLimitS"]) == ("job_abc", 3, "exact", "auto", 42, 30)
+    assert (a["objective"], a["feasible"], a["certificate"], a["wallMs"], a["nVars"]) == (1750.0, True, "optimal", 7, 13)
+    assert (a["baselineObjective"], a["baselineMethod"], a["gap"], a["at"]) == (1700.0, "greedy", 50.0, "2026-09-23T10:00:00Z")
+    assert out["fp"] != out["fp2"] and re.fullmatch(r"[0-9a-z]+", out["fp"])
+    assert out["labels"] == ["Run 3 · Exact", "Run 3 · Automatic → Exact", "—"]
+    assert out["ms"] == ["312 ms", "3.21 s", "45.0 s", "—"]
