@@ -412,7 +412,7 @@ details.tech > summary{color:var(--faint);font-size:12.5px}
         <h3>Available solvers</h3>
         <div id="solvers-box" class="muted">Loading…</div>
         <details class="tech"><summary>How automatic solver selection works</summary>
-          <p class="muted">With the solver set to <b>auto</b>, small models (18 variables or fewer) are solved exactly; larger ones go to the annealer, or to simulated bifurcation where this deployment has a GPU. Auto never picks QAOA or hardware. Every run here is a classical simulation.</p>
+          <p class="muted">With the solver set to <b>auto</b>, small models (18 variables or fewer) are solved exactly; larger ones go to the annealer (or to simulated bifurcation, above 200 variables on a GPU, only where the operator has switched that on). Auto never picks QAOA or hardware. Every run here is classical computation on a classical computer.</p>
         </details>
       </div>
       <details class="tech"><summary>Connection settings</summary>
@@ -2435,7 +2435,7 @@ function renderEquation(m) {
   wrap.appendChild(h('h4', null, 'What the solver minimises: the QUBO'));
   wrap.appendChild(eqLine('QUBO', m.qubo.tokens));
   if (m.qubo.lines.length) {
-    wrap.appendChild(h('p', {class: 'eq-note muted'}, 'f(x) is the objective above' + (m.flipped ? ', with its sign flipped because you maximise' : '') + '. Each P is the squared amount by which one constraint is broken, 0 when it holds, so the lowest H is a feasible optimum of f. With this instance\'s weights:'));
+    wrap.appendChild(h('p', {class: 'eq-note muted'}, 'f(x) is the objective above' + (m.flipped ? ', with its sign flipped because you maximise' : '') + '. Each P is the squared amount by which one constraint is broken, 0 when it holds, so when every penalty weight is proven (the badge above) and a feasible answer exists, the lowest H is a feasible optimum of f. With this instance\'s weights:'));
     m.qubo.lines.forEach(l => wrap.appendChild(eqLine(l.count > 1 ? l.label.replace(/#/g, 'i') : l.label, l.tokens, l.scale_d > 1 ? h('span', {class: 'muted', style: 'font-size:12px'}, 'coefficients scaled by d = ' + l.scale_d) : null)));
   } else wrap.appendChild(h('p', {class: 'eq-note muted'}, 'There are no penalty terms: ' + (m.n.constraints ? 'no constraint here can be violated.' : 'this model has no constraints, so the QUBO is the objective itself' + (m.flipped ? ', with its sign flipped because you maximise' : '') + '.')));
   if (m.qubo.vacuous.length) wrap.appendChild(h('p', {class: 'eq-note muted'}, 'No penalty needed for ' + m.qubo.vacuous.join(', ') + ': no assignment can violate ' + (m.qubo.vacuous.length === 1 ? 'it' : 'them') + '.'));
