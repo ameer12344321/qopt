@@ -329,6 +329,21 @@ def test_repository_reads_are_tenant_scoped(db):
     assert usage_repo.rollup(b, db_path=db)["totals"] == {}
 
 
+def test_a_cursor_from_another_tenants_listing_never_reaches_its_rows(db):
+    """docs/API.md: "a forged cursor cannot reach another tenant's rows".  A
+    cursor is only a position; the tenant filter is always applied beside it."""
+    a = tenants_repo.create_tenant("cursor-a", db_path=db)["id"]
+    b = tenants_repo.create_tenant("cursor-b", db_path=db)["id"]
+    own = [jobs_repo.insert_job(a, "k", request={}, db_path=db)["id"] for _ in range(2)]
+    theirs = [jobs_repo.insert_job(b, "k", request={}, db_path=db)["id"] for _ in range(5)]
+    _, b_cursor = jobs_repo.list_jobs(b, limit=1, db_path=db)
+    assert b_cursor is not None
+    for cursor in (b_cursor, "not-a-cursor", None):
+        page, _ = jobs_repo.list_jobs(a, limit=100, cursor=cursor, db_path=db)
+        assert {j["id"] for j in page} <= set(own), cursor
+        assert not {j["id"] for j in page} & set(theirs), cursor
+
+
 def test_list_jobs_keyset_pagination_at_repository_layer(db, tenant):
     tid = tenant["id"]
     ids = []

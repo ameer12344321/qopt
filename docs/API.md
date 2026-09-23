@@ -8,11 +8,14 @@ document is the contract. The generated document declares only the framework's o
 responses per operation — the full status and error vocabulary is the table in
 [§ Errors](#errors) below.
 
-Every payload in this document was captured verbatim from a running server
-(`python run.py`, offline mode, `QOPT_PORT=8765`, scratch SQLite). Ids, keys and timestamps are the
-real ones from that session; treat them as illustrative, not as live credentials. The exception is
-[an uploaded table under `auto`](#an-uploaded-table-under-auto-formulate-confirm-solve), captured
-in-process through the test client, with a fake model client where a model answer was needed.
+The payloads in this document were captured from a running server (offline mode, scratch SQLite) on
+2026-09-03 (`python run.py`, `QOPT_PORT=8765`), except the job request and result examples, the
+failed-job closure and Appendices A and B, which were re-captured on 2026-09-24 against the current
+code (a server on port 8022), and [an uploaded table under `auto`](#an-uploaded-table-under-auto-formulate-confirm-solve),
+captured in-process through the test client with a fake model client where a model answer was
+needed. Ids, keys and timestamps are the real ones from those sessions; treat them as illustrative, not
+as live credentials. Examples marked "abridged" leave out parts with `…`; the 2026-09-03 captures
+predate fields the contract has gained since (the re-captured examples show them).
 
 ---
 
@@ -54,8 +57,8 @@ are identical for every tenant, and the operator sets them:
 
 | Setting | Default | Guards | On breach |
 |---|---|---|---|
-| `QOPT_MAX_VARS` | 10 000 | largest compiled QUBO (memory); **the only limit on problem size** — templates carry none | `422 PROBLEM_TOO_LARGE_FOR_TIER`, `cap_kind: "deployment"` |
-| `QOPT_MAX_DATA_BYTES` | 8 MB | serialized `data` in one request body (memory: peak RSS ≈ 12.5× the payload) | `422 VALIDATION_ERROR` naming the cap |
+| `QOPT_MAX_VARS` | 10 000 | largest compiled QUBO (memory); **the only size limit on a template model** — templates carry none; a `generic` model is also capped at 256 variables, 512 constraints and 20 000 quadratic terms | `422 PROBLEM_TOO_LARGE_FOR_TIER`, `cap_kind: "deployment"` |
+| `QOPT_MAX_DATA_BYTES` | 8 MB | serialized `data` in one request body (memory: peak RSS ≈ 12.5× the payload in a one-off measurement) | `422 VALIDATION_ERROR` naming the cap |
 | `QOPT_MAX_TIME_LIMIT_S` | 300 | ceiling for `options.time_limit_s` | **clamped, not rejected**, with a `warnings[]` entry on the result |
 | `QOPT_RATE_PER_MINUTE` | 600 | per-tenant token bucket | `429 RATE_LIMITED` + `Retry-After` |
 | `QOPT_JOBS_PER_DAY` | unset = unlimited | daily jobs per tenant | `429 QUOTA_EXCEEDED` (no `Retry-After`) |
@@ -69,8 +72,9 @@ The `hardware` slot is the one thing no caller can have: no adapter is installed
 capability, not a plan; installing an adapter turns it on for everyone at once.
 
 Authentication is unaffected by any of this: a missing, unknown or revoked key is still `401`, a
-disabled tenant is still `403 FORBIDDEN_TIER`, and the solution certificate is still earned by the
-solver, never granted.
+disabled tenant is still `403 FORBIDDEN_TIER`, and the solution certificate is still earned by an
+independent proof (the enumeration or the exact reference), never by a solver's own hint and never
+granted.
 
 > **Legacy wire codes.** `FORBIDDEN_TIER` and `PROBLEM_TOO_LARGE_FOR_TIER` keep their historical
 > names so clients written against the frozen error table keep parsing. `FORBIDDEN_TIER` now means
@@ -88,7 +92,9 @@ compared in constant time. If `QOPT_ADMIN_KEY` is unset, the admin routes answer
 
 `GET /healthz`, `GET /readyz`, `GET /metrics`, `/docs` and `/openapi.json` need no auth.
 So do `GET /dashboard` and `GET /` (a redirect to it): they are outside `/v1` and serve the bundled
-testing UI (`app/dashboard/index.html`), which then calls the `/v1` routes with the key you give it.
+testing UI (`app/dashboard/index.html`), which then calls the `/v1` routes with a built-in key for this
+deployment's console tenant (visible in the page source, so anyone who can load the page can use that
+tenant) or with a key you paste in.
 
 Missing key:
 
@@ -125,8 +131,9 @@ HTTP/1.1 200 OK
 x-request-id: docs-capture-001
 ```
 
-An inbound id is honoured **only** when it matches `^[A-Za-z0-9._-]{1,128}$`. Anything else — spaces,
-control characters, over 128 characters — is discarded and the server mints a fresh uuid4 instead:
+An inbound id is first cut to its first 128 characters, then honoured **only** when what remains
+matches `^[A-Za-z0-9._-]{1,128}$`. Anything else — spaces, control characters, non-ASCII — is discarded
+and the server mints a fresh uuid4 instead:
 
 ```http
 GET /healthz
@@ -367,8 +374,10 @@ model that gets built. A contradiction is **`422 OBJECTIVE_MISMATCH`** and nothi
 | `scheduling` | minimize |
 | `generic` | your payload's own `sense` |
 
-**The fast path** — a named `problem_type` plus `data` — skips LLM formulation entirely, costs zero
-tokens, works in every mode, and is the recommended production integration.
+**The fast path** — a named `problem_type` plus `data` — skips LLM formulation entirely, spends no
+formulation tokens, works in every mode, and is the recommended production integration. With a model
+key configured the explanation still calls Claude unless you send `options.llm: "offline"` or
+`options.explain: false`.
 
 > **The prose sets the direction; the dataset sets everything else.** On the structured routes (a named
 > `problem_type`, `generic`, or `auto` with a data object, which its own keys route) the model is
@@ -393,14 +402,15 @@ tokens, works in every mode, and is the recommended production integration.
 > requirement it left out by name instead
 > ([below](#an-uploaded-table-under-auto-formulate-confirm-solve)).
 
-Captured request and response:
+Captured request and response (2026-09-24):
 
 ```http
 POST /v1/jobs
-X-API-Key: qopt_sk_H1RJcQEAIGwXoJzjxuVWsvDAUa5seD4ZOVwTgGPH7hM
+X-API-Key: qopt_sk_…
 Content-Type: application/json
 
 {"problem_type":"knapsack",
+ "problem_text":"Maximise the total value loaded into the van without exceeding its capacity.",
  "data":{"items":[{"name":"Electronic components","weight":25,"value":650},
                   {"name":"Frozen durian","weight":35,"value":550},
                   {"name":"Palm oil samples","weight":30,"value":400},
@@ -415,14 +425,14 @@ Content-Type: application/json
 ```http
 HTTP/1.1 202 Accepted
 content-type: application/json
-x-request-id: ddffe4eb-f426-44d4-bb44-336d27f7dfd8
+x-request-id: 651f017b-1349-4766-a337-e47b445cf34f
 
 {
-  "job_id": "ff27d053-39b1-4515-a68a-c6163a498e01",
+  "job_id": "3633d544-08d7-48c5-a06f-7ef12dd7e5c5",
   "status": "queued",
   "links": {
-    "self": "/v1/jobs/ff27d053-39b1-4515-a68a-c6163a498e01",
-    "result": "/v1/jobs/ff27d053-39b1-4515-a68a-c6163a498e01/result"
+    "self": "/v1/jobs/3633d544-08d7-48c5-a06f-7ef12dd7e5c5",
+    "result": "/v1/jobs/3633d544-08d7-48c5-a06f-7ef12dd7e5c5/result"
   }
 }
 ```
@@ -494,11 +504,12 @@ HTTP/1.1 200 OK
 
 Auth: `X-API-Key`. Three outcomes.
 
-**Succeeded → `200`** with the full result object. Captured in full (knapsack, `seed: 42`, offline):
+**Succeeded → `200`** with the full result object. Captured (knapsack, `seed: 42`, offline,
+2026-09-24; the formulation's `ir` and the constraint `checks` are abridged):
 
 ```jsonc
 {
-  "job_id": "ff27d053-39b1-4515-a68a-c6163a498e01",
+  "job_id": "3633d544-08d7-48c5-a06f-7ef12dd7e5c5",
   "status": "succeeded",
 
   "solution": {
@@ -515,8 +526,10 @@ Auth: `X-API-Key`. Three outcomes.
       "x_4": 0, "x_5": 0, "x_6": 1, "x_7": 0
     },
     "source": "solver",                     // solver | repaired_solver | classical_baseline | exact_reference
+    "produced_by": "exact QUBO enumeration",  // the method that produced this answer, in words
     "feasible": true,
     "violations": [],                       // rows: {label, type, lhs, rhs, slack}
+    "checks": [ /* every original constraint with the lhs the answer achieves, in your units */ ],
     "repair_applied": false,
     "repair_log": []
   },
@@ -547,7 +560,7 @@ Auth: `X-API-Key`. Three outcomes.
       "status": "proven_optimal",           // proven_optimal | time_limit | infeasible | skipped | error
       "objective": 2080.0,                  // its answer, in your sense
       "bound": 2080.0,                      // the best any solution can reach
-      "time_s": 0.0004,
+      "time_s": 0.0003,
       "reason": null                        // why, when it did not prove optimality
     },
     "gap_vs_exact": 0.0,                    // positive = the returned answer is worse than the reference
@@ -556,13 +569,15 @@ Auth: `X-API-Key`. Three outcomes.
     "optimality_gap_bound_pct": 0.0,
     "solver_objective": 2080.0,             // the QUBO path's own best feasible answer, before any swap-in
     "solver_gap_vs_exact": 0.0,             // positive = the QUBO path fell short of the reference
-    "solver_gap_vs_exact_pct": 0.0
+    "solver_gap_vs_exact_pct": 0.0,
+    "solver_gap_vs_baseline": 0.0,          // positive = the QUBO path fell short of the baseline
+    "solver_gap_vs_baseline_pct": 0.0
   },
 
   "explanation": {
-    "text": "Load 4 of the 8 candidate items: … The certified optimal objective value is 2080.\n\nComputed via classical simulation of quantum algorithms (QAOA on a Qiskit Aer or GPU statevector simulator) and/or classical heuristics (simulated annealing, tabu search, simulated quantum annealing, a classical path-integral Monte Carlo heuristic, or simulated bifurcation, a classical quantum-inspired heuristic) — not on quantum hardware. Solutions are audited for feasibility; optimality is certified only where marked.",
+    "text": "Load 4 of the 8 candidate items: Electronic components, Frozen durian, Palm oil samples and Edible bird nest. The selection is worth 2080 and weighs 100 against a capacity of 100. That uses 100% of the capacity, leaving 0 spare. The answer shown was produced by the exact QUBO solver. This result passed the feasibility audit and is certified optimal for the stated model: no better solution exists under these constraints. The classical baseline scored 2080, the same as the answer shown. The exact classical reference (exhaustive enumeration) scored 2080: the answer shown scored the same. The certified optimal objective value is 2080.\n\nComputed on a classical computer, not on quantum hardware. In this job, exhaustive enumeration of every QUBO state (the exact solver), a classical method, ran on the CPU against the compiled QUBO; the classical exhaustive enumeration baseline and the exact classical reference (exhaustive enumeration) ran on the original model. The answer shown was produced by the exact QUBO solver. Solutions are audited for feasibility; optimality is certified only where marked.",
     "generated_by": "template",             // template | claude
-    "caveat": "Computed via classical simulation of quantum algorithms (QAOA on a Qiskit Aer or GPU statevector simulator) and/or classical heuristics (simulated annealing, tabu search, simulated quantum annealing, a classical path-integral Monte Carlo heuristic, or simulated bifurcation, a classical quantum-inspired heuristic) — not on quantum hardware. Solutions are audited for feasibility; optimality is certified only where marked."
+    "caveat": "Computed on a classical computer, not on quantum hardware. In this job, exhaustive enumeration of every QUBO state (the exact solver), a classical method, ran on the CPU against the compiled QUBO; the classical exhaustive enumeration baseline and the exact classical reference (exhaustive enumeration) ran on the original model. The answer shown was produced by the exact QUBO solver. Solutions are audited for feasibility; optimality is certified only where marked."
   },
 
   "formulation": {
@@ -583,16 +598,16 @@ Auth: `X-API-Key`. Three outcomes.
     "gpu_queue_wait_ms": null,              // GPU solves: time spent waiting for the exclusive GPU lease (not charged to the budget)
     "exclusive_gpu": false,                 // true when the solve ran alone on the GPU under the lease
     "n_binary_vars": 15,
-    "params": {"seed": 42, "time_limit_s": 29.886310500000036, "constrained": true,
+    "params": {"seed": 42, "time_limit_s": 29.956483831978403, "constrained": true,
                "n_vars": 15, "seed_used": false, "states_enumerated": 32768},
     "best_energy": -0.9361529350280762,     // internal QUBO energy — provenance only, not your objective
-    "wall_ms": 128,                         // GPU solves: the clock starts when the lease is acquired
+    "wall_ms": 14,                          // GPU solves: the clock starts when the lease is acquired
     "mode": "simulated"                     // always "simulated" on this deployment, GPU included
   },
 
-  "usage": {"llm_input_tokens": 0, "llm_output_tokens": 0, "solver_wall_ms": 128},
+  "usage": {"llm_input_tokens": 0, "llm_output_tokens": 0, "solver_wall_ms": 14},
 
-  "warnings": []
+  "warnings": ["The model was built from the supplied data; problem_text was used only to confirm the optimization direction. Any additional requirement stated only in prose - an exclusion, a preference, an extra limit - is NOT in the model, and quality.certificate refers only to the model shown in formulation.ir. Encode such requirements in the dataset, or submit problem_type 'generic' with your own constraints."]
 }
 ```
 
@@ -612,18 +627,21 @@ Reading the result:
   `"bounded"` — the exact reference ran out of time but proved `optimality_gap_bound`; `"heuristic"` —
   nothing certified or bounded the answer. A solver backend's own opinion is never passed through. See
   [the certification envelope](QUANTUM_HONESTY.md#the-certification-envelope--read-this-before-pricing-on-it).
-- **`quality.reference`** is the exact classical reference QOPT solves from the same model on every job
-  (`method`, `status`, `objective`, `bound`, `time_s`, `reason`). `gap_vs_exact`, `optimality_gap_bound`
-  and `solver_gap_vs_exact` are **positive when worse**, 0 when equal — the opposite orientation to
-  `gap_vs_baseline`. `solver_objective` is the QUBO path's own best feasible answer, kept visible even
-  when a classical answer is returned. A reference stopped by its time limit can differ on a rerun; the
+- **`quality.reference`** is the exact classical reference QOPT attempts from the same model on every
+  job (`method`, `status`, `objective`, `bound`, `time_s`, `reason`; `status: "skipped"` with a `reason`
+  when the budget, the size or a setting ruled it out). `gap_vs_exact`, `optimality_gap_bound`,
+  `solver_gap_vs_exact` and `solver_gap_vs_baseline` are **positive when worse**, 0 when equal — the
+  opposite orientation to `gap_vs_baseline`. `solver_objective` is the QUBO path's own best feasible
+  answer, kept visible even when a classical answer is returned. A reference stopped by its time limit can differ on a rerun; the
   result's `warnings[]` says so. See
   [`QUANTUM_HONESTY.md`](QUANTUM_HONESTY.md#the-exact-classical-reference).
 - **`quality.gap_vs_baseline: 0.0` means "scored the same as the classical baseline", not "optimal".** Read it
   together with `quality.baseline_method`: with `exhaustive` a zero gap does mean the optimum was
-  found (and `certificate` will say so); with any greedy method — `ratio_greedy`,
-  `nearest_neighbour_2opt`, `greedy_local_flip`, `score_greedy_swap`, `earliest_feasible_greedy` — it
-  means only that the answer and a heuristic scored the same (the answer may be the heuristic's own).
+  found (and `certificate` will say so); with any heuristic method — `ratio_greedy`,
+  `nearest_neighbour_2opt`, `greedy_local_flip`, `score_greedy_swap`, `earliest_feasible_greedy`, or
+  `multi_start_local_search` for a `generic` model, each followed by a local search within
+  min(2 s, 20 % of the time left) — it means only that the answer and the heuristic scored the same
+  (the answer may be the heuristic's own: `solution.produced_by` says).
   `certificate` is the optimality claim; the gap is not — read `optimality_gap_bound` for a bound.
   See [`QUANTUM_HONESTY.md`](QUANTUM_HONESTY.md#gap_vs_baseline-00-does-not-mean-optimal).
 - **`solution.feasible` covers the model's hard constraints only.** Some templates model a business
@@ -631,32 +649,35 @@ Reading the result:
   conflict pairs are soft — so a `feasible: true`, `certificate: "optimal"` answer can still break a
   rule you stated. Check the template's own KPI (for `scheduling`, `kpis.conflicts == 0`); see
   [`TEMPLATES.md`](TEMPLATES.md#scheduling).
-- **`solution.source`** tells you where the answer came from. `classical_baseline` means the classical
-  baseline was feasible and strictly better (or the solver sample failed the audit), so we returned it
-  instead; `exact_reference` means the exact classical reference was, and its answer is returned while
-  `quality.solver_objective` keeps the QUBO path's own.
+- **`solution.source`** tells you where the answer came from and **`solution.produced_by`** names the
+  method in words (`"annealer"`, `"nearest-neighbour + 2-opt"`, `"exact MILP (HiGHS)"`, …).
+  `classical_baseline` means the classical baseline was feasible and strictly better (or the solver
+  sample failed the audit), so we returned it instead; `exact_reference` means the exact classical
+  reference was, and its answer is returned while `quality.solver_objective` keeps the QUBO path's
+  own. The explanation says which method produced the answer, the solver's own answer and how much
+  worse it was, and the caveat at its end names only the methods that ran in the job.
 - `solver.params` echoes what was actually used, including diagnostics the backend added.
 - **`formulation.trace` and `formulation.review`** appear only on a job solved from a
   `confirmed_trace` ([an uploaded table under `auto`](#an-uploaded-table-under-auto-formulate-confirm-solve)):
   the trace exactly as you confirmed it and the review you confirmed it against. A `generic` model
   built that way also names the chosen rows in `solution.domain.selected_labels`.
 - `warnings[]` is deduplicated and always worth logging — it carries the time-limit clamp, the
-  ignored-`problem_text` notice, baseline swap-ins, every compiler caveat and, on a confirmed trace,
+  ignored-`problem_text` notice, baseline and exact-reference swap-ins, every compiler caveat and, on a confirmed trace,
   one `not in the model (…)` line per requirement the model does not carry.
 
 **Failed → `200`** with a closure body (not an error response — the request succeeded; the job did
-not):
+not). Captured 2026-09-24 from the knapsack request above with `options.solver: "hardware"`:
 
 ```http
 HTTP/1.1 200 OK
 
 {
-  "job_id": "531b2d16-1677-450c-86fa-2759439e3c05",
+  "job_id": "ed7ab89f-f8e8-43d9-b78a-1d5169dd4ef2",
   "status": "failed",
   "error": {
-    "error_code": "NO_LLM_AVAILABLE",
-    "detail": "No LLM is configured (offline mode) and the text could not be matched to one of the five supported offline problem types: tsp, knapsack, maxcut, portfolio, scheduling. Mention one of them in the text, or submit problem_type + data to use a template directly (zero LLM tokens, works in every mode).",
-    "stage": "formulating"
+    "error_code": "FORBIDDEN_TIER",
+    "detail": "Quantum hardware execution is not available: no hardware adapter is installed on this deployment, so there is nothing to run on. Every simulator and classical solver in GET /v1/solvers is open to you.",
+    "stage": "solving"
   }
 }
 ```
@@ -749,10 +770,10 @@ Open to every key — checking our arithmetic is not a paid extra. → `200`.
 in `penalty_report`: it is true only when every constraint is certified **and** the float artifact was
 proven able to resolve the objective (`float_resolution_ok is True`) **and** the model was not proven
 infeasible. The plain AND over the per-constraint flags is the separate key
-`constraints_certified`. The model-level flag is what gates a `certificate: "optimal"`, so a model
-whose objective coefficients are not decimal-snappable can come back `heuristic` with
-`constraints_certified: true` — that is deliberate: the system will not claim an optimality it cannot
-prove. Float representation noise does not count: a coefficient sent as `4.2700000000000005` is read
+`constraints_certified`. The model-level flag is what gates rule (a) of `certificate: "optimal"` (the
+compiled model's own proof), so such a model cannot be certified by the compile — that is deliberate:
+the system will not claim an optimality it cannot prove from it. The independent enumeration and the
+exact reference work on your original model and can still certify or bound the answer. Float representation noise does not count: a coefficient sent as `4.2700000000000005` is read
 as 4.27 (every float is re-read at the 15 significant digits binary64 carries faithfully before
 snapping is judged). When a coefficient genuinely carries more decimals than the snapping grid, the
 `float precision` warning names it — its path in `formulation.ir`, the variable or pair, the value
@@ -1010,8 +1031,8 @@ With a model key configured, a table does not have to be mapped by hand. Upload 
 solved until you have read what the formulation engine made of those words and sent it back.
 
 **Step 1 — formulate.** The model reads your text and a summary of the table (column names and
-types, the row count, the first five rows, the distinct values of the text columns — see
-[the privacy note](OPERATIONS.md#data-privacy)), and never types a number from it: code builds the
+types, the row count, the first five rows, the distinct values of the text and ID-like columns, and
+each numeric column's range — see [the privacy note](OPERATIONS.md#data-privacy)), and never types a number from it: code builds the
 model from the columns it binds. It turns every sentence into a requirement with a verbatim quote,
 binds the template's fields to your columns, turns every extra rule into a side constraint, asks when
 something is missing, and writes a restatement. Code then checks the answer against your text and the
@@ -1482,7 +1503,8 @@ restarts, tabu reads or simulated-bifurcation replicas actually used), `shots`, 
 - The model carries its own `ir_version` (currently `"1.1"` — v1.1 added the optional
   `integer_variables` list), versioned independently of the HTTP API.
 - On the LLM path, `formulation.prompt_version` (currently `"FORMULATOR_V4"`) records which prompt
-  produced the model, so a formulation can be reproduced and diffed after a prompt revision. A
+  produced the model, so a formulation can be traced to its prompt and diffed after a prompt
+  revision (a model's answer is not deterministic; the confirmed trace is what replays exactly). A
   `confirmed_trace` is accepted only under the prompt version that produced it: after a revision,
   formulate again (`FORMULATION_INVALID`, issue code `TRACE_VERSION`).
 - `error_code` values are stable. Titles and `detail` prose are not — never match on them.
@@ -1495,11 +1517,12 @@ restarts, tabu reads or simulated-bifurcation replicas actually used), `shots`, 
 ## Appendix A — a generic model
 
 `problem_type: "generic"` lets you send your own binary quadratic model instead of using a template.
-Captured request:
+Captured request (2026-09-24):
 
 ```json
 {
   "problem_type": "generic",
+  "problem_text": "Maximise the weekly value of the production lines we run within the crew budget.",
   "data": {
     "kind": "generic",
     "sense": "maximize",
@@ -1529,32 +1552,27 @@ Captured request:
 }
 ```
 
-Captured result (abridged):
+Captured result (abridged: the explanation, formulation, usage and solver params are left out):
 
 ```json
 {
   "status": "succeeded",
-  "solution": {"domain": {"selected": ["run_line_b", "run_line_c"],
-                          "assignments": {"run_line_a": 0, "run_line_b": 1, "run_line_c": 1}},
+  "solution": {"domain": {"selected": ["run_line_b", "run_line_c"], "assignments": {"run_line_a": 0, "run_line_b": 1, "run_line_c": 1}},
                "assignments": {"run_line_a": 0, "run_line_b": 1, "run_line_c": 1},
-               "source": "solver", "feasible": true, "violations": [],
+               "source": "solver", "produced_by": "exact QUBO enumeration", "feasible": true,
+               "violations": [], "checks": [{"label": "crew_budget", "type": "linear_le", "relation": "<=", "lhs": 4.0, "rhs": 4.0, "slack": 0.0, "satisfied": true}],
                "repair_applied": false, "repair_log": []},
   "objective_value": 55.0,
-  "kpis": {"objective_value": 55.0, "n_selected": 2, "n_variables": 3,
-           "baseline_comparison": {"baseline_objective": 55.0, "solution_objective": 55.0,
-                                   "improvement_pct": 0.0}},
+  "kpis": {"objective_value": 55.0, "n_selected": 2, "n_variables": 3, "baseline_comparison": {"baseline_objective": 55.0, "solution_objective": 55.0, "improvement_pct": 0.0}},
   "quality": {"certificate": "optimal", "baseline_method": "exhaustive",
               "baseline_objective": 55.0, "baseline_wall_ms": 0, "gap_vs_baseline": 0.0,
               "gap_vs_baseline_pct": 0.0, "optimal_objective": 55.0, "baseline_feasible": true,
               "solver_feasible": true,
-              "reference": {"method": "exhaustive", "status": "proven_optimal", "objective": 55.0,
-                            "bound": 55.0, "time_s": 0.0003, "reason": null},
+              "reference": {"method": "exhaustive", "status": "proven_optimal", "objective": 55.0, "bound": 55.0, "time_s": 0.0002, "reason": null},
               "gap_vs_exact": 0.0, "gap_vs_exact_pct": 0.0, "optimality_gap_bound": 0.0,
               "optimality_gap_bound_pct": 0.0, "solver_objective": 55.0, "solver_gap_vs_exact": 0.0,
-              "solver_gap_vs_exact_pct": 0.0},
-  "solver": {"backend": "exact", "solver_class": "classical", "device": "cpu", "gpu_name": null,
-             "gpu_queue_wait_ms": null, "exclusive_gpu": false, "n_binary_vars": 6,
-             "best_energy": -0.87060546875, "wall_ms": 0, "mode": "simulated"},
+              "solver_gap_vs_exact_pct": 0.0, "solver_gap_vs_baseline": 0.0, "solver_gap_vs_baseline_pct": 0.0},
+  "solver": {"backend": "exact", "solver_class": "classical", "device": "cpu", "gpu_name": null, "gpu_queue_wait_ms": null, "exclusive_gpu": false, "n_binary_vars": 6, "best_energy": -0.87060546875, "wall_ms": 0, "mode": "simulated"},
   "warnings": ["The model was built from the supplied data; problem_text was used only to confirm the optimization direction. …"]
 }
 ```
@@ -1617,9 +1635,10 @@ domain decoders, KPIs and repair heuristics that `generic` cannot have.
 ## Appendix B — an infeasible model still answers
 
 A model whose constraints contradict each other does not fail. It **succeeds**, flagged, with the
-violations listed and a server-authored notice at the head of the explanation. Captured from a
-`generic` model that maximizes `x1 + x2` subject to both `x1 + x2 ≥ 2` (`at_least_two`) and
-`x1 + x2 ≤ 1` (`at_most_one`), seed 42:
+violations listed and a server-authored notice at the head of the explanation. Captured 2026-09-24 from
+a `generic` model that maximizes `x1 + x2` subject to both `x1 + x2 ≥ 2` (`at_least_two`) and
+`x1 + x2 ≤ 1` (`at_most_one`), seed 42 (abridged: the solver block, explanation and formulation are
+left out, and seven more repair attempts of the same shape):
 
 ```json
 {
@@ -1628,24 +1647,22 @@ violations listed and a server-authored notice at the head of the explanation. C
   "solution": {
     "assignments": {"x1": 0, "x2": 1},
     "source": "solver",
+    "produced_by": "exact QUBO enumeration",
     "feasible": false,
     "violations": [{"label": "at_least_two", "type": "linear_ge",
                     "lhs": 1.0, "rhs": 2.0, "slack": 1.0}],
     "repair_applied": false,
-    "repair_log": [{"action": "repair_attempt", "sample": 0, "success": false,
-                    "violations_before": 1, "violations_after": 1,
-                    "message": "sample 0: repair rejected (1 -> 1 violation(s))"}]
+    "repair_log": [{"action": "repair_attempt", "sample": 0, "success": false, "violations_before": 1, "violations_after": 1, "message": "sample 0: repair rejected (1 -> 1 violation(s))"}, …]
   },
   "quality": {"certificate": "heuristic", "baseline_method": "exhaustive",
               "baseline_objective": null, "baseline_wall_ms": 0, "gap_vs_baseline": null,
               "gap_vs_baseline_pct": null, "optimal_objective": null, "baseline_feasible": false,
               "solver_feasible": false,
-              "reference": {"method": "exhaustive", "status": "infeasible", "objective": null,
-                            "bound": null, "time_s": 0.0001,
-                            "reason": "exhaustive enumeration found no assignment that satisfies every constraint"},
+              "reference": {"method": "exhaustive", "status": "infeasible", "objective": null, "bound": null, "time_s": 0.0002, "reason": "exhaustive enumeration found no assignment that satisfies every constraint"},
               "gap_vs_exact": null, "gap_vs_exact_pct": null, "optimality_gap_bound": null,
               "optimality_gap_bound_pct": null, "solver_objective": null, "solver_gap_vs_exact": null,
-              "solver_gap_vs_exact_pct": null},
+              "solver_gap_vs_exact_pct": null, "solver_gap_vs_baseline": null,
+              "solver_gap_vs_baseline_pct": null},
   "warnings": [
     "The model was built from the supplied data; problem_text was used only to confirm the optimization direction. …",
     "no assignment satisfies every constraint (proven by exhaustive enumeration of the model); every solution will be flagged infeasible.",

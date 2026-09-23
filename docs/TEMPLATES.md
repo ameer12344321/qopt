@@ -18,7 +18,8 @@ X-API-Key: qopt_sk_…
 The catalog is live at `GET /v1/templates` and `GET /v1/templates/{id}`; every schema below is the
 `data_schema` those endpoints serve, pasted verbatim. Every sample result below was captured from a
 real run of `scripts/demo.py` against a running server in **offline mode with `seed: 42`**, using each
-template's bundled demo dataset. Run it yourself:
+template's bundled demo dataset (the demo output and the explanations were re-captured on 2026-09-24;
+result-body excerpts are abridged). Run it yourself:
 
 ```bat
 cd "C:\Users\MIMOS PROJECT\QOPT"
@@ -111,13 +112,14 @@ going from `cities[i]` to `cities[j]`.
 Six Malaysian cities, `seed: 42`, offline. `python scripts\demo.py` printed:
 
 ```
-== tsp  (job e8fa45ee, succeeded, 2.1s)
+== tsp  (job dbb2dfb0, succeeded, 1.8s)
    tour: Kuala Lumpur -> Melaka -> Johor Bahru -> Kuantan -> George Town -> Ipoh
-   objective: 1570   feasible: True   source: solver
-   solver: annealer (36 binary vars, 1827 ms, mode simulated)
+   objective: 1570   feasible: True   source: solver   produced by: annealer
+   solver: annealer (36 binary vars, 1809 ms, mode simulated)
    baseline: nearest_neighbour_2opt = 1570   gap vs baseline: 0   certificate: optimal
    exact reference: 1570 (held_karp, proven_optimal)   QUBO path: 1570
    warnings: 1
+   caveat: Computed on a classical computer, not on quantum hardware. In this job, simulated annealing (the annealer), a classical heuristic, ran on the CPU against the compiled QUBO; the classical nearest-neighbour + 2-opt baseline and the exact classical reference (Held-Karp) ran on the original model. The answer shown was produced by the annealer. Solutions are audited for feasibility; optimality is certified only where marked.
 ```
 
 From the result body:
@@ -135,7 +137,7 @@ From the result body:
              {"from": "Ipoh",         "to": "Kuala Lumpur","distance": 200.0}],
     "total_distance": 1570.0, "closed_tour": true,
     "start_city": "Kuala Lumpur", "valid_permutation": true},
-    "feasible": true, "source": "solver", "violations": []},
+    "feasible": true, "source": "solver", "produced_by": "annealer", "violations": []},
   "objective_value": 1570.0,
   "kpis": {"total_distance": 1570.0, "n_cities": 6, "longest_leg": 520.0,
            "shortest_leg": 145.0, "average_leg": 261.666667, "valid_tour": true,
@@ -158,10 +160,14 @@ Explanation text, as returned:
 
 > Recommended route: Kuala Lumpur -> Melaka -> Johor Bahru -> Kuantan -> George Town -> Ipoh -> Kuala
 > Lumpur. The closed tour visits 6 locations with a total distance of 1570 in the units of the distance
-> matrix. The longest single leg is 520 and the average leg is 261.67. This result passed the feasibility
-> audit and is certified optimal for the stated model: no better solution exists under these
-> constraints. A classical baseline heuristic scored 1570 on the same objective. The returned solution
-> matches the classical baseline. The certified optimal objective value is 1570.
+> matrix. The longest single leg is 520 and the average leg is 261.67. The answer shown was produced by
+> the annealer. This result passed the feasibility audit and is certified optimal for the stated model:
+> no better solution exists under these constraints. The classical baseline scored 1570, the same as
+> the answer shown. The exact classical reference (Held-Karp) scored 1570: the answer shown scored the
+> same. The certified optimal objective value is 1570.
+>
+> (re-captured 2026-09-24; the caveat that follows it names the annealer, the nearest-neighbour + 2-opt
+> baseline and Held-Karp, the methods that ran in this job)
 
 `certificate: "optimal"` here comes from the exact classical reference, not from the solver: 36 binary
 variables is above the 18-variable enumeration threshold, but Held-Karp solved this six-city model in
@@ -235,13 +241,14 @@ shortlist under one hard constraint. **Where it does not:** multiple simultaneou
 Eight shipments against 100 kg, `seed: 42`, offline:
 
 ```
-== knapsack  (job 34153cfd, succeeded, 0.0s)
+== knapsack  (job e4a4acde, succeeded, 0.0s)
    selected: Electronic components, Frozen durian, Palm oil samples, Edible bird nest
-   objective: 2080   feasible: True   source: solver
-   solver: exact (15 binary vars, 16 ms, mode simulated)
+   objective: 2080   feasible: True   source: solver   produced by: exact QUBO enumeration
+   solver: exact (15 binary vars, 14 ms, mode simulated)
    baseline: exhaustive = 2080   gap vs baseline: 0   certificate: optimal
    exact reference: 2080 (exhaustive, proven_optimal)   QUBO path: 2080
    warnings: 1
+   caveat: Computed on a classical computer, not on quantum hardware. In this job, exhaustive enumeration of every QUBO state (the exact solver), a classical method, ran on the CPU against the compiled QUBO; the classical exhaustive enumeration baseline and the exact classical reference (exhaustive enumeration) ran on the original model. The answer shown was produced by the exact QUBO solver. Solutions are audited for feasibility; optimality is certified only where marked.
 ```
 
 ```json
@@ -274,8 +281,9 @@ Eight shipments against 100 kg, `seed: 42`, offline:
 
 > Load 4 of the 8 candidate items: Electronic components, Frozen durian, Palm oil samples and Edible
 > bird nest. The selection is worth 2080 and weighs 100 against a capacity of 100. That uses 100% of
-> the capacity, leaving 0 spare. This result is certified optimal for the stated model: no better
-> solution exists under these constraints. […] The certified optimal objective value is 2080.
+> the capacity, leaving 0 spare. The answer shown was produced by the exact QUBO solver. This result
+> passed the feasibility audit and is certified optimal for the stated model: no better solution exists
+> under these constraints. […] The certified optimal objective value is 2080.
 
 Note the 8 items compiling to **15** binary variables: 8 item decisions plus 7 slack bits encoding the
 capacity inequality. This one is `certificate: "optimal"` because an independent enumeration of the
@@ -353,13 +361,14 @@ it. Edges are undirected and each cut edge counts once; self-loops are ignored.
 Eight Johor network sites, 13 links, `seed: 42`, offline:
 
 ```
-== maxcut  (job 757fa255, succeeded, 0.0s)
+== maxcut  (job de855da6, succeeded, 0.0s)
    side_a: Gelang Patah, Senai, Tebrau, Kota Tinggi; side_b: Skudai, Kulai, Pasir Gudang, Ulu Tiram
-   objective: 75   feasible: True   source: solver
+   objective: 75   feasible: True   source: solver   produced by: exact QUBO enumeration
    solver: exact (8 binary vars, 0 ms, mode simulated)
    baseline: exhaustive = 75   gap vs baseline: 0   certificate: optimal
    exact reference: 75 (exhaustive, proven_optimal)   QUBO path: 75
    warnings: 1
+   caveat: Computed on a classical computer, not on quantum hardware. In this job, exhaustive enumeration of every QUBO state (the exact solver), a classical method, ran on the CPU against the compiled QUBO; the classical exhaustive enumeration baseline and the exact classical reference (exhaustive enumeration) ran on the original model. The answer shown was produced by the exact QUBO solver. Solutions are audited for feasibility; optimality is certified only where marked.
 ```
 
 ```json
@@ -397,8 +406,8 @@ Eight Johor network sites, 13 links, `seed: 42`, offline:
 
 > Recommended split - group A: Gelang Patah, Senai, Tebrau and Kota Tinggi; group B: Skudai, Kulai,
 > Pasir Gudang and Ulu Tiram. The split separates 9 of the 13 links, with a combined cut weight of 75.
-> That is 77.32% of the total link weight of 97. This result is certified optimal for the stated
-> model […]
+> That is 77.32% of the total link weight of 97. The answer shown was produced by the exact QUBO
+> solver. This result passed the feasibility audit and is certified optimal for the stated model […]
 
 The identical instance run with `"options": {"solver": "qaoa"}` on a pro key also returned
 `objective_value: 75.0` and `certificate: "optimal"` — in 3098 ms of solver time against the exact
@@ -479,13 +488,14 @@ much* of each.
 Eight funds, `budget_k: 3`, `risk_aversion: 0.5`, `seed: 42`, offline:
 
 ```
-== portfolio  (job d1ec1111, succeeded, 0.0s)
+== portfolio  (job 11646611, succeeded, 0.0s)
    holdings: Klang Valley REIT, Borneo Plantation Trust, Malaysian Government Bond Fund
-   objective: 0.1396   feasible: True   source: solver
+   objective: 0.1396   feasible: True   source: solver   produced by: exact QUBO enumeration
    solver: exact (8 binary vars, 0 ms, mode simulated)
    baseline: exhaustive = 0.1396   gap vs baseline: 0   certificate: optimal
    exact reference: 0.1396 (exhaustive, proven_optimal)   QUBO path: 0.1396
    warnings: 1
+   caveat: Computed on a classical computer, not on quantum hardware. In this job, exhaustive enumeration of every QUBO state (the exact solver), a classical method, ran on the CPU against the compiled QUBO; the classical exhaustive enumeration baseline and the exact classical reference (exhaustive enumeration) ran on the original model. The answer shown was produced by the exact QUBO solver. Solutions are audited for feasibility; optimality is certified only where marked.
 ```
 
 ```json
@@ -518,8 +528,9 @@ Eight funds, `budget_k: 3`, `risk_aversion: 0.5`, `seed: 42`, offline:
 
 > Recommended holdings (3 of 8 assets): Klang Valley REIT, Borneo Plantation Trust and Malaysian
 > Government Bond Fund. Expected return 0.21 with portfolio variance 0.14 (standard deviation 0.38).
-> At a risk aversion of 0.50 the risk-adjusted score is 0.14. This result is certified optimal for the
-> stated model […]
+> At a risk aversion of 0.50 the risk-adjusted score is 0.14. The answer shown was produced by the
+> exact QUBO solver. This result passed the feasibility audit and is certified optimal for the stated
+> model […]
 
 This is a **maximize** problem, and `objective_value: 0.13955` is positive and in your sense —
 internally the model is normalized to minimize and every reported number is re-negated at the
@@ -559,8 +570,9 @@ is assignment, not sequencing.
 > any earliness gain, so the model minimises conflicts first and earliness second. But a schedule that
 > breaks a conflict is still a *valid point of the model*.
 >
-> The consequence, captured from a running server. Two tasks, both restricted to slot 0, declared in
-> conflict — an over-constrained request with no conflict-free answer:
+> The consequence, captured from a running server (re-captured 2026-09-24). Two tasks, both
+> restricted to slot 0, declared in conflict — an over-constrained request with no conflict-free
+> answer:
 >
 > ```json
 > {"solution": {"feasible": true, "violations": [],
@@ -568,20 +580,23 @@ is assignment, not sequencing.
 >  "objective_value": 1.0,
 >  "kpis": {"conflicts": 1},
 >  "quality": {"certificate": "optimal"},
->  "warnings": []}
+>  "warnings": ["The model was built from the supplied data; problem_text was used only to confirm the optimization direction. …"]}
 > ```
 >
-> `feasible: true`, `violations: []`, `certificate: "optimal"` and an empty `warnings` — for a
-> schedule that breaks the rule you stated. Nothing is misreported: the answer *is* the optimal point
+> `feasible: true`, `violations: []`, `certificate: "optimal"` and no warning about the conflict — for
+> a schedule that breaks the rule you stated. Nothing is misreported: the answer *is* the optimal point
 > of the model, and the model penalises conflicts rather than forbidding them. But
 > `solution.feasible` and `quality.certificate` — the two fields the rest of this product uses as
 > trust signals — **do not tell you whether your conflicts were honoured**.
 >
 > **What to check instead: `kpis.conflicts`.** It is the number of conflicting pairs sharing a slot,
 > and it must be `0` for a schedule you can actually run. `solution.domain.conflicts` lists each
-> offending pair with its slot. The explanation text also says so in words — the run above produced
-> *"Warning: 1 conflicting pair(s) still share a slot - no schedule found within the allowed slots
-> avoids them all; see the conflicts list."*
+> offending pair with its slot. The explanation says so in its first sentence — the run above opened
+> with *"This schedule breaks 1 stated rule(s): 1 pair(s) of tasks that must not share a slot are in
+> the same slot."* and went on *"No schedule found within the allowed slots avoids every conflict.
+> Conflicts are modelled as penalties rather than hard constraints, so the feasibility audit does not
+> count them; see the conflicts list."* — and the dashboard's feasibility badge reads
+> **"Feasible, but 1 conflict"** in the warning colour.
 >
 > ```python
 > assert result["solution"]["feasible"]        # every task placed in an allowed slot
@@ -643,13 +658,14 @@ model pays a heavy penalty to honour, not a hard constraint (see the box above).
 Six port activities, 4 slots, 5 conflict pairs, `seed: 42`, offline:
 
 ```
-== scheduling  (job eaec86b6, succeeded, 0.0s)
+== scheduling  (job 3f0ad59b, succeeded, 0.0s)
    assignment: Container inspection->0, Customs documentation->1, Crane maintenance->1, Reefer plug-in->0, Yard restacking->2, Gate audit->0
-   objective: 4   feasible: True   source: solver
-   solver: exact (16 binary vars, 26 ms, mode simulated)
+   objective: 4   feasible: True   source: solver   produced by: exact QUBO enumeration
+   solver: exact (16 binary vars, 25 ms, mode simulated)
    baseline: exhaustive = 4   gap vs baseline: 0   certificate: optimal
    exact reference: 4 (exhaustive, proven_optimal)   QUBO path: 4
    warnings: 1
+   caveat: Computed on a classical computer, not on quantum hardware. In this job, exhaustive enumeration of every QUBO state (the exact solver), a classical method, ran on the CPU against the compiled QUBO; the classical exhaustive enumeration baseline and the exact classical reference (exhaustive enumeration) ran on the original model. The answer shown was produced by the exact QUBO solver. Solutions are audited for feasibility; optimality is certified only where marked.
 ```
 
 ```json
@@ -684,8 +700,9 @@ Six port activities, 4 slots, 5 conflict pairs, `seed: 42`, offline:
 > Recommended schedule - slot 0: Container inspection, Reefer plug-in and Gate audit; slot 1: Customs
 > documentation and Crane maintenance; slot 2: Yard restacking. All 6 tasks are placed within their
 > allowed slots, using 3 of the 4 available slots. No conflicting tasks share a slot. The latest slot
-> in use is slot 2 and the sum of assigned slot indices (earlier is better) is 4. This result is
-> certified optimal for the stated model […]
+> in use is slot 2 and the sum of assigned slot indices (earlier is better) is 4. The answer shown was
+> produced by the exact QUBO solver. This result passed the feasibility audit and is certified optimal
+> for the stated model […]
 
 The objective, 4, is the sum of assigned slot indices — earlier is better — and it equals the
 slot-index sum here only because `kpis.conflicts` is `0`; the renderer says so explicitly ("No
