@@ -377,17 +377,78 @@ class JobFailedClosure(BaseModel):
     error: JobError
 
 
+Certificate = Literal["optimal", "optimal_milp", "bounded", "heuristic"]
+AnswerSource = Literal["solver", "repaired_solver", "classical_baseline", "exact_reference"]
+ReferenceMethod = Literal["exhaustive", "knapsack_dp", "held_karp", "tsp_mtz_milp", "milp"]
+ReferenceStatus = Literal["proven_optimal", "time_limit", "infeasible", "skipped", "error"]
+
+
+class ReferenceQuality(BaseModel):
+    """``quality.reference`` (SPEC section 4.4): the exact classical reference
+    solved from the same model.  ``objective`` and ``bound`` are in the
+    problem's own sense; ``bound`` is the best objective any solution can
+    reach (equal to ``objective`` when proven)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    method: Optional[ReferenceMethod] = None
+    status: ReferenceStatus
+    objective: Optional[float] = None
+    bound: Optional[float] = None
+    time_s: Optional[float] = None
+    reason: Optional[str] = None
+
+
+class ResultQuality(BaseModel):
+    """``quality`` (SPEC section 4.4), every number in the problem's own sense.
+    ``gap_vs_baseline`` is positive when the answer beat the classical
+    baseline; the exact-reference gaps are positive when the answer is WORSE.
+    ``optimal`` is an exact-arithmetic proof, ``optimal_milp`` a floating-point
+    solver's proof (HiGHS), ``bounded`` a proven bound without optimality,
+    ``heuristic`` nothing certified or bounded the answer."""
+
+    model_config = ConfigDict(extra="allow")
+
+    certificate: Certificate
+    baseline_method: str
+    baseline_objective: Optional[float] = None
+    baseline_wall_ms: Optional[int] = None
+    gap_vs_baseline: Optional[float] = None
+    gap_vs_baseline_pct: Optional[float] = None
+    optimal_objective: Optional[float] = None
+    baseline_feasible: bool
+    solver_feasible: bool
+    reference: ReferenceQuality
+    gap_vs_exact: Optional[float] = None
+    gap_vs_exact_pct: Optional[float] = None
+    optimality_gap_bound: Optional[float] = None
+    optimality_gap_bound_pct: Optional[float] = None
+    solver_objective: Optional[float] = None
+    solver_gap_vs_exact: Optional[float] = None
+    solver_gap_vs_exact_pct: Optional[float] = None
+
+
+class ResultSolution(BaseModel):
+    """``solution`` (SPEC section 4.4); the domain view is template-shaped."""
+
+    model_config = ConfigDict(extra="allow")
+
+    source: AnswerSource
+    feasible: bool
+
+
 class JobResult(BaseModel):
-    """SPEC section 4.4 (fields kept loose: the pipeline is the source of truth)."""
+    """SPEC section 4.4.  The answer's source and the quality block are
+    typed; everything else is kept loose (the pipeline is the source of truth)."""
 
     model_config = ConfigDict(extra="allow")
 
     job_id: str
     status: Literal["succeeded"]
-    solution: dict[str, Any]
+    solution: ResultSolution
     objective_value: Optional[float] = None
     kpis: dict[str, Any]
-    quality: dict[str, Any]
+    quality: ResultQuality
     explanation: dict[str, Any]
     formulation: dict[str, Any]
     solver: dict[str, Any]

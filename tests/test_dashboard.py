@@ -1046,7 +1046,10 @@ def test_run_summary_is_compact_and_key_order_independent():
                      "assignments": {"x_%d" % i: i % 2 for i in range(200)}, "domain": {"selected": ["a"] * 50}},
         "objective_value": 1750.0, "kpis": {"total_value": 1750},
         "quality": {"certificate": "optimal", "baseline_method": "greedy", "baseline_objective": 1700.0, "gap_vs_baseline": 50.0,
-                    "gap_vs_baseline_pct": 2.94, "optimal_objective": 1750.0, "baseline_feasible": True, "solver_feasible": True},
+                    "gap_vs_baseline_pct": 2.94, "optimal_objective": 1750.0, "baseline_feasible": True, "solver_feasible": True,
+                    "reference": {"method": "knapsack_dp", "status": "proven_optimal", "objective": 1750.0, "bound": 1750.0,
+                                  "time_s": 0.001, "reason": None},
+                    "solver_objective": 1720.0, "solver_gap_vs_exact": 30.0, "solver_gap_vs_exact_pct": 1.71},
         "explanation": {"text": "x" * 5000}, "formulation": {"kind": "knapsack", "ir": {"problem_type": "knapsack", "sense": "minimize", "original_sense": "maximize"}},
         "solver": {"backend": "exact", "device": "cpu", "n_binary_vars": 13, "wall_ms": 7, "params": {"seed": 42, "time_limit_s": 30}},
         "usage": {}, "warnings": [],
@@ -1073,6 +1076,57 @@ def test_run_summary_is_compact_and_key_order_independent():
     assert (a["jobId"], a["n"], a["backend"], a["requested"], a["seed"], a["timeLimitS"]) == ("job_abc", 3, "exact", "auto", 42, 30)
     assert (a["objective"], a["feasible"], a["certificate"], a["wallMs"], a["nVars"]) == (1750.0, True, "optimal", 7, 13)
     assert (a["baselineObjective"], a["baselineMethod"], a["gap"], a["at"]) == (1700.0, "greedy", 50.0, "2026-09-23T10:00:00Z")
+    # the QUBO path's own answer and the exact reference, for the comparison chart
+    assert (a["solverObjective"], a["refObjective"], a["refMethod"]) == (1720.0, 1750.0, "knapsack_dp")
     assert out["fp"] != out["fp2"] and re.fullmatch(r"[0-9a-z]+", out["fp"])
     assert out["labels"] == ["Run 3 · Exact", "Run 3 · Automatic → Exact", "—"]
     assert out["ms"] == ["312 ms", "3.21 s", "45.0 s", "—"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed; JS behaviour not executed")
+def test_reference_line_puts_the_exact_reference_beside_the_qubo_path():
+    """The one line under the headline figures: "Exact reference: <objective>
+    (<method>, <time>) | QUBO path: <objective> (+x%)", in the problem's own
+    sense, for every state the reference can be in."""
+    proven = {"reference": {"method": "knapsack_dp", "status": "proven_optimal", "objective": 1033.0,
+                            "bound": 1033.0, "time_s": 0.0004, "reason": None},
+              "solver_objective": 952.0, "solver_gap_vs_exact_pct": 7.841239109390126}
+    milp = {"reference": {"method": "tsp_mtz_milp", "status": "proven_optimal", "objective": 2819.0,
+                          "bound": 2819.0, "time_s": 0.041, "reason": None},
+            "solver_objective": 2819.0, "solver_gap_vs_exact_pct": 0.0}
+    limited = {"reference": {"method": "milp", "status": "time_limit", "objective": 12700.0, "bound": 13012.5,
+                             "time_s": 2.5, "reason": "HiGHS stopped at the time limit before proving optimality"},
+               "solver_objective": 12690.0, "solver_gap_vs_exact_pct": 0.07874015748031496}
+    skipped = {"reference": {"method": None, "status": "skipped", "objective": None, "bound": None,
+                             "time_s": None, "reason": "no exact reference was run for this result"},
+               "solver_objective": None, "solver_gap_vs_exact_pct": None}
+    script = (
+        _extract_js(("isFiniteNum", "fmtNum", "fmtMs", "referenceLine"))
+        + "\nconsole.log(JSON.stringify([" + ", ".join(
+            "referenceLine(" + json.dumps(q) + ")" for q in (proven, milp, limited, skipped)) + ", referenceLine(null)]));"
+    )
+    assert _run_js(script) == [
+        "Exact reference: 1033 (dynamic programming, < 1 ms) | QUBO path: 952 (+7.84%)",
+        "Exact reference: 2819 (HiGHS MILP, 41 ms) | QUBO path: 2819 (0%)",
+        "Exact reference: 12700 (HiGHS MILP, stopped at its time limit, 2.50 s), bound 13012.5 | QUBO path: 12690 (+0.08%)",
+        "Exact reference: not run | QUBO path: no feasible answer",
+        "Exact reference: not run | QUBO path: no feasible answer",
+    ]
+
+
+def test_result_view_knows_every_certificate_and_source():
+    """Badges for the four certificate values, a label for the exact
+    reference as a source, and no page text left claiming that a proven
+    optimum needs 18 variables or fewer."""
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    badge = _extract_js(("qualityBadge",))
+    for text in ("'Optimal (proven)'", "'Optimal (MILP solver proof)'", "'Bounded (within a proven gap)'",
+                 "'Heuristic (no optimality bound)'"):
+        assert text in badge, text
+    assert "exact_reference: 'Exact classical reference'" in _extract_js(("sourceLabel",))
+    assert 'id="res-reference"' in html and "setContent($('res-reference'), h('div', {class: 'muted'}, referenceLine(q)))" in html
+    # the retired claims: a proof needed 18 variables or fewer, a baseline swap needed only "as good"
+    for retired in ("A proven optimum is only available for models of 18 variables or fewer",
+                    "so optimality can be proven by enumeration", "at least as good", "will be labelled "):
+        assert retired not in html, retired
+    assert html.index('id="res-stats"') < html.index('id="res-reference"') < html.index('id="res-compare"')

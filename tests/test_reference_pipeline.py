@@ -25,6 +25,7 @@ import json
 import numpy as np
 import pytest
 
+from app.api.schemas import JobResult
 from app.config import Settings
 from app.services import pipeline as pipeline_module
 from app.store import jobs as jobs_repo
@@ -71,6 +72,7 @@ def run(tmp_path, kind: str, data: dict, name: str, *, options=None, **overrides
     assert row["status"] == "succeeded", (row["status"], row.get("error_json"))
     result = row["result_json"]
     json.dumps(result, allow_nan=False)  # what the result endpoint must be able to render
+    JobResult.model_validate(result)  # the typed contract: certificate, source, quality block
     return result
 
 

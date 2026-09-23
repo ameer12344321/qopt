@@ -201,6 +201,7 @@ textarea.json{min-height:220px;white-space:pre;overflow:auto;tab-size:2}
 .badge.ok{background:var(--ok-bg);color:var(--ok)}
 .badge.warn{background:var(--warn-bg);color:var(--warn)}
 .badge.bad{background:var(--bad-bg);color:var(--bad)}
+.badge.info{background:var(--info-bg);color:var(--info)}
 .badge small{font-weight:400;color:inherit;opacity:.85}
 .badge svg,.ico svg{width:16px;height:16px;flex:none}
 .ico{display:inline-flex;align-items:center;vertical-align:-3px}
@@ -659,6 +660,7 @@ details.tech > summary{color:var(--faint);font-size:12.5px}
       <div id="result-out" hidden>
         <div class="card">
           <div class="grid3" id="res-stats"></div>
+          <div id="res-reference" style="margin-top:10px"></div>
           <div id="res-honesty" class="note info" style="margin-top:10px"></div>
         </div>
         <div class="card" id="res-compare"></div>
@@ -759,7 +761,7 @@ const POLL_MS = 1000;                       // never faster than 1 s
 const POLL_GATEWAY_MAX_FAILURES = 20;  // ~11 min of dropped polls (each after api()'s own retries) before giving up
 const JOB_STATUSES = ['queued','formulating','compiling','solving','postprocessing','explaining','succeeded','failed','cancelled'];
 const TERMINAL = ['succeeded','failed','cancelled'];
-const CAVEAT_NOTE = 'A gap of 0 against the classical baseline means the two methods agreed, not that the answer is proven optimal. Only the certificate makes that claim.';
+const CAVEAT_NOTE = 'A gap of 0 against the classical baseline means the returned answer and the baseline scored the same (the returned answer may be the baseline\'s own), not that the answer is proven optimal. Only the certificate makes that claim.';
 
 // ---------------------------------------------------------------- state
 const S = {
@@ -803,7 +805,9 @@ function pill(text, cls) { return h('span', {class: 'pill ' + (cls || '')}, text
 const FIELD_LABELS = {
   objective_value: 'Objective value', certificate: 'Certificate', baseline_method: 'Baseline method', baseline_objective: 'Baseline objective', baseline_wall_ms: 'Baseline time (ms)',
   gap_vs_baseline: 'Gap vs baseline', gap_vs_baseline_pct: 'Gap vs baseline (%)', optimal_objective: 'Proven optimum', baseline_feasible: 'Baseline feasible',
-  solver_feasible: 'Solver answer feasible', n_binary_vars: 'Binary variables', wall_ms: 'Time (ms)', best_energy: 'Best energy (internal)', backend: 'Solver',
+  solver_feasible: 'Solver answer feasible', solver_objective: 'QUBO path objective', gap_vs_exact: 'Gap vs exact reference',
+  gap_vs_exact_pct: 'Gap vs exact reference (%)', optimality_gap_bound: 'Proven gap bound', optimality_gap_bound_pct: 'Proven gap bound (%)',
+  solver_gap_vs_exact: 'QUBO path gap vs exact', solver_gap_vs_exact_pct: 'QUBO path gap vs exact (%)', n_binary_vars: 'Binary variables', wall_ms: 'Time (ms)', best_energy: 'Best energy (internal)', backend: 'Solver',
   jobs_submitted: 'Jobs submitted', jobs_succeeded: 'Succeeded', jobs_failed: 'Failed', solver_wall_ms: 'Solver time (ms)', variables_total: 'Variables solved',
   total_distance: 'Total distance', closed_tour: 'Closed tour', valid_permutation: 'Valid route', start_city: 'Start', n_selected: 'Selected',
   expected_return: 'Expected return', variance: 'Variance', risk_std: 'Risk (std dev)', risk_adjusted_score: 'Risk-adjusted score', meets_budget: 'Meets budget',
@@ -2443,7 +2447,7 @@ function renderPreview(res) {
     if (v.feasible_exists === false) reasons.push(h('li', null, 'No answer satisfies every constraint, so every solution will be reported as infeasible.'));
     if (v.constraints_certified === true && v.float_resolution_ok !== false && v.feasible_exists !== false) reasons.push(h('li', null, 'Every constraint is certified on its own, but the model as a whole did not pass the stricter check; see Technical details.'));
     if (!reasons.length) reasons.push(h('li', null, 'See Technical details for the failing check.'));
-    why.push(h('div', {class: 'note warn'}, h('b', null, 'What this means: '), 'the model is encoded faithfully, but the solver\'s best answer is not guaranteed to be a feasible optimum, so results will be labelled ', h('b', null, 'heuristic'), '.', h('ul', {style: 'margin:4px 0 0 18px'}, reasons), h('p', {class: 'muted', style: 'margin:4px 0 0'}, 'Remedies: remove custom penalty weights, round coefficients to fewer decimals, or keep the model at 18 variables or fewer so optimality can be proven by enumeration.')));
+    why.push(h('div', {class: 'note warn'}, h('b', null, 'What this means: '), 'the model is encoded faithfully, but the solver\'s best answer is not guaranteed to be a feasible optimum, so the solver\'s own answer carries no optimality claim; the exact classical reference, which solves this model directly, can still certify or bound the result.', h('ul', {style: 'margin:4px 0 0 18px'}, reasons), h('p', {class: 'muted', style: 'margin:4px 0 0'}, 'Remedies: remove custom penalty weights or round coefficients to fewer decimals. Either way, the exact classical reference solves the model directly and can still prove or bound the result.')));
   }
   if (v.feasible_exists === false) why.push(h('div', {class: 'note bad'}, h('b', null, 'No answer satisfies every constraint.'), ' The run would still complete, with the answer flagged infeasible.'));
   setContent($('pv-why'), why);
@@ -2605,23 +2609,57 @@ async function refreshJob(jobId) {
 }
 
 // ---- result rendering
-function qualityBadge(q) { const c = (q || {}).certificate; return h('span', {class: 'badge ' + (c === 'optimal' ? 'ok' : 'warn')}, icon(c === 'optimal' ? 'check' : 'warn'), c === 'optimal' ? 'Optimal (proven)' : 'Heuristic (no optimality bound)'); }
+// optimal: an exact-arithmetic proof; optimal_milp: HiGHS proved it in floating point;
+// bounded: the exact reference ran out of time but proved how far off the answer can be
+function qualityBadge(q) {
+  const c = (q || {}).certificate;
+  const [cls, ico, text] = {optimal: ['ok', 'check', 'Optimal (proven)'], optimal_milp: ['ok', 'check', 'Optimal (MILP solver proof)'],
+    bounded: ['info', 'warn', 'Bounded (within a proven gap)']}[c] || ['warn', 'warn', 'Heuristic (no optimality bound)'];
+  return h('span', {class: 'badge ' + cls}, icon(ico), text);
+}
 function feasBadge(sol) { return h('span', {class: 'badge ' + (sol.feasible ? 'ok' : 'bad')}, icon(sol.feasible ? 'check' : 'cross'), sol.feasible ? 'Feasible' : 'Infeasible — ' + (sol.violations || []).length + ' violation(s)'); }
-function sourceLabel(src) { return src === 'classical_baseline' ? 'Classical baseline' : (src === 'solver' ? 'Solver' : nice(src || '—')); }
+function sourceLabel(src) { return {classical_baseline: 'Classical baseline', exact_reference: 'Exact classical reference', solver: 'Solver'}[src] || nice(src || '—'); }
+// "Exact reference: <objective> (<method>, <time>) | QUBO path: <objective> (+x%)" -- the
+// exact classical reference beside the QUBO path's own answer, both in the problem's sense.
+function referenceLine(q) {
+  q = q || {}; const r = q.reference || {};
+  const how = {exhaustive: 'exhaustive enumeration', knapsack_dp: 'dynamic programming', held_karp: 'Held-Karp',
+    tsp_mtz_milp: 'HiGHS MILP', milp: 'HiGHS MILP'}[r.method] || null;
+  let left;
+  if (isFiniteNum(r.objective)) {
+    const bits = [how, r.status === 'time_limit' ? 'stopped at its time limit' : null,
+      isFiniteNum(r.time_s) ? fmtMs(r.time_s * 1000) : null].filter(Boolean);
+    left = 'Exact reference: ' + fmtNum(r.objective) + (bits.length ? ' (' + bits.join(', ') + ')' : '');
+    if (r.status === 'time_limit' && isFiniteNum(r.bound)) left += ', bound ' + fmtNum(r.bound);
+  } else {
+    left = 'Exact reference: ' + ({infeasible: 'no feasible answer exists', time_limit: 'no answer within its time limit',
+      error: 'not usable on this run', skipped: 'not run'}[r.status] || 'not run');
+  }
+  let right = 'QUBO path: ' + (isFiniteNum(q.solver_objective) ? fmtNum(q.solver_objective) : 'no feasible answer');
+  if (isFiniteNum(q.solver_objective) && isFiniteNum(q.solver_gap_vs_exact_pct)) {
+    const p = Math.round(q.solver_gap_vs_exact_pct * 100) / 100;
+    right += ' (' + (p > 0 ? '+' : '') + fmtNum(p) + '%)';
+  }
+  return left + ' | ' + right;
+}
 function renderResult(res) {
   $('result-out').hidden = false;
   const sol = res.solution || {}; const q = res.quality || {}; const sv = res.solver || {};
   setContent($('res-stats'), stat('Objective value', res.objective_value), stat('Certificate', qualityBadge(q)), stat('Feasibility', feasBadge(sol)), stat('Answer from', sourceLabel(sol.source)), stat('Solver', (sv.backend || '?') + ' · ' + (sv.n_binary_vars || '?') + ' variables · ' + fmt(sv.wall_ms) + ' ms'), stat('Classical baseline', fmt(q.baseline_objective) + (q.baseline_method ? ' · ' + nice(q.baseline_method) : '') + (isFiniteNum(q.baseline_wall_ms) ? ' · ' + fmtMs(q.baseline_wall_ms) : '')), stat('Gap vs baseline', fmt(q.gap_vs_baseline) + (q.gap_vs_baseline_pct !== null && q.gap_vs_baseline_pct !== undefined ? ' (' + fmt(q.gap_vs_baseline_pct, 2) + ' %)' : '')));
+  setContent($('res-reference'), h('div', {class: 'muted'}, referenceLine(q)));
   const honesty = [];
   honesty.push(h('div', null, h('b', null, 'How to read this result. '), CAVEAT_NOTE));
-  if (q.certificate !== 'optimal') honesty.push(h('div', null, 'This answer is heuristic: no bound on how far it may be from the best possible answer is reported. A proven optimum is only available for models of 18 variables or fewer.'));
-  if (q.gap_vs_baseline === 0 && q.baseline_method && q.baseline_method !== 'exhaustive') honesty.push(h('div', null, 'The solver and the classical baseline (' + nice(q.baseline_method) + ') agree, but both are heuristics and may fall short of the optimum by an unreported amount.'));
-  if (sol.source === 'classical_baseline') honesty.push(h('div', null, 'The classical baseline was feasible and at least as good, so its answer is the one shown.'));
+  if (q.certificate === 'optimal_milp') honesty.push(h('div', null, 'Optimality was proven by a mixed-integer programming solver (HiGHS) in floating-point arithmetic, not in exact arithmetic; the answer itself was re-checked exactly against your constraints.'));
+  if (q.certificate === 'bounded') honesty.push(h('div', null, 'The exact reference ran out of time before proving optimality' + (isFiniteNum(q.optimality_gap_bound) ? ': no answer is better than this one by more than ' + fmtNum(q.optimality_gap_bound) + (isFiniteNum(q.optimality_gap_bound_pct) ? ' (' + fmtNum(Math.round(q.optimality_gap_bound_pct * 100) / 100) + '%)' : '') : '') + '. A rerun can report different figures.'));
+  if (q.certificate === 'heuristic') honesty.push(h('div', null, 'This answer is heuristic: no exact reference certified or bounded it on this run, so how far it may be from the best possible answer is not reported.'));
+  if (q.gap_vs_baseline === 0 && q.baseline_method && q.baseline_method !== 'exhaustive' && (sol.source === 'solver' || sol.source === 'repaired_solver') && q.certificate === 'heuristic') honesty.push(h('div', null, 'The solver and the classical baseline (' + nice(q.baseline_method) + ') scored the same, but neither is proven optimal.'));
+  if (sol.source === 'classical_baseline') honesty.push(h('div', null, 'The classical baseline\'s answer is the one shown: it scored strictly better than the solver\'s answer, or the solver\'s answer failed the feasibility audit.'));
+  if (sol.source === 'exact_reference') honesty.push(h('div', null, 'The exact classical reference found a better answer than the QUBO path, so its answer is the one shown. The QUBO path\'s own result is in the line under the figures above.'));
   if (res.kpis && typeof res.kpis.conflicts === 'number' && res.kpis.conflicts > 0) honesty.push(h('div', null, h('b', null, res.kpis.conflicts + ' conflict(s) remain: '), 'scheduling conflicts are soft, so this schedule breaks a rule you stated even though it is feasible.'));
   honesty.push(h('div', {class: 'muted'}, 'Every run on this deployment is a classical simulation of the quantum algorithms; no quantum hardware is used and no speedup is claimed.'));
   setContent($('res-honesty'), honesty);
   renderDomain(res);
-  setContent($('res-quality'), kv([['Certificate', qualityBadge(q)], ['Baseline method', nice(q.baseline_method || '—')], ['Baseline objective', q.baseline_objective], ['Gap vs baseline', q.gap_vs_baseline], ['Gap vs baseline (%)', q.gap_vs_baseline_pct], ['Proven optimum', q.optimal_objective === null || q.optimal_objective === undefined ? 'not established' : q.optimal_objective], ['Baseline feasible', q.baseline_feasible], ['Solver answer feasible', q.solver_feasible]]));
+  setContent($('res-quality'), kv([['Certificate', qualityBadge(q)], ['Baseline method', nice(q.baseline_method || '—')], ['Baseline objective', q.baseline_objective], ['Gap vs baseline', q.gap_vs_baseline], ['Gap vs baseline (%)', q.gap_vs_baseline_pct], ['Proven optimum', isFiniteNum(q.optimal_objective) ? q.optimal_objective : (q.certificate === 'optimal_milp' && isFiniteNum((q.reference || {}).objective) ? fmtNum(q.reference.objective) + ' (MILP solver proof)' : 'not established')], ['Exact reference', referenceLine(q)], ['Gap vs exact reference', q.gap_vs_exact], ['Proven gap bound', q.optimality_gap_bound], ['QUBO path objective', q.solver_objective], ['QUBO path gap vs exact (%)', q.solver_gap_vs_exact_pct], ['Baseline feasible', q.baseline_feasible], ['Solver answer feasible', q.solver_feasible]]));
   const kp = Object.entries(res.kpis || {}).filter(([k]) => k !== 'baseline_comparison'); const bc = (res.kpis || {}).baseline_comparison;
   setContent($('res-kpis'), kv(kp.map(([k, v]) => [nice(k), v])), bc ? details('Baseline comparison', kv(Object.entries(bc).map(([k, v]) => [nice(k), v])), false, 'tech') : null);
   const viol = sol.violations || [];
@@ -2724,6 +2762,7 @@ function runSummary(res, meta, n) {
     certificate: q.certificate || null, optimal: num(q.optimal_objective),
     baselineObjective: num(q.baseline_objective), baselineMethod: q.baseline_method || null, baselineFeasible: bool(q.baseline_feasible),
     gap: num(q.gap_vs_baseline), gapPct: num(q.gap_vs_baseline_pct), baselineMs: num(q.baseline_wall_ms),
+    solverObjective: num(q.solver_objective), refObjective: num((q.reference || {}).objective), refMethod: (q.reference || {}).method || null,
     wallMs: num(sv.wall_ms), answerHash: hashAssignments(sol.assignments), fingerprint: meta.fingerprint || null,
   };
 }
@@ -2794,30 +2833,37 @@ function barChart(spec) {
   }
   return svg;
 }
+// the QUBO path's own answer when the result reports it, else the returned objective
+// (older results): the exact reference's answer may be the one returned
+function runValue(r) { return r && isFiniteNum(r.solverObjective) ? r.solverObjective : (r ? r.objective : null); }
 function bestRunIndex(runs) {
   let best = -1;
   runs.forEach((r, i) => {
-    if (r.feasible === false || !isFiniteNum(r.objective)) return;
+    const v = runValue(r);
+    if (!isFiniteNum(v) || (r.feasible === false && !isFiniteNum(r.solverObjective))) return;
     if (best < 0) { best = i; return; }
-    const b = runs[best].objective;
-    if (r.sense === 'maximize' ? r.objective > b : r.objective < b) best = i;
+    const b = runValue(runs[best]);
+    if (r.sense === 'maximize' ? v > b : v < b) best = i;
   });
   return best;
 }
 function renderRunsOverview(runs) {
   const best = bestRunIndex(runs); const last = runs[runs.length - 1];
   const rowsFor = val => runs.map((r, i) => ({label: runLabel(r), value: val(r), cls: i === best ? 'best' : 'other',
-    title: runLabel(r) + ' · objective ' + (isFiniteNum(r.objective) ? fmtNum(r.objective) : '—') + ' · ' + fmtMs(r.wallMs) + (isFiniteNum(r.baselineMs) ? ' · baseline ' + fmtMs(r.baselineMs) : '') + (r.feasible === false ? ' · infeasible' : '') + (r.certificate ? ' · ' + r.certificate : '')}));
-  const ref = last && isFiniteNum(last.baselineObjective) ? {value: last.baselineObjective, label: 'classical baseline'} : null;
+    title: runLabel(r) + ' · QUBO path ' + (isFiniteNum(runValue(r)) ? fmtNum(runValue(r)) : '—') + ' · ' + fmtMs(r.wallMs) + (isFiniteNum(r.baselineMs) ? ' · baseline ' + fmtMs(r.baselineMs) : '') + (r.feasible === false ? ' · infeasible' : '') + (r.certificate ? ' · ' + r.certificate : '')}));
+  const ref = last && isFiniteNum(last.refObjective) ? {value: last.refObjective, label: 'exact reference'}
+    : (last && isFiniteNum(last.baselineObjective) ? {value: last.baselineObjective, label: 'classical baseline'} : null);
   const timeRef = last && isFiniteNum(last.baselineMs) ? {value: last.baselineMs, label: 'classical baseline'} : null;
   return h('div', {class: 'grid2'},
-    h('div', null, h('h4', null, 'Objective value per run'), barChart({rows: rowsFor(r => r.objective), ref, label: 'Objective value per run'})),
+    h('div', null, h('h4', null, 'QUBO path objective per run'), barChart({rows: rowsFor(runValue), ref, label: 'QUBO path objective per run'})),
     h('div', null, h('h4', null, 'Solver time per run'), barChart({rows: rowsFor(r => r.wallMs), ref: timeRef, fmtValue: fmtMs, label: 'Solver time per run'})));
 }
 function runsTable(runs) {
   return table([{key: 'n', label: 'Run', num: true}, {key: 'backend', label: 'Solver', render: r => solverName(r.backend) + (r.requested === 'auto' ? ' (automatic)' : '')},
-    {key: 'objective', label: 'Objective', num: true}, {key: 'feasible', label: 'Feasible', render: r => pill(r.feasible === false ? 'No' : 'Yes', r.feasible === false ? 'bad' : 'ok')},
-    {key: 'certificate', label: 'Certificate', render: r => pill(r.certificate === 'optimal' ? 'Optimal' : 'Heuristic', r.certificate === 'optimal' ? 'ok' : 'warn')},
+    {key: 'solverObjective', label: 'QUBO path', render: r => fmtNum(runValue(r)), num: true}, {key: 'objective', label: 'Returned', num: true},
+    {key: 'refObjective', label: 'Exact reference', render: r => (isFiniteNum(r.refObjective) ? fmtNum(r.refObjective) : '—'), num: true},
+    {key: 'feasible', label: 'Feasible', render: r => pill(r.feasible === false ? 'No' : 'Yes', r.feasible === false ? 'bad' : 'ok')},
+    {key: 'certificate', label: 'Certificate', render: r => pill({optimal: 'Optimal', optimal_milp: 'Optimal (MILP)', bounded: 'Bounded'}[r.certificate] || 'Heuristic', r.certificate === 'optimal' || r.certificate === 'optimal_milp' ? 'ok' : 'warn')},
     {key: 'wallMs', label: 'Time', render: r => fmtMs(r.wallMs), num: true}, {key: 'baselineMs', label: 'Baseline time', render: r => fmtMs(r.baselineMs), num: true}, {key: 'seed', label: 'Seed', num: true},
     {key: 'jobId', label: 'Job', render: r => r.jobId ? h('a', {href: '#', onclick: (e) => { e.preventDefault(); openJob(r.jobId); }}, r.jobId.slice(0, 8)) : '—'}], runs);
 }
@@ -2827,7 +2873,7 @@ function renderRunComparison() {
   const head = h('div', {class: 'row', style: 'margin:0 0 4px'},
     h('h3', {style: 'margin:0'}, 'Solver comparison ', h('span', {class: 'muted'}, runs.length ? runs.length + (runs.length === 1 ? ' run' : ' runs') : '')), h('span', {class: 'spacer'}),
     runs.length ? h('button', {class: 'btn sm ghost', type: 'button', onclick: () => { if (!window.confirm('Clear the run history of this session? The jobs themselves stay on the server.')) return; S.runs = []; S.pendingRun = null; saveSession(); renderRunComparison(); toast('Run history cleared'); }}, 'Clear history') : null);
-  if (!runs.length) { setContent(box, head, h('p', {class: 'muted'}, 'Each run you start with Run is charted here beside the runs before it and beside the classical baseline the server computes for every job. A result opened from the Jobs list is shown above but not added.')); return; }
+  if (!runs.length) { setContent(box, head, h('p', {class: 'muted'}, 'Each run you start with Run is charted here beside the runs before it and beside the exact classical reference the server computes for every job (or the classical baseline when no reference ran). The chart shows the QUBO path\'s own answer, even when a better classical answer was returned. A result opened from the Jobs list is shown above but not added.')); return; }
   setContent(box, head,
     S.jobId && !runs.some(r => r.jobId === S.jobId) ? h('p', {class: 'muted'}, 'The result shown above was opened from the Jobs list; it is not part of this history.') : null,
     h('div', {class: 'rc-legend'}, h('span', null, h('i', {class: 'sw cur'}), 'Best objective so far'), h('span', null, h('i', {class: 'sw prev'}), 'Other runs')),
