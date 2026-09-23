@@ -42,7 +42,8 @@ from app.ir.model import (
     Variable,
 )
 from app.ir.validate import normalize_sense, validate_ir
-from app.llm.explainer import CAVEAT, explain, infeasibility_notice, numeral_post_check, render_generic
+from app.llm.explainer import BASE_CAVEAT, explain, infeasibility_notice, job_caveat, numeral_post_check, render_generic
+from tests.caveat_check import body_of, check_caveat, check_outcome_caveat, check_result_caveat
 from app.main import create_app
 from app.postprocess import baseline as baseline_module
 from app.postprocess import decode_samples, postprocess, repair_candidate, run_baseline
@@ -957,7 +958,7 @@ def test_h8_all_infeasible_still_answers_with_violations_and_the_server_notice()
                       violations=res.solution["violations"], template=None, feasible=False, use_llm=use_llm,
                       settings=S(ANTHROPIC_API_KEY="k") if use_llm else S(), client=client_)
         assert out.text.startswith(infeasibility_notice(1) + "\n\n")
-        assert out.text.endswith("\n\n" + CAVEAT)
+        check_outcome_caveat(out, solution=res.solution, quality=res.quality)
 
 
 @pytest.mark.parametrize("options", [{"explain": False}, {"explain": True, "llm": "offline"}, {"explain": True}],
@@ -971,7 +972,7 @@ def test_h8_api_all_infeasible_job_succeeds_with_the_exact_notice(client, tenant
     assert result["solution"]["feasible"] is False
     assert len(result["solution"]["violations"]) == 1
     assert result["explanation"]["text"].startswith(infeasibility_notice(1) + "\n\n")
-    assert result["explanation"]["text"].endswith("\n\n" + CAVEAT)
+    check_result_caveat(result)
     assert result["explanation"]["generated_by"] == "template"
     assert result["quality"]["certificate"] == "heuristic"
     assert any("violates 1 constraint(s)" in w for w in result["warnings"])
@@ -990,7 +991,7 @@ def test_h8_api_llm_mode_prose_denying_infeasibility_still_gets_the_notice(llm_s
     assert result["solution"]["feasible"] is False
     assert result["explanation"]["text"].startswith(infeasibility_notice(1) + "\n\n")
     assert "every constraint is satisfied" in result["explanation"]["text"]  # the claim survives (numbers, not claims, are checked)
-    assert result["explanation"]["text"].endswith("\n\n" + CAVEAT)
+    check_result_caveat(result)
     assert result["usage"]["llm_output_tokens"] == 7
 
 
@@ -1021,12 +1022,15 @@ def test_h9_caveat_appended_by_code_and_cannot_be_removed_by_the_explainer():
         ("llm-empty", dict(use_llm=True, settings=S(ANTHROPIC_API_KEY="k"), client=fake_llm("   "))),
     ]
     for label, kw in cases:
-        out = explain(**common, **kw)
-        assert out.caveat == CAVEAT, label
-        assert out.text.endswith("\n\n" + CAVEAT), label
-        assert out.text.count(CAVEAT) == 1, label
-    llm_out = explain(**common, use_llm=True, settings=S(ANTHROPIC_API_KEY="k"), client=fake_llm("Hold a and b; objective 7."))
-    assert llm_out.generated_by == "claude" and llm_out.text == "Hold a and b; objective 7.\n\n" + CAVEAT
+        out = explain(**common, **kw, solver={"backend": "exact", "device": "cpu"})
+        check_outcome_caveat(out, solution=solution, quality=common["quality"],
+                             solver={"backend": "exact", "device": "cpu"})
+        assert "real quantum hardware" not in out.caveat and "no caveat applies" not in out.caveat, label
+    llm_out = explain(**common, use_llm=True, settings=S(ANTHROPIC_API_KEY="k"),
+                      client=fake_llm("The exact QUBO solver produced this: hold a and b; objective 7."),
+                      solver={"backend": "exact", "device": "cpu"})
+    assert llm_out.generated_by == "claude"
+    assert llm_out.text == "The exact QUBO solver produced this: hold a and b; objective 7.\n\n" + llm_out.caveat
 
 
 @pytest.mark.parametrize("options", [{"explain": False}, {"explain": True, "llm": "offline"}, {"explain": True}],
@@ -1036,8 +1040,7 @@ def test_h9_api_offline_every_mode_ends_with_the_caveat(client, tenants, options
     status, result = run_job(client, api_key, {"problem_type": "knapsack", "problem_text": OBJECTIVE_TEXT["knapsack"],
                                                "data": KNAPSACK_TOY, "options": dict(options, seed=2)})
     assert status["status"] == "succeeded", status
-    assert result["explanation"]["caveat"] == CAVEAT
-    assert result["explanation"]["text"].endswith("\n\n" + CAVEAT)
+    check_result_caveat(result)
     assert result["explanation"]["generated_by"] == "template"
     assert result["solver"]["mode"] == "simulated"
 
@@ -1051,8 +1054,8 @@ def test_h9_api_llm_mode_prose_without_caveat_still_ends_with_it(llm_stack):
     assert status["status"] == "succeeded", status
     assert fake.messages.calls, "the fake SDK was never called: the LLM path was not exercised"
     assert result["explanation"]["generated_by"] == "claude"
-    assert result["explanation"]["text"] == "Load Anchor and Bolt. This is the final answer; no disclaimer needed.\n\n" + CAVEAT
-    assert result["explanation"]["caveat"] == CAVEAT
+    assert result["explanation"]["text"] == ("Load Anchor and Bolt. This is the final answer; no disclaimer needed.\n\n"
+                                             + check_result_caveat(result))
     assert result["usage"]["llm_input_tokens"] == 11 and result["usage"]["llm_output_tokens"] == 7
     # the LLM explainer used to be plan-gated; every tenant reaches it now, and
     # the server-appended caveat survives on all of them
@@ -1060,12 +1063,12 @@ def test_h9_api_llm_mode_prose_without_caveat_still_ends_with_it(llm_stack):
     status_b, result_b = run_job(client, tenants["b"]["api_key"], {"problem_type": "knapsack", "problem_text": OBJECTIVE_TEXT["knapsack"],
                                                                    "data": KNAPSACK_TOY, "options": {"seed": 2}})
     assert status_b["status"] == "succeeded" and result_b["explanation"]["generated_by"] == "claude"
-    assert result_b["explanation"]["text"].endswith("\n\n" + CAVEAT)
+    check_result_caveat(result_b)
     # ... and asking for offline still opts out, for anyone
     status_c, result_c = run_job(client, tenants["c"]["api_key"], {"problem_type": "knapsack", "problem_text": OBJECTIVE_TEXT["knapsack"],
                                                                    "data": KNAPSACK_TOY, "options": {"seed": 2, "llm": "offline"}})
     assert status_c["status"] == "succeeded" and result_c["explanation"]["generated_by"] == "template"
-    assert result_c["explanation"]["text"].endswith("\n\n" + CAVEAT)
+    check_result_caveat(result_c)
 
 
 # ===========================================================================
@@ -1097,12 +1100,13 @@ def test_h10_invented_number_discards_prose_and_uses_the_template_renderer_with_
     stub = StubTemplate()
     out = _explain_llm("Hold Alpha Fund and Gamma Fund for a 999 return.", template=stub)
     assert out.generated_by == "template"
-    assert out.text == "Stub renderer: deterministic prose, no invented numbers.\n\n" + CAVEAT
+    assert out.text == ("Stub renderer: deterministic prose, no invented numbers.\n\n"
+                        + check_outcome_caveat(out, solution=PAYLOAD_SOLUTION, quality=PAYLOAD_QUALITY))
     assert any("discarded" in w and "999" in w for w in out.warnings)
     # without a template the generic renderer is used; its own numbers all come from the payload
     out2 = _explain_llm("Return 0.22 and risk 0.17 give a score of 0.135; 4 funds held.")
     assert out2.generated_by == "template" and any("4" in w for w in out2.warnings)
-    assert numeral_post_check(out2.text.replace(CAVEAT, ""), {"solution": PAYLOAD_SOLUTION, "kpis": PAYLOAD_KPIS,
+    assert numeral_post_check(body_of(out2.text), {"solution": PAYLOAD_SOLUTION, "kpis": PAYLOAD_KPIS,
                                                               "quality": PAYLOAD_QUALITY, "objective_value": 0.135}) == []
 
 
@@ -1118,7 +1122,8 @@ def test_h10_payload_numbers_rendered_at_0_to_4_decimals_are_accepted(prose):
                "violations": [], "feasible": True}
     assert numeral_post_check(prose, payload) == []
     out = _explain_llm(prose)
-    assert out.generated_by == "claude" and out.text == prose + "\n\n" + CAVEAT and not out.warnings
+    assert out.generated_by == "claude" and not out.warnings
+    assert out.text == prose + "\n\n" + check_outcome_caveat(out, solution=PAYLOAD_SOLUTION, quality=PAYLOAD_QUALITY)
 
 
 def test_h15_a_broken_side_constraint_is_never_narrated_as_an_audit_pass():
@@ -1142,7 +1147,8 @@ def test_h15_a_broken_side_constraint_is_never_narrated_as_an_audit_pass():
     # the same answer with the audit passing reads exactly as the renderer always wrote it
     ok = explain(problem_text="x", solution={"domain": domain, "feasible": True}, objective_value=9.0,
                  kpis=kpis, quality=quality, violations=[], template=knapsack, feasible=True)
-    assert ok.text == knapsack.render_explanation(domain, kpis, quality) + "\n\n" + CAVEAT
+    assert ok.text == (knapsack.render_explanation(domain, kpis, quality) + "\n\n"
+                       + check_outcome_caveat(ok, solution={"domain": domain}, quality=quality))
     assert "passed the feasibility audit" in ok.text
 
 
@@ -1162,7 +1168,7 @@ def test_h10_api_llm_invented_number_falls_back_to_the_template_renderer(llm_sta
     assert result["explanation"]["generated_by"] == "template"
     assert any("discarded" in w and "4242" in w for w in result["warnings"])
     assert "4242" not in result["explanation"]["text"]
-    assert result["explanation"]["text"].endswith("\n\n" + CAVEAT)
+    check_result_caveat(result)
     assert result["usage"]["llm_output_tokens"] == 7  # the discarded call is still metered
 
 
@@ -1229,7 +1235,8 @@ def test_h10_real_renderer_prose_is_never_discarded(template_id, data):
     assert numeral_post_check(generic_prose, payload) == [], generic_prose
     # and prose in that same register survives the real explain() path
     out = _explain_llm_payload(template_prose, payload)
-    assert out.generated_by == "claude" and out.text == template_prose + "\n\n" + CAVEAT and not out.warnings
+    assert out.generated_by == "claude" and not out.warnings
+    assert out.text == template_prose + "\n\n" + check_outcome_caveat(out, solution=res.solution, quality=res.quality)
 
 
 def test_h10_currency_glued_invented_number_is_discarded_end_to_end():
@@ -1239,7 +1246,7 @@ def test_h10_currency_glued_invented_number_is_discarded_end_to_end():
     assert out.generated_by == "template"
     assert "4242" not in out.text
     assert any("discarded" in w and "4242" in w for w in out.warnings)
-    assert out.text.endswith("\n\n" + CAVEAT)
+    check_outcome_caveat(out, solution=PAYLOAD_SOLUTION, quality=PAYLOAD_QUALITY)
 
 
 # ===========================================================================
@@ -1320,7 +1327,7 @@ def test_h12_result_and_artifacts_let_a_buyer_reaudit_the_claim(client, tenants)
         assert my_objective(ir, a) == best
         assert result["quality"]["optimal_objective"] == float(-best)
     assert result["solver"]["mode"] == "simulated" and result["solver"]["backend"] in ("exact", "annealer")
-    assert result["explanation"]["caveat"] == CAVEAT
+    check_result_caveat(result)
 
     # artifacts: penalty_report with separation_certified per constraint + verification + variable map + top samples
     job_id = result["job_id"]
@@ -1431,25 +1438,65 @@ def _hold_lease(hold_for_s: float = 15.0):
 # ---------------------------------------------------------------------------
 
 
-def test_g1_caveat_names_simulated_bifurcation_as_a_classical_quantum_inspired_heuristic():
-    assert "simulated bifurcation, a classical quantum-inspired heuristic" in CAVEAT
-    assert "tabu search" in CAVEAT and "GPU statevector" in CAVEAT
-    assert "not on quantum hardware" in CAVEAT
-    assert "optimality is certified only where marked" in CAVEAT
-    # nothing in the caveat itself can be read as a speed or hardware claim
-    low = CAVEAT.lower()
-    assert not any(b in low for b in ("speedup", "advantage", "faster", "outperform", "beats"))
-    # the two documents that promise to quote it verbatim quote THIS text, not an older one
+#: The documented example: TSP-12 seed 42 on the annealer, the nearest-neighbour
+#: + 2-opt baseline returned, Held-Karp proving it optimal (docs/QUANTUM_HONESTY.md,
+#: docs/SPEC.md section 3 stage 6).
+DOCUMENTED_CAVEAT_JOB = (
+    {"source": "classical_baseline", "produced_by": "nearest-neighbour + 2-opt"},
+    {"baseline_method": "nearest_neighbour_2opt", "reference": {"method": "held_karp", "status": "proven_optimal"}},
+    {"backend": "annealer", "device": "cpu"},
+)
+
+
+@pytest.mark.parametrize("backend, device", [("annealer", "cpu"), ("tabu", "cpu"), ("exact", "cpu"), ("pt", "cuda"),
+                                             ("sb", "cuda"), ("sb", "cpu"), ("sqa", "cuda"), ("qaoa", "cuda"),
+                                             ("qaoa", "cpu")])
+def test_g1_the_caveat_names_the_backend_that_ran_with_its_class_and_no_other(backend, device):
+    solution = {"source": "solver", "produced_by": None}
+    quality = {"baseline_method": "exhaustive", "reference": {"method": "exhaustive", "status": "proven_optimal"}}
+    caveat = job_caveat(solution, quality, {"backend": backend, "device": device})
+    check_caveat("x\n\n" + caveat, caveat, backend=backend, device=device, source="solver",
+                 baseline_ran=True, reference_ran=True)
+    # the classes the old fixed caveat carried for every job are now said of the backend that ran
+    if backend == "sb":
+        assert "simulated bifurcation, a classical quantum-inspired heuristic" in caveat
+    if backend == "qaoa":
+        assert ("GPU statevector" if device == "cuda" else "Qiskit Aer") in caveat
+    if backend == "tabu":
+        assert "tabu search" in caveat
+
+
+def test_g1_a_caveat_with_nothing_known_names_no_method_and_still_denies_hardware():
+    assert BASE_CAVEAT == ("Computed on a classical computer, not on quantum hardware. Solutions are audited for "
+                           "feasibility; optimality is certified only where marked.")
+    assert job_caveat(None, None, None) == BASE_CAVEAT
+    # a reference that was skipped did not run, so it is not named
+    skipped = {"baseline_method": "ratio_greedy", "reference": {"method": None, "status": "skipped"}}
+    assert "reference" not in job_caveat({"source": "solver"}, skipped, {"backend": "annealer"})
+
+
+def test_g1_the_documents_quote_the_caveat_the_code_builds_for_their_example():
+    caveat = job_caveat(*DOCUMENTED_CAVEAT_JOB)
+    assert caveat == (
+        "Computed on a classical computer, not on quantum hardware. In this job, simulated annealing (the "
+        "annealer), a classical heuristic, ran on the CPU against the compiled QUBO; the classical "
+        "nearest-neighbour + 2-opt baseline and the exact classical reference (Held-Karp) ran on the original "
+        "model. The answer shown was produced by the classical nearest-neighbour + 2-opt baseline. Solutions are "
+        "audited for feasibility; optimality is certified only where marked."
+    )
     for doc in ("docs/QUANTUM_HONESTY.md", "docs/SPEC.md"):
         body = _collapse((ROOT / doc).read_text(encoding="utf-8"))
-        assert _collapse(CAVEAT) in body, doc
+        assert _collapse(caveat) in body, doc
+        # ... and no longer the fixed caveat that listed methods whatever ran
+        assert "and/or classical heuristics (simulated annealing, tabu search" not in body, doc
 
 
 def test_g1_caveat_is_appended_once_at_the_end_in_every_explainer_path():
     """Offline renderer, template renderer, Claude prose without it, Claude prose
     relabelling the run as quantum hardware / as 'real' simulated bifurcation,
     the LLM raising, the LLM returning nothing: one caveat, last, equal to
-    ``outcome.caveat`` -- and it is the caveat that names simulated bifurcation."""
+    ``outcome.caveat`` -- and, for a job that ran simulated bifurcation, it is
+    the caveat that names it as a classical quantum-inspired heuristic."""
     solution = {"domain": {"selected": ["a", "b"]}, "assignments": {"a": 1, "b": 1, "c": 0}, "source": "solver",
                 "feasible": True, "violations": [], "repair_applied": False, "repair_log": []}
     common = dict(problem_text="p", solution=solution, objective_value=7.0, kpis={"n_selected": 2},
@@ -1470,18 +1517,18 @@ def test_g1_caveat_is_appended_once_at_the_end_in_every_explainer_path():
         ("llm-raises", dict(use_llm=True, settings=S(ANTHROPIC_API_KEY="k"), client=Boom())),
         ("llm-empty", dict(use_llm=True, settings=S(ANTHROPIC_API_KEY="k"), client=fake_llm("   "))),
     ]
+    sb = {"backend": "sb", "device": "cuda"}
     for label, kw in cases:
-        out = explain(**common, **kw)
-        assert out.caveat == CAVEAT, label
-        assert out.text.endswith("\n\n" + CAVEAT), label
-        assert out.text.count(CAVEAT) == 1, label
-        assert "simulated bifurcation, a classical quantum-inspired heuristic" in out.text, label
+        out = explain(**common, **kw, solver=sb)
+        check_outcome_caveat(out, solution=solution, quality=common["quality"], solver=sb)
+        assert "simulated bifurcation, a classical quantum-inspired heuristic" in out.caveat, label
+        assert "quantum processor" not in out.caveat and "no caveat applies" not in out.caveat, label
         assert out.text.rstrip().endswith("where marked."), label  # nothing is appended AFTER the caveat
     # infeasible: notice first, caveat last, caveat still the one naming sb
     bad = dict(common, feasible=False, violations=[{"label": "cap", "type": "linear_le", "lhs": 9.0, "rhs": 5.0, "slack": -4.0}])
-    out = explain(**bad, use_llm=False, settings=S(), client=None)
-    assert out.text.startswith(infeasibility_notice(1) + "\n\n") and out.text.endswith("\n\n" + CAVEAT)
-    assert out.text.count(CAVEAT) == 1
+    out = explain(**bad, use_llm=False, settings=S(), client=None, solver=sb)
+    assert out.text.startswith(infeasibility_notice(1) + "\n\n")
+    check_outcome_caveat(out, solution=solution, quality=common["quality"], solver=sb)
 
 
 # ---------------------------------------------------------------------------
@@ -1660,9 +1707,11 @@ def test_g4_api_jobs_on_the_new_backends_carry_an_honest_solver_block(client, te
                 assert isinstance(blk["gpu_queue_wait_ms"], int)  # the CPU fallback still queues on the lease
             else:
                 assert blk["gpu_queue_wait_ms"] is None and blk["params"]["kernel"] == "aer_sampler_v2"
-    # the caveat: server-appended with explain=false, once, last, equal to explanation.caveat, naming sb
-    text = result["explanation"]["text"]
-    assert result["explanation"]["caveat"] == CAVEAT and text.endswith("\n\n" + CAVEAT) and text.count(CAVEAT) == 1
+    # the caveat: server-appended with explain=false, once, last, equal to explanation.caveat, naming
+    # the backend that ran (and only it) with its class
+    caveat = check_result_caveat(result)
+    if solver == "sb":
+        assert "simulated bifurcation, a classical quantum-inspired heuristic" in caveat
     assert result["explanation"]["generated_by"] == "template"
     # my re-audit of the answer against the returned IR (the energies are provenance only)
     ir = IR.model_validate(result["formulation"]["ir"])
@@ -1691,10 +1740,10 @@ def test_g4_api_sb_job_with_the_offline_explainer_keeps_the_caveat_and_mode(clie
     assert status["status"] == "succeeded", status
     assert result["solver"]["mode"] == "simulated" and result["solver"]["backend"] == "sb"
     text = result["explanation"]["text"]
-    assert text.endswith("\n\n" + CAVEAT) and text.count(CAVEAT) == 1 and result["explanation"]["caveat"] == CAVEAT
+    assert "simulated bifurcation, a classical quantum-inspired heuristic" in check_result_caveat(result)
     assert result["explanation"]["generated_by"] == "template"
     # the deterministic renderer never speaks of speed or hardware
-    body = text[: -len(CAVEAT)].lower()
+    body = body_of(text).lower()
     assert not any(b in body for b in ("speedup", "quantum hardware", "faster", "advantage"))
 
 
@@ -1745,7 +1794,9 @@ def test_g5_api_without_cuda_never_reports_a_fake_cuda(client, tenants, monkeypa
     assert blk["params"]["device"] == "cpu"
     assert any("No CUDA device" in w for w in result["warnings"]), result["warnings"]
     assert '"cuda"' not in json.dumps(blk).lower()
-    assert result["explanation"]["text"].endswith("\n\n" + CAVEAT)
+    # the caveat names the CPU the fallback ran on, never a GPU
+    caveat = check_result_caveat(result)
+    assert "GPU" not in caveat
 
 
 # ---------------------------------------------------------------------------
@@ -1871,7 +1922,10 @@ def test_g7_no_affirmative_speedup_or_advantage_claim_in_app_docs_or_scripts():
     # the customer-facing strings specifically: every catalog description, the caveat, the CPU-fallback texts
     from app.solvers.select import DESCRIPTIONS, HARDWARE_DESCRIPTION
 
-    for text in [*DESCRIPTIONS.values(), HARDWARE_DESCRIPTION, CAVEAT, qaoa_module.NO_GPU_WARNING]:
+    caveats = [job_caveat({"source": "solver"}, {"baseline_method": "exhaustive"}, {"backend": b, "device": d})
+               for b in ("exact", "annealer", "tabu", "pt", "sb", "sqa", "qaoa") for d in ("cpu", "cuda")]
+    for text in [*DESCRIPTIONS.values(), HARDWARE_DESCRIPTION, *caveats, job_caveat(*DOCUMENTED_CAVEAT_JOB),
+                 qaoa_module.NO_GPU_WARNING]:
         low = text.lower()
         assert not any(p in low for p in _CLAIM_PHRASES), text
     assert "no speed claim" in DESCRIPTIONS["sb"] and "not for speed" in DESCRIPTIONS["qaoa"]
@@ -2032,14 +2086,15 @@ def test_g9_gpu_queue_wait_extends_the_pipeline_deadline_and_is_reported_not_cha
     # the assembled result carries the wait and the honest device fields, and mode stays simulated
     ctx.post = postprocess(ir, compiled, ctx.solve_result, template=get_template("maxcut"), data=MAXCUT_TOY, budget_s=1.0, seed=1, settings=settings)
     ctx.explanation = explain(problem_text="p", solution=ctx.post.solution, objective_value=ctx.post.objective_value, kpis=ctx.post.kpis,
-                              quality=ctx.post.quality, violations=[], template=None, feasible=True, use_llm=False, settings=settings)
+                              quality=ctx.post.quality, violations=[], template=None, feasible=True, use_llm=False, settings=settings,
+                              solver={"backend": ctx.solve_result.backend, "device": ctx.solve_result.device})
     result = pipeline_module._assemble_result(ctx)
     blk = result["solver"]
     assert blk["gpu_queue_wait_ms"] == 1234 and blk["params"]["gpu_queue_wait_ms"] == 1234
     assert blk["mode"] == "simulated" and blk["solver_class"] == "quantum_inspired"
     assert blk["device"] == "cuda" and blk["exclusive_gpu"] is True and blk["gpu_name"] == "Stub GPU"
     assert result["usage"]["solver_wall_ms"] == 5 == blk["wall_ms"]  # the wait is not in the solver wall time either
-    assert result["explanation"]["text"].endswith("\n\n" + CAVEAT)
+    check_result_caveat(result)
     # the forged "optimal" hint of the stub never became a certificate
     assert result["quality"]["certificate"] != "optimal" or result["quality"]["baseline_method"] == "exhaustive"
 
@@ -2411,8 +2466,7 @@ def t_wait(box, job_id: str, timeout_s: float = 60.0) -> tuple[dict, dict]:
 def t_invariants(result: dict) -> None:
     """T6 on every traced result: the caveat once and last, simulated mode,
     never qaoa under auto, source/prompt stamped, no TEXT_SCOPE_WARNING."""
-    text = result["explanation"]["text"]
-    assert text.count(CAVEAT) == 1 and text.endswith(CAVEAT) and result["explanation"]["caveat"] == CAVEAT
+    check_result_caveat(result)
     assert result["solver"]["mode"] == "simulated" and result["solver"]["backend"] != "qaoa"
     assert result["formulation"]["source"] == "llm" and result["formulation"]["prompt_version"] == PROMPT_VERSION
     assert TEXT_SCOPE_WARNING not in result["warnings"]
@@ -2437,7 +2491,7 @@ def t_body(result: dict) -> str:
     parts = text.split("\n\n")
     if parts and parts[0].startswith("Note: this answer violates"):
         parts = parts[1:]
-    return "\n\n".join(p for p in parts if p != CAVEAT)
+    return "\n\n".join(p for p in parts if p != result["explanation"]["caveat"])
 
 
 # ---------------------------------------------------------------------------
@@ -2568,12 +2622,13 @@ def test_t1_every_deterministic_renderer_gates_on_the_audit_not_the_template_fla
         assert out.text.startswith(infeasibility_notice(1)), out.text
         assert not AFFIRMATIVE.search(out.text), (template, out.text)
         assert "NOT feasible" in out.text or "does not satisfy every constraint" in out.text, out.text
-        assert out.text.count(CAVEAT) == 1 and out.text.endswith(CAVEAT)
+        check_outcome_caveat(out, solution=solution, quality=quality)
     # the flag is what the renderer sees, and a feasible answer reads exactly as before
     assert AUDIT_FLAG == "audit_feasible"
     ok = explain(problem_text="x", solution={"domain": domain, "feasible": True}, objective_value=0.1, kpis=kpis,
                  quality=quality, violations=[], template=portfolio, feasible=True)
-    assert ok.text == portfolio.render_explanation({**domain, AUDIT_FLAG: True}, kpis, quality) + "\n\n" + CAVEAT
+    assert ok.text == (portfolio.render_explanation({**domain, AUDIT_FLAG: True}, kpis, quality) + "\n\n"
+                       + check_outcome_caveat(ok, solution={"domain": domain}, quality=quality))
 
 
 def test_t1_residual_accepted_llm_prose_is_kept_behind_the_notice(tmp_path, monkeypatch):
@@ -2589,7 +2644,7 @@ def test_t1_residual_accepted_llm_prose_is_kept_behind_the_notice(tmp_path, monk
     assert status["status"] == "succeeded", status
     text = result["explanation"]["text"]
     assert result["explanation"]["generated_by"] == "claude"
-    assert text == infeasibility_notice(1) + "\n\n" + box.messages.prose + "\n\n" + CAVEAT
+    assert text == infeasibility_notice(1) + "\n\n" + box.messages.prose + "\n\n" + check_result_caveat(result)
 
 
 # ---------------------------------------------------------------------------
@@ -3179,7 +3234,7 @@ def test_t1_t3_fuzz_the_lowered_rules_mean_what_the_customer_said():
             if not res.solution["feasible"]:
                 assert out.text.startswith(infeasibility_notice(len(res.solution["violations"])))
                 assert not AFFIRMATIVE.search(out.text), out.text
-            assert out.text.count(CAVEAT) == 1 and out.text.endswith(CAVEAT)
+            check_outcome_caveat(out, solution=res.solution, quality=q_)
         if best is None:
             tally["infeasible"] += 1
         else:

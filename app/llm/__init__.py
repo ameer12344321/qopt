@@ -18,11 +18,12 @@ from app.llm.client import (
     zero_usage,
 )
 from app.llm.explainer import (
-    CAVEAT,
+    BASE_CAVEAT,
     ExplanationOutcome,
     audited_verdict,
     explain,
     infeasibility_notice,
+    job_caveat,
     numeral_post_check,
     render_generic,
 )
@@ -78,11 +79,12 @@ __all__ = [
     "reset_clients",
     "usage_from_response",
     "zero_usage",
-    "CAVEAT",
+    "BASE_CAVEAT",
     "ExplanationOutcome",
     "audited_verdict",
     "explain",
     "infeasibility_notice",
+    "job_caveat",
     "numeral_post_check",
     "render_generic",
     "SCHEMA_ERROR",

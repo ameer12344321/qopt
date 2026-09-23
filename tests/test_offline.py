@@ -20,7 +20,6 @@ from app.config import Settings
 from app.errors import NoLlmAvailableError
 from app.ir.validate import lint_ir
 from app.llm import (
-    CAVEAT,
     audited_verdict,
     DEMO_ASSUMPTION,
     SUPPORTED_TYPES,
@@ -35,6 +34,7 @@ from app.llm import (
     route_problem_type,
 )
 from app.templates._common import AUDIT_FLAG, SOURCE_FLAG, quality_sentences
+from tests.caveat_check import body_of, check_outcome_caveat
 from app.templates.registry import REGISTRY, TEMPLATE_IDS, get_demo_data
 
 
@@ -406,8 +406,7 @@ def test_offline_explanation_uses_template_renderer_and_ends_with_caveat():
     )
     assert isinstance(outcome, ExplanationOutcome)
     assert outcome.generated_by == "template"
-    assert outcome.caveat == CAVEAT
-    assert outcome.text.endswith(CAVEAT)
+    check_outcome_caveat(outcome, solution=solution, quality=quality)
     # the renderer is handed the audit verdict and where the answer came from
     flagged = {**solution["domain"], AUDIT_FLAG: True, SOURCE_FLAG: "solver"}
     assert outcome.text.startswith(template.render_explanation(flagged, kpis, quality))
@@ -418,7 +417,7 @@ def test_offline_explanation_uses_template_renderer_and_ends_with_caveat():
     assert outcome.usage == {"llm_input_tokens": 0, "llm_output_tokens": 0}
     assert outcome.warnings == []
     # the renderer's own numbers pass the same post-check (renderer honesty)
-    body = outcome.text[: -len(CAVEAT)]
+    body = body_of(outcome.text)
     assert numeral_post_check(body, {"solution": solution, "kpis": kpis, "quality": quality}) == []
 
 
@@ -437,19 +436,19 @@ def test_infeasible_result_gets_the_notice_prepended_and_caveat_appended():
         use_llm=False,
     )
     assert outcome.text.startswith(infeasibility_notice(1))
-    assert outcome.text.endswith(CAVEAT)
+    check_outcome_caveat(outcome, solution=solution, quality=quality)
     assert infeasibility_notice(1) == (
         "Note: this answer violates 1 constraint(s) — see `violations[]`. It is the "
         "least-violating candidate found, returned so you have a starting point, "
         "not a feasible solution."
     )
-    assert CAVEAT == (
-        "Computed via classical simulation of quantum algorithms (QAOA on a Qiskit Aer or "
-        "GPU statevector simulator) and/or classical heuristics (simulated annealing, tabu "
-        "search, simulated quantum annealing, a classical path-integral Monte Carlo heuristic, "
-        "or simulated bifurcation, a classical quantum-inspired heuristic) — not on "
-        "quantum hardware. Solutions are audited for feasibility; optimality is certified "
-        "only where marked."
+    # the caveat names what this call knew ran -- the classical baseline; no solver
+    # block was handed in, so no solver is named -- and the producer, never a
+    # method that did not run
+    assert outcome.caveat == (
+        "Computed on a classical computer, not on quantum hardware. In this job, the classical ratio "
+        "greedy baseline ran on the original model. The answer shown was produced by the solver. "
+        "Solutions are audited for feasibility; optimality is certified only where marked."
     )
 
 
@@ -525,8 +524,8 @@ def test_explain_generic_infeasible_body_does_not_contradict_the_notice():
     )
     assert outcome.generated_by == "template"
     assert outcome.text.startswith(infeasibility_notice(1))
-    assert outcome.text.endswith(CAVEAT)
-    body = outcome.text[len(infeasibility_notice(1)) : -len(CAVEAT)]
+    check_outcome_caveat(outcome, solution=H15_SOLUTION, quality=H15_QUALITY)
+    body = body_of(outcome.text)[len(infeasibility_notice(1)):]
     for claim in FALSE_CLAIMS:
         assert claim not in body, claim
     assert "NOT feasible" in body
@@ -594,12 +593,14 @@ def test_audited_verdict_lets_any_infeasibility_evidence_win(
 
 
 def test_generic_renderer_when_no_template():
+    solution = {"assignments": {"a": 1, "b": 0}, "source": "classical_baseline"}
+    quality = {"certificate": "optimal", "baseline_objective": 3.0, "gap_vs_baseline": 0.0, "optimal_objective": 3.0}
     outcome = explain(
         problem_text="pick projects",
-        solution={"assignments": {"a": 1, "b": 0}, "source": "classical_baseline"},
+        solution=solution,
         objective_value=3.0,
         kpis={"selected": 1},
-        quality={"certificate": "optimal", "baseline_objective": 3.0, "gap_vs_baseline": 0.0, "optimal_objective": 3.0},
+        quality=quality,
         violations=[],
         template=None,
         feasible=True,
@@ -609,7 +610,8 @@ def test_generic_renderer_when_no_template():
     assert "objective value of 3" in outcome.text
     assert "certified optimal" in outcome.text
     assert "baseline" in outcome.text
-    assert outcome.text.endswith(CAVEAT)
+    assert "The answer shown, scoring 3, was produced by the classical baseline, not by the solver." in outcome.text
+    check_outcome_caveat(outcome, solution=solution, quality=quality)
 
 
 class _TextClient:
@@ -673,7 +675,7 @@ def test_llm_explanation_with_only_payload_numbers_is_kept():
         client=fake,
     )
     assert outcome.generated_by == "claude"
-    assert outcome.text == prose + "\n\n" + CAVEAT
+    assert outcome.text == prose + "\n\n" + check_outcome_caveat(outcome, solution=solution, quality=quality)
     assert outcome.usage == {"llm_input_tokens": 800, "llm_output_tokens": 120}
     (call,) = fake.calls
     assert set(call) == {"model", "max_tokens", "system", "messages"}
@@ -704,7 +706,7 @@ def test_llm_explanation_with_an_invented_number_is_discarded():
     assert outcome.generated_by == "template"
     assert "37%" not in outcome.text
     assert any("37%" in w for w in outcome.warnings)
-    assert outcome.text.endswith(CAVEAT)
+    check_outcome_caveat(outcome, solution=solution, quality=quality)
     assert outcome.usage == {"llm_input_tokens": 800, "llm_output_tokens": 120}  # still metered
 
 
@@ -729,7 +731,7 @@ def test_llm_explanation_with_a_currency_glued_invented_number_is_discarded():
     assert outcome.generated_by == "template"
     assert "4242" not in outcome.text
     assert any("4242" in w for w in outcome.warnings)
-    assert outcome.text.endswith(CAVEAT)
+    check_outcome_caveat(outcome, solution=solution, quality=quality)
 
 
 def test_llm_exception_falls_back_to_renderer_and_never_raises():
@@ -751,7 +753,7 @@ def test_llm_exception_falls_back_to_renderer_and_never_raises():
     assert outcome.generated_by == "template"
     assert any("RuntimeError" in w for w in outcome.warnings)
     assert outcome.text.startswith(infeasibility_notice(1))
-    assert outcome.text.endswith(CAVEAT)
+    check_outcome_caveat(outcome, solution=solution, quality=quality)
 
 
 def test_llm_refusal_falls_back_to_renderer():
@@ -788,7 +790,7 @@ def test_use_llm_without_a_key_silently_uses_the_renderer():
         settings=Settings(_env_file=None, anthropic_api_key=None),
     )
     assert outcome.generated_by == "template"
-    assert outcome.text.endswith(CAVEAT)
+    check_outcome_caveat(outcome, solution=solution, quality=quality)
 
 
 def test_broken_template_renderer_falls_back_to_generic_renderer():
@@ -809,4 +811,4 @@ def test_broken_template_renderer_falls_back_to_generic_renderer():
     )
     assert "objective value of 2" in outcome.text
     assert any("renderer failed" in w for w in outcome.warnings)
-    assert outcome.text.endswith(CAVEAT)
+    check_outcome_caveat(outcome, solution={"assignments": {"a": 1}}, quality={})

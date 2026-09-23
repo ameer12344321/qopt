@@ -100,9 +100,15 @@ feature.
   working result in under five minutes.
 
 **Honesty requirements (non-negotiable, legal/marketing):** every explanation ends with a server-appended
-caveat that results were computed on classical simulation of quantum algorithms and/or classical
-heuristics (simulated annealing, tabu search, simulated quantum annealing — a classical path-integral
-Monte Carlo heuristic — or simulated bifurcation — a classical quantum-inspired heuristic), not quantum hardware; docs carry a "What quantum means here" section; QAOA is positioned as
+caveat, built for that job, that says the result was computed on a classical computer, not on quantum
+hardware; names each method that actually ran in the job — the solver backend with its class (simulated
+annealing, tabu search or parallel tempering, classical heuristics; simulated quantum annealing, a
+classical path-integral Monte Carlo heuristic; simulated bifurcation, a classical quantum-inspired
+heuristic; QAOA, a quantum algorithm simulated on a GPU statevector kernel or Qiskit Aer), the classical
+baseline and the exact reference — and never a method that did not run; and names the method that
+produced the answer shown. Every place that shows a result says, with numbers, which method produced the
+returned answer, what the QUBO path's own best answer was (or that it found none) and how both compare
+with the exact reference; docs carry a "What quantum means here" section; QAOA is positioned as
 "quantum-algorithm validation / hardware readiness", never "quantum speedup today"; no backend, GPU or
 not, is ever claimed to beat classical solvers.
 
@@ -120,6 +126,7 @@ QOPT/
 ├── app/
 │   ├── __init__.py                 # Package marker, __version__ = "1.0.0"
 │   ├── config.py                   # pydantic-settings Settings + lru_cached get_settings(); all tunables (§ 8.5)
+│   ├── attribution.py              # Who produced the answer, in words: readable method names, solution.produced_by, and the per-job caveat (§ 3 stage 6); stdlib only
 │   ├── errors.py                   # QoptError hierarchy with stable error_code + HTTP status + stage; RFC7807 problem+json rendering helper
 │   ├── security.py                 # API key generation (qopt_sk_ + token_urlsafe(32)), sha256 hashing, constant-time verify
 │   ├── observability.py            # Request-id middleware (X-Request-Id), structured JSON log helper (request_id/tenant_id/job_id/stage), in-process counters + /metrics text renderer
@@ -412,9 +419,10 @@ SolveResult  = {"samples": [ (bit_dict {qubit_name: 0|1}, energy: float, occurre
    QUBO path's own score and never says the answer "matches" what it was copied from (audit finding
    H-16). `quality` gains `reference = {method, status: proven_optimal | time_limit | infeasible |
    skipped | error, objective, bound, time_s, reason}`, `gap_vs_exact(_pct)`,
-   `optimality_gap_bound(_pct)`, `solver_objective` and `solver_gap_vs_exact(_pct)` — the last two
-   from the QUBO path's own best feasible answer before any swap-in, so the benchmark stays visible
-   whatever is returned. A time-limited reference adds a warning that a rerun can report different
+   `optimality_gap_bound(_pct)`, `solver_objective`, `solver_gap_vs_exact(_pct)` and
+   `solver_gap_vs_baseline(_pct)` — the last three from the QUBO path's own best feasible answer before
+   any swap-in (positive = worse), so the benchmark stays visible whatever is returned — and
+   `solution.produced_by` names the method that produced the returned answer in words. A time-limited reference adds a warning that a rerun can report different
    figures.
 
 **Certificate wiring (audit finding H-1; strengthened in v1.2; extended in v1.3):** `certificate =
@@ -448,12 +456,16 @@ violations. Prose only, no new numbers: a **numeral post-check** extracts every 
 prose and verifies membership in the machine payload (rendered at 0–4 decimal precisions); on any miss →
 discard and use the template's deterministic renderer, add a warning. Offline / `explain=false` / any LLM
 exception → deterministic renderer (explanation failures never fail a job). The backend then **appends
-server-side** (never LLM-authored, cannot be forgotten):
+server-side** (never LLM-authored, cannot be forgotten) a caveat built for this job
+(`app/attribution.py::job_caveat`, returned again as `explanation.caveat`): "Computed on a classical
+computer, not on quantum hardware.", then the methods that actually ran — the solver backend with its
+class and device (from `solver.backend` / `solver.device`), the classical baseline, and the exact
+reference unless it was skipped — never a method that did not run, then the method that produced the
+answer shown (`solution.source` / `solution.produced_by`), then "Solutions are audited for feasibility;
+optimality is certified only where marked." For the 12-city tour at seed 42 on the annealer, whose
+answer the nearest-neighbour + 2-opt baseline replaced:
 
-> *"Computed via classical simulation of quantum algorithms (QAOA on a Qiskit Aer or GPU statevector
-> simulator) and/or classical heuristics (simulated annealing, tabu search, simulated quantum annealing, a classical path-integral Monte Carlo heuristic, or simulated bifurcation,
-> a classical quantum-inspired heuristic) — not on quantum hardware. Solutions are audited for
-> feasibility; optimality is certified only where marked."*
+> *"Computed on a classical computer, not on quantum hardware. In this job, simulated annealing (the annealer), a classical heuristic, ran on the CPU against the compiled QUBO; the classical nearest-neighbour + 2-opt baseline and the exact classical reference (Held-Karp) ran on the original model. The answer shown was produced by the classical nearest-neighbour + 2-opt baseline. Solutions are audited for feasibility; optimality is certified only where marked."*
 
 The deterministic renderers describe all four certificates exactly (`optimal_milp` as a
 floating-point proof, `bounded` with its proven bound). The LLM prompt (`EXPLAINER_V2`, pinned) tells
@@ -695,6 +707,7 @@ route's template kinds are lowered through it.
                                                // v1.1: bounded integers add "amounts": {"x1": 14.0, ...}
     "assignments": {"x_0_1": 1, ...},          // IR-level VALUES (amounts for bounded integers)
     "source": "solver|repaired_solver|classical_baseline|exact_reference",
+    "produced_by": "annealer|nearest-neighbour + 2-opt|Held-Karp|exact MILP (HiGHS)|…",  // readable name of the method that produced it
     "feasible": true, "violations": [], "repair_applied": false, "repair_log": [],
     "checks": [                                // v1.1: EVERY original constraint, in your own units
       {"label": "total", "type": "linear_eq", "relation": "==",
@@ -712,9 +725,10 @@ route's template kinds are lowered through it.
                "gap_vs_exact": 0.0, "gap_vs_exact_pct": 0.0,              // positive = worse than the reference
                "optimality_gap_bound": 0.0, "optimality_gap_bound_pct": 0.0, // positive = at most this far from optimal
                "solver_objective": 1301.0,                                 // the QUBO path's own answer, before any swap-in
-               "solver_gap_vs_exact": 56.0, "solver_gap_vs_exact_pct": 4.5},
+               "solver_gap_vs_exact": 56.0, "solver_gap_vs_exact_pct": 4.5,
+               "solver_gap_vs_baseline": -90.0, "solver_gap_vs_baseline_pct": -6.47},  // positive = worse than the baseline
   "explanation": {"text": "…", "generated_by": "claude|template",
-                   "caveat": "Computed via classical simulation of quantum algorithms …"},
+                   "caveat": "Computed on a classical computer, not on quantum hardware. In this job, …"},  // built per job, § 3 stage 6
   "formulation": {"ir": { …full IR… }, "assumptions": [...], "source": "llm|template|offline",
                    "prompt_version": "FORMULATOR_V4|null",
                    "trace": { … }, "review": { … }},   // traced route only: the confirmed trace + its review

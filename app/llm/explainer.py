@@ -7,8 +7,12 @@
   and uses the template's deterministic renderer (or the generic renderer
   when there is no template), with a warning.
 * Any exception anywhere -> deterministic renderer.  ``explain`` never raises.
-* The caveat sentence is appended by code (never LLM-authored) and, when the
-  solution is infeasible, the deterministic notice is prepended by code.
+* The caveat is appended by code (never LLM-authored) and, when the solution
+  is infeasible, the deterministic notice is prepended by code.  The caveat is
+  built for THIS job (``job_caveat``): not on quantum hardware, the methods
+  that actually ran (the solver backend with its class, the classical
+  baseline, the exact reference when it ran) and the method that produced the
+  answer shown -- never a method that did not run.
 """
 
 from __future__ import annotations
@@ -20,6 +24,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal, Optional
 
+from app.attribution import AUDIT_NOTE, NO_QUANTUM_HARDWARE
+from app.attribution import job_caveat as build_job_caveat
 from app.config import Settings, get_settings
 from app.llm.client import LlmClient, zero_usage
 from app.llm.prompts import build_explainer_system_blocks
@@ -39,14 +45,30 @@ from app.templates._common import (
 
 _log = logging.getLogger("qopt.llm")
 
-CAVEAT = (
-    "Computed via classical simulation of quantum algorithms (QAOA on a Qiskit "
-    "Aer or GPU statevector simulator) and/or classical heuristics (simulated "
-    "annealing, tabu search, simulated quantum annealing, a classical "
-    "path-integral Monte Carlo heuristic, or simulated bifurcation, a classical "
-    "quantum-inspired heuristic) — not on quantum hardware. Solutions are "
-    "audited for feasibility; optimality is certified only where marked."
-)
+#: The caveat when nothing is known about the job: it still says "not on
+#: quantum hardware", and names no method, because none is known to have run.
+BASE_CAVEAT = f"{NO_QUANTUM_HARDWARE} {AUDIT_NOTE}"
+
+
+def job_caveat(solution: Any, quality: Any, solver: Optional[dict[str, Any]] = None) -> str:
+    """The caveat for this job, read from the result: the backend that ran
+    (``solver.backend`` / ``solver.device``), the classical baseline
+    (``quality.baseline_method``), the exact reference when it ran
+    (``quality.reference.method`` with a status other than ``skipped``), and
+    the producer (``solution.source`` / ``solution.produced_by``)."""
+    sol = solution if isinstance(solution, dict) else {}
+    q = quality if isinstance(quality, dict) else {}
+    sv = solver if isinstance(solver, dict) else {}
+    reference = q.get("reference") if isinstance(q.get("reference"), dict) else {}
+    ran_reference = reference.get("method") if reference.get("status") != "skipped" else None
+    return build_job_caveat(
+        backend=sv.get("backend"),
+        device=sv.get("device"),
+        baseline_method=q.get("baseline_method"),
+        reference_method=ran_reference,
+        source=sol.get("source"),
+        produced=sol.get("produced_by"),
+    )
 
 
 def infeasibility_notice(n_violations: int) -> str:
@@ -491,15 +513,19 @@ def explain(
         )
         generated_by = "template"
 
+    try:
+        caveat = job_caveat(solution, quality, solver)
+    except Exception:  # noqa: BLE001 - the caveat is never lost: the base one still says it
+        caveat = BASE_CAVEAT
     parts: list[str] = []
     if feasible is False or (feasible is None and violations):
         parts.append(infeasibility_notice(len(violations)))
     parts.append(body)
-    parts.append(CAVEAT)
+    parts.append(caveat)
     return ExplanationOutcome(
         text="\n\n".join(parts),
         generated_by=generated_by,
-        caveat=CAVEAT,
+        caveat=caveat,
         usage=usage,
         warnings=warnings,
     )

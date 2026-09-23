@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.llm.explainer import CAVEAT
+from tests.caveat_check import check_result_caveat
 from app.templates.registry import get_demo_data
 from tests.conftest import OBJECTIVE_TEXT
 
@@ -26,8 +26,7 @@ def test_knapsack_end_to_end(client, tenants, submit_and_wait):
     assert result["status"] == "succeeded"
     assert result["solution"]["feasible"] is True
     assert result["quality"]["certificate"] == "optimal"
-    assert result["explanation"]["caveat"] == CAVEAT
-    assert result["explanation"]["text"].endswith(CAVEAT)
+    check_result_caveat(result)
     assert result["formulation"]["source"] == "template"
     assert result["solver"]["mode"] == "simulated"
     assert result["usage"]["llm_input_tokens"] == 0

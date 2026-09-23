@@ -59,15 +59,33 @@ registry entry, and `mode` would change. Until then, treat any claim of hardware
 
 ## The caveat line
 
-Every explanation QOPT returns ends with this text, verbatim:
+Every explanation QOPT returns ends with a caveat that server code builds for that job. It always opens
+*"Computed on a classical computer, not on quantum hardware."* and always closes *"Solutions are audited
+for feasibility; optimality is certified only where marked."* Between the two it names only what this
+job actually ran, and the method that produced the answer shown:
 
-> *"Computed via classical simulation of quantum algorithms (QAOA on a Qiskit Aer or GPU statevector
-> simulator) and/or classical heuristics (simulated annealing, tabu search, simulated quantum annealing, a classical path-integral Monte Carlo heuristic, or simulated bifurcation,
-> a classical quantum-inspired heuristic) — not on quantum hardware. Solutions are audited for
-> feasibility; optimality is certified only where marked."*
+- the solver backend that sampled the compiled QUBO, with its class and device: simulated annealing,
+  tabu search and parallel tempering are classical heuristics; simulated quantum annealing is a classical
+  path-integral Monte Carlo heuristic; simulated bifurcation is a classical quantum-inspired heuristic;
+  QAOA is a quantum algorithm, simulated on a GPU statevector kernel or with Qiskit Aer on the CPU;
+- the classical baseline and, unless it was skipped, the exact classical reference, which ran on the
+  original model rather than the QUBO;
+- the method whose answer is shown (`solution.produced_by`).
 
-The line names simulated bifurcation as what it is — a classical quantum-inspired heuristic — so that
-a result produced on the GPU cannot be read as a quantum result by omission.
+A method that did not run is never named. For the 12-city tour at seed 42 on the annealer, whose answer
+the nearest-neighbour + 2-opt baseline replaced, the caveat reads:
+
+> *"Computed on a classical computer, not on quantum hardware. In this job, simulated annealing (the annealer), a classical heuristic, ran on the CPU against the compiled QUBO; the classical nearest-neighbour + 2-opt baseline and the exact classical reference (Held-Karp) ran on the original model. The answer shown was produced by the classical nearest-neighbour + 2-opt baseline. Solutions are audited for feasibility; optimality is certified only where marked."*
+
+and for a max-cut solved on the GPU with simulated bifurcation, whose own answer was returned:
+
+> *"Computed on a classical computer, not on quantum hardware. In this job, simulated bifurcation, a classical quantum-inspired heuristic, ran on the GPU against the compiled QUBO; the classical greedy local flip baseline and the exact classical reference (exact MILP (HiGHS)) ran on the original model. The answer shown was produced by the simulated bifurcation solver. Solutions are audited for feasibility; optimality is certified only where marked."*
+
+Until 2026-09-24 every job carried one fixed caveat that listed QAOA, simulated annealing, tabu search,
+simulated quantum annealing and simulated bifurcation whatever had run, and never the method whose answer
+was shown. A reader could not tell from it that a classical baseline, not the solver, produced the
+answer. The caveat of a GPU job still names simulated bifurcation or simulated quantum annealing as what
+it is, so a result produced on the GPU cannot be read as a quantum result by omission.
 
 It is appended by server code after the explanation is produced, in every mode — offline renderer,
 Claude prose, `explain: false`, and the fallback paths when the LLM errors or returns nothing. It is
@@ -75,9 +93,11 @@ never written by the model, so the model cannot forget it, reword it or be talke
 also returned as its own field, `explanation.caveat`, so a client that reformats the prose cannot drop
 it by accident.
 
-An independent honesty audit tested exactly this, including an explainer instructed to assert
-*"Computed on real quantum hardware; no caveat applies"*: the caveat still appeared, exactly once, at
-the end, in all six explainer paths and in every API mode.
+An independent honesty audit tested exactly this on the earlier fixed caveat, including an explainer
+instructed to assert *"Computed on real quantum hardware; no caveat applies"*: the caveat still appeared,
+exactly once, at the end, in all six explainer paths and in every API mode. `tests/test_honesty.py`
+runs the same six paths on the per-job caveat, and checks for every backend that the caveat names that
+backend with its class and no other.
 
 **If you reproduce a QOPT result in a deck, a report or a UI, carry the caveat with it.** That is a
 product requirement, not a style preference.
@@ -186,9 +206,9 @@ exactly what a classical simulation is. What QOPT claims for the GPU work, and c
   table says so — and that is the product working as designed, not a defect to be hidden.
 - **No speedup claim, anywhere.** Not in code, not in docs, not in API strings. A GPU heuristic that
   finds a good answer quickly is a good classical heuristic on a fast chip. `solver.mode` stays
-  `"simulated"` on every result, GPU or not, and the caveat line names simulated bifurcation as a
-  classical quantum-inspired heuristic and simulated quantum annealing as a classical path-integral
-  Monte Carlo heuristic.
+  `"simulated"` on every result, GPU or not, and the caveat of a job that ran one names simulated
+  bifurcation as a classical quantum-inspired heuristic and simulated quantum annealing as a classical
+  path-integral Monte Carlo heuristic.
 - **One GPU method at a time.** GPU solves run under an exclusive lease: two GPU jobs never overlap,
   the wait is reported per job (`solver.gpu_queue_wait_ms`) and is not charged to the solver's time
   budget, a cancelled job leaves the queue within a quarter of a second, and a wait above

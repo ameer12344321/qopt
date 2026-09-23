@@ -19,7 +19,7 @@ import re
 
 import pytest
 
-from app.llm.explainer import CAVEAT, explain, numeral_post_check, render_generic
+from app.llm.explainer import explain, numeral_post_check, render_generic
 from app.templates._common import (
     AUDIT_FLAG,
     SOURCE_FLAG,
@@ -29,6 +29,7 @@ from app.templates._common import (
 )
 from app.templates.registry import get_template
 from scripts.reference_goldens import knapsack24_data
+from tests.caveat_check import body_of, check_outcome_caveat
 
 AFFIRMATIVE = re.compile(r"passed the feasibility audit|certified optimal|\bis optimal\b|optimal objective value")
 
@@ -55,7 +56,7 @@ BASELINE_COPIED = {
 
 
 def body(outcome) -> str:
-    return outcome.text[: -len(CAVEAT)]
+    return body_of(outcome.text)
 
 
 # ---------------------------------------------------------------------------
@@ -229,7 +230,7 @@ def test_the_source_reaches_template_renderers_only_as_a_string():
                         kpis=kpis, quality=BASELINE_COPIED, violations=[], template=template, feasible=True)
     # without a source the explainer adds nothing beyond the audit flag
     assert no_source.text == template.render_explanation({**domain, AUDIT_FLAG: True}, kpis, BASELINE_COPIED) + \
-        "\n\n" + CAVEAT
+        "\n\n" + check_outcome_caveat(no_source, solution={"domain": domain}, quality=BASELINE_COPIED)
     copied = explain(problem_text="x", solution={"domain": domain, "feasible": True, "source": "classical_baseline",
                                                  "produced_by": "ratio greedy"},
                      objective_value=0.0, kpis=kpis, quality=BASELINE_COPIED, violations=[], template=template,

@@ -25,7 +25,7 @@ import pytest
 
 from app import __version__
 from app.api.schemas import MAX_DATA_BYTES
-from app.llm.explainer import CAVEAT
+from tests.caveat_check import check_result_caveat
 from app.llm.offline import DEMO_ASSUMPTION
 from app.store import jobs as jobs_repo
 from app.templates.registry import TEMPLATE_IDS, get_demo_data
@@ -121,8 +121,7 @@ def assert_succeeded_result(result: dict[str, Any], job_id: str) -> None:
     assert isinstance(sol["domain"], dict)
     assert isinstance(result["objective_value"], (int, float))
     assert result["quality"]["certificate"] in ("optimal", "heuristic")
-    assert result["explanation"]["caveat"] == CAVEAT
-    assert result["explanation"]["text"].endswith(CAVEAT)
+    check_result_caveat(result)
     assert result["explanation"]["generated_by"] == "template"
     assert result["formulation"]["source"] in ("template", "offline")
     assert isinstance(result["formulation"]["ir"], dict) and result["formulation"]["ir"]
@@ -302,7 +301,7 @@ def test_no_key_forces_offline_even_with_llm_auto(client, tenants):
     assert status["status"] == "succeeded", status
     result = client.get(f"/v1/jobs/{job_id}/result", headers=auth(key)).json()
     assert result["formulation"]["source"] == "offline"
-    assert result["explanation"]["caveat"] == CAVEAT
+    check_result_caveat(result)
 
 
 # ---------------------------------------------------------------------------
@@ -913,7 +912,7 @@ def test_time_limit_above_the_cap_is_clamped_with_warning(client, tenants, who):
     hits = [w for w in result["warnings"] if "time_limit_s" in w and str(cap) in w]
     assert hits, result["warnings"]
     assert "plan" not in hits[0] and "tier" not in hits[0], hits
-    assert result["explanation"]["caveat"] == CAVEAT
+    check_result_caveat(result)
 
 
 def test_time_limit_zero_or_negative_is_422(client, tenants):
@@ -946,7 +945,7 @@ def test_explicit_exact_solver_yields_optimal_certificate(client, tenants):
     result = client.get(f"/v1/jobs/{job_id}/result", headers=auth(key)).json()
     assert result["solver"]["backend"] == "exact"
     assert result["quality"]["certificate"] == "optimal"
-    assert result["explanation"]["caveat"] == CAVEAT
+    check_result_caveat(result)
 
 
 # ---------------------------------------------------------------------------
@@ -1089,5 +1088,4 @@ def test_caveat_is_persisted_in_result_json(client, tenants, settings):
     job_id = submit(client, key, fast_path_payload("portfolio"))
     assert wait_for_job(client, key, job_id, timeout_s=30)["status"] == "succeeded"
     row = jobs_repo.get_job(job_id, tenant_id=tenants["a"]["id"], db_path=settings.db_path)
-    assert row["result_json"]["explanation"]["caveat"] == CAVEAT
-    assert row["result_json"]["explanation"]["text"].endswith(CAVEAT)
+    check_result_caveat(row["result_json"])
