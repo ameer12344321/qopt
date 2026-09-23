@@ -1158,3 +1158,106 @@ def test_result_view_knows_every_certificate_and_source():
                     "so optimality can be proven by enumeration", "at least as good", "will be labelled "):
         assert retired not in html, retired
     assert html.index('id="res-stats"') < html.index('id="res-reference"') < html.index('id="res-compare"')
+
+
+# ---------------------------------------------------------------------------
+# honest attribution on the result panel
+# ---------------------------------------------------------------------------
+
+_ATTR_FUNCS = ("isFiniteNum", "fmtNum", "solverName", "answerProducer", "solverOwnText", "attributionLines")
+
+
+def _attr_result(source, produced_by, objective, quality, backend="annealer"):
+    return {"objective_value": objective, "solution": {"source": source, "produced_by": produced_by, "feasible": True},
+            "quality": quality, "solver": {"backend": backend}}
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed; JS behaviour not executed")
+def test_the_result_panel_says_who_produced_the_answer_with_numbers():
+    tsp = _attr_result("classical_baseline", "nearest-neighbour + 2-opt", 2819.0, {
+        "baseline_method": "nearest_neighbour_2opt", "solver_objective": 3823.0, "solver_gap_vs_baseline": 1004.0,
+        "solver_gap_vs_baseline_pct": 35.61546647747428, "solver_gap_vs_exact": 1004.0,
+        "solver_gap_vs_exact_pct": 35.61546647747428})
+    knapsack = _attr_result("exact_reference", "knapsack dynamic programming", 1033.0, {
+        "baseline_method": "ratio_greedy", "reference": {"method": "knapsack_dp"}, "solver_objective": 952.0,
+        "solver_gap_vs_exact": 81.0, "solver_gap_vs_exact_pct": 7.841239109390126})
+    nothing = _attr_result("classical_baseline", "ratio greedy", 1021.0, {"solver_objective": None})
+    own = _attr_result("solver", "annealer", 1000.0, {"solver_objective": 1000.0})
+    repaired = _attr_result("repaired_solver", "tabu search + classical repair", 990.0, {"solver_objective": 990.0},
+                            backend="tabu")
+    stored_before = _attr_result("classical_baseline", None, 1021.0, {"baseline_method": "ratio_greedy"})
+    cases = [tsp, knapsack, nothing, own, repaired, stored_before]
+    script = (
+        _RUN_STUB + _extract_js(_ATTR_FUNCS)
+        + "\nconst cases = " + json.dumps(cases) + ";"
+        "\nconsole.log(JSON.stringify(cases.map(r => ({lines: attributionLines(r), own: solverOwnText(r),"
+        " producer: answerProducer(r)}))));"
+    )
+    out = _run_js(script)
+    assert out[0]["lines"] == [
+        "The answer shown (2819) was produced by the classical baseline (nearest-neighbour + 2-opt), not by the "
+        "solver (Annealer).",
+        "The solver's own best answer was 3823, 1004 (35.62 %) worse than the answer shown.",
+    ]
+    assert out[0]["producer"] == {"label": "nearest-neighbour + 2-opt", "kind": "classical baseline",
+                                  "replaced": True, "source": "classical_baseline"}
+    assert out[1]["lines"] == [
+        "The answer shown (1033) was produced by the exact classical reference (knapsack dynamic programming), not "
+        "by the solver (Annealer).",
+        "The solver's own best answer was 952, 81 (7.84 %) worse than the answer shown.",
+    ]
+    assert out[2]["lines"][1] == "The solver found no feasible answer." and out[2]["own"] == "no feasible answer"
+    assert out[3]["lines"] == ["The answer shown (1000) was produced by the solver (Annealer)."]
+    assert out[3]["own"] == "1000 (the answer shown)" and out[3]["producer"]["replaced"] is False
+    assert out[4]["lines"] == ["The answer shown (990) was produced by the solver (Tabu) and then repaired by a "
+                               "classical step until every constraint held."]
+    # a result stored before the server reported produced_by / solver_objective claims nothing it cannot show
+    assert out[5]["lines"] == [
+        "The answer shown (1021) was produced by the classical baseline (ratio greedy), not by the solver (Annealer).",
+        "The solver's own answer is not reported (this result predates it).",
+    ]
+    assert out[5]["own"] == "not reported (this result predates it)"
+    for row in out:
+        assert not any("match" in line.lower() or "at least as good" in line for line in row["lines"])
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed; JS behaviour not executed")
+def test_a_schedule_with_conflicts_is_feasible_but_flagged_and_the_preview_badge_says_what_it_checks():
+    sols = [
+        ({"feasible": True, "domain": {"n_conflicts": 2}}, {"conflicts": 2}),
+        ({"feasible": True, "domain": {"n_conflicts": 1}}, None),
+        ({"feasible": True}, {"conflicts": 0}),
+        ({"feasible": False, "violations": [{"label": "cap"}]}, {}),
+    ]
+    script = (
+        _extract_js(("isFiniteNum", "feasText", "certText"))
+        + "\nconst CERT_TITLE = " + json.dumps(
+            re.search(r"const CERT_TITLE = '([^']*)';", INDEX_HTML.read_text(encoding="utf-8")).group(1)) + ";"
+        + "\nconst sols = " + json.dumps(sols) + ";"
+        "\nconsole.log(JSON.stringify({feas: sols.map(([s, k]) => feasText(s, k)),"
+        " ok: certText({separation_certified: true}), bad: certText({separation_certified: false}), none: certText(null)}));"
+    )
+    out = _run_js(script)
+    assert [(f["cls"], f["text"]) for f in out["feas"]] == [
+        ("warn", "Feasible, but 2 conflicts"), ("warn", "Feasible, but 1 conflict"), ("ok", "Feasible"),
+        ("bad", "Infeasible — 1 violation(s)")]
+    assert "conflicts are penalties in the model, not constraints" in out["feas"][0]["title"]
+    assert (out["ok"]["cls"], out["ok"]["text"]) == ("ok", "QUBO checked against the model")
+    assert (out["bad"]["cls"], out["bad"]["text"]) == ("warn", "QUBO check incomplete") == (
+        out["none"]["cls"], out["none"]["text"])
+    assert out["ok"]["title"] == ("Checks that the compiled QUBO encodes the model shown here, with every penalty "
+                                  "weight proven. It does not check that the model matches your problem text, or how "
+                                  "good any answer is.")
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    assert "Model certified" not in html and "Model valid, optimality not certified" not in html
+
+
+def test_the_result_panel_puts_the_producer_beside_the_solver():
+    body = _extract_js(("renderResult",))
+    assert body.index("stat('Solver'") < body.index("stat('Answer produced by'") < body.index("stat('Solver\\'s own answer'")
+    assert "feasBadge(sol, res.kpis)" in body and "feasBadge(sol)" not in body
+    assert "attributionLines(res)" in body
+    # the vague notes that carried no numbers are gone
+    for retired in ("it scored strictly better than the solver", "found a better answer than the QUBO path",
+                    "is a classical simulation of the quantum algorithms"):
+        assert retired not in INDEX_HTML.read_text(encoding="utf-8"), retired

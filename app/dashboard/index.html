@@ -807,7 +807,7 @@ const FIELD_LABELS = {
   gap_vs_baseline: 'Gap vs baseline', gap_vs_baseline_pct: 'Gap vs baseline (%)', optimal_objective: 'Proven optimum', baseline_feasible: 'Baseline feasible',
   solver_feasible: 'Solver answer feasible', solver_objective: 'QUBO path objective', gap_vs_exact: 'Gap vs exact reference',
   gap_vs_exact_pct: 'Gap vs exact reference (%)', optimality_gap_bound: 'Proven gap bound', optimality_gap_bound_pct: 'Proven gap bound (%)',
-  solver_gap_vs_exact: 'QUBO path gap vs exact', solver_gap_vs_exact_pct: 'QUBO path gap vs exact (%)', n_binary_vars: 'Binary variables', wall_ms: 'Time (ms)', best_energy: 'Best energy (internal)', backend: 'Solver',
+  solver_gap_vs_exact: 'QUBO path gap vs exact', solver_gap_vs_exact_pct: 'QUBO path gap vs exact (%)', solver_gap_vs_baseline: 'QUBO path gap vs baseline', solver_gap_vs_baseline_pct: 'QUBO path gap vs baseline (%)', produced_by: 'Answer produced by', n_binary_vars: 'Binary variables', wall_ms: 'Time (ms)', best_energy: 'Best energy (internal)', backend: 'Solver',
   jobs_submitted: 'Jobs submitted', jobs_succeeded: 'Succeeded', jobs_failed: 'Failed', solver_wall_ms: 'Solver time (ms)', variables_total: 'Variables solved',
   total_distance: 'Total distance', closed_tour: 'Closed tour', valid_permutation: 'Valid route', start_city: 'Start', n_selected: 'Selected',
   expected_return: 'Expected return', variance: 'Variance', risk_std: 'Risk (std dev)', risk_adjusted_score: 'Risk-adjusted score', meets_budget: 'Meets budget',
@@ -2101,9 +2101,17 @@ async function runDryRun() {
   } catch (e) { /* shown in the error panel */ }
   finally { busy(btn, false); }
 }
+// The compile check the Preview reports: the compiled QUBO encodes the model shown,
+// every penalty weight proven.  It says nothing about the problem text or any answer.
+const CERT_TITLE = 'Checks that the compiled QUBO encodes the model shown here, with every penalty weight proven. It does not check that the model matches your problem text, or how good any answer is.';
+function certText(v) {
+  const ok = !!(v && v.separation_certified === true);
+  return ok ? {cls: 'ok', icon: 'check', text: 'QUBO checked against the model', detail: ' — every constraint is enforced in the QUBO with a proven penalty weight', title: CERT_TITLE}
+    : {cls: 'warn', icon: 'warn', text: 'QUBO check incomplete', detail: ' — not every part of the QUBO could be proven faithful to the model; see why below', title: CERT_TITLE};
+}
 function certBadge(v, big) {
-  const ok = v && v.separation_certified === true;
-  return h('div', {class: 'badge ' + (ok ? 'ok' : 'warn')}, icon(ok ? 'check' : 'warn'), ok ? 'Model certified' : 'Model valid, optimality not certified', big ? h('small', null, ok ? ' — every constraint is enforced with a proven weight and the model has a feasible answer' : '') : null);
+  const c = certText(v);
+  return h('div', {class: 'badge ' + c.cls, title: c.title}, icon(c.icon), c.text, big ? h('small', null, c.detail) : null);
 }
 // ---- the model as an equation ------------------------------------------------
 // modelEquation() turns the server's IR into a small token tree - plain data, no
@@ -2617,8 +2625,57 @@ function qualityBadge(q) {
     bounded: ['info', 'warn', 'Bounded (within a proven gap)']}[c] || ['warn', 'warn', 'Heuristic (no optimality bound)'];
   return h('span', {class: 'badge ' + cls}, icon(ico), text);
 }
-function feasBadge(sol) { return h('span', {class: 'badge ' + (sol.feasible ? 'ok' : 'bad')}, icon(sol.feasible ? 'check' : 'cross'), sol.feasible ? 'Feasible' : 'Infeasible — ' + (sol.violations || []).length + ' violation(s)'); }
+// Scheduling conflicts are penalties in the model, not constraints, so a schedule that
+// breaks N of the rules you stated still passes the audit: the badge says both.
+function feasText(sol, kpis) {
+  sol = sol || {}; const k = (kpis || {}).conflicts; const d = (sol.domain || {}).n_conflicts;
+  const n = isFiniteNum(k) ? k : (isFiniteNum(d) ? d : 0);
+  if (sol.feasible && n > 0) return {cls: 'warn', icon: 'warn', text: 'Feasible, but ' + n + (n === 1 ? ' conflict' : ' conflicts'),
+    title: 'Every constraint of the model holds, but ' + n + (n === 1 ? ' pair' : ' pairs') + ' of tasks you said must not share a slot are in the same slot: conflicts are penalties in the model, not constraints.'};
+  if (sol.feasible) return {cls: 'ok', icon: 'check', text: 'Feasible', title: null};
+  return {cls: 'bad', icon: 'cross', text: 'Infeasible — ' + (sol.violations || []).length + ' violation(s)', title: null};
+}
+function feasBadge(sol, kpis) { const f = feasText(sol, kpis); return h('span', {class: 'badge ' + f.cls, title: f.title}, icon(f.icon), f.text); }
 function sourceLabel(src) { return {classical_baseline: 'Classical baseline', exact_reference: 'Exact classical reference', solver: 'Solver'}[src] || nice(src || '—'); }
+// The method that produced the answer shown (solution.produced_by), what kind of method
+// it is, and whether a classical method's answer replaced the solver's.  A result stored
+// before the server reported produced_by falls back to the method identifiers.
+function answerProducer(res) {
+  res = res || {}; const sol = res.solution || {}; const q = res.quality || {}; const sv = res.solver || {};
+  const src = sol.source || null; const replaced = src === 'classical_baseline' || src === 'exact_reference';
+  const words = x => String(x).replace(/_/g, ' ');
+  let label = sol.produced_by || null;
+  if (!label) label = src === 'classical_baseline' ? words(q.baseline_method || 'baseline') : (src === 'exact_reference' ? words((q.reference || {}).method || 'exact method') : (sv.backend || 'solver'));
+  const kind = {solver: 'solver', repaired_solver: 'solver, then a classical repair', classical_baseline: 'classical baseline', exact_reference: 'exact classical reference'}[src] || (src ? words(src) : 'not reported');
+  return {label, kind, replaced, source: src};
+}
+// The solver's own best feasible answer against the answer shown, from the server's own
+// gap fields (never a number computed here): "3823, 1004 (35.62 %) worse than the answer shown".
+function solverOwnText(res) {
+  res = res || {}; const sol = res.solution || {}; const q = res.quality || {};
+  if (!('solver_objective' in q)) return 'not reported (this result predates it)';
+  if (!isFiniteNum(q.solver_objective)) return 'no feasible answer';
+  const own = fmtNum(q.solver_objective);
+  if (sol.source === 'solver' || sol.source === 'repaired_solver') return own + ' (the answer shown)';
+  const key = sol.source === 'classical_baseline' ? 'solver_gap_vs_baseline' : (sol.source === 'exact_reference' ? 'solver_gap_vs_exact' : null);
+  const gap = key ? q[key] : null; const pct = key ? q[key + '_pct'] : null;
+  if (!isFiniteNum(gap)) return own;
+  if (gap === 0) return own + ', the same as the answer shown';
+  return own + ', ' + fmtNum(Math.abs(gap)) + (isFiniteNum(pct) ? ' (' + fmtNum(Math.round(Math.abs(pct) * 100) / 100) + ' %)' : '') + (gap > 0 ? ' worse' : ' better') + ' than the answer shown';
+}
+// The sentences under the headline figures: who produced the answer shown and, when a
+// classical method replaced the solver's answer, what the solver's own answer was.
+function attributionLines(res) {
+  res = res || {}; const q = res.quality || {}; const sv = res.solver || {};
+  const p = answerProducer(res); const solver = solverName(sv.backend);
+  const shown = isFiniteNum(res.objective_value) ? fmtNum(res.objective_value) : '—';
+  if (p.replaced) return [
+    'The answer shown (' + shown + ') was produced by the ' + p.kind + ' (' + p.label + '), not by the solver (' + solver + ').',
+    isFiniteNum(q.solver_objective) ? 'The solver\'s own best answer was ' + solverOwnText(res) + '.' : ('solver_objective' in q ? 'The solver found no feasible answer.' : 'The solver\'s own answer is not reported (this result predates it).')];
+  if (p.source === 'repaired_solver') return ['The answer shown (' + shown + ') was produced by the solver (' + solver + ') and then repaired by a classical step until every constraint held.'];
+  if (p.source === 'solver') return ['The answer shown (' + shown + ') was produced by the solver (' + solver + ').'];
+  return [];
+}
 // "Exact reference: <objective> (<method>, <time>) | QUBO path: <objective> (+x%)" -- the
 // exact classical reference beside the QUBO path's own answer, both in the problem's sense.
 function referenceLine(q) {
@@ -2647,7 +2704,8 @@ function referenceLine(q) {
 function renderResult(res) {
   $('result-out').hidden = false;
   const sol = res.solution || {}; const q = res.quality || {}; const sv = res.solver || {};
-  setContent($('res-stats'), stat('Objective value', res.objective_value), stat('Certificate', qualityBadge(q)), stat('Feasibility', feasBadge(sol)), stat('Answer from', sourceLabel(sol.source)), stat('Solver', (sv.backend || '?') + ' · ' + (sv.n_binary_vars || '?') + ' variables · ' + fmt(sv.wall_ms) + ' ms'), stat('Classical baseline', fmt(q.baseline_objective) + (q.baseline_method ? ' · ' + nice(q.baseline_method) : '') + (isFiniteNum(q.baseline_wall_ms) ? ' · ' + fmtMs(q.baseline_wall_ms) : '')), stat('Gap vs baseline', fmt(q.gap_vs_baseline) + (q.gap_vs_baseline_pct !== null && q.gap_vs_baseline_pct !== undefined ? ' (' + fmt(q.gap_vs_baseline_pct, 2) + ' %)' : '')));
+  const producer = answerProducer(res);
+  setContent($('res-stats'), stat('Objective value', res.objective_value), stat('Certificate', qualityBadge(q)), stat('Feasibility', feasBadge(sol, res.kpis)), stat('Solver', (sv.backend || '?') + ' · ' + (sv.n_binary_vars || '?') + ' variables · ' + fmt(sv.wall_ms) + ' ms'), stat('Answer produced by', h('span', null, producer.label + ' (' + producer.kind + ')', producer.replaced ? [' ', pill('replaced the solver\'s answer', 'warn')] : null)), stat('Solver\'s own answer', solverOwnText(res)), stat('Classical baseline', fmt(q.baseline_objective) + (q.baseline_method ? ' · ' + nice(q.baseline_method) : '') + (isFiniteNum(q.baseline_wall_ms) ? ' · ' + fmtMs(q.baseline_wall_ms) : '')), stat('Gap vs baseline', fmt(q.gap_vs_baseline) + (q.gap_vs_baseline_pct !== null && q.gap_vs_baseline_pct !== undefined ? ' (' + fmt(q.gap_vs_baseline_pct, 2) + ' %)' : '')));
   setContent($('res-reference'), h('div', {class: 'muted'}, referenceLine(q)));
   const honesty = [];
   honesty.push(h('div', null, h('b', null, 'How to read this result. '), CAVEAT_NOTE));
@@ -2655,17 +2713,16 @@ function renderResult(res) {
   if (q.certificate === 'bounded') honesty.push(h('div', null, 'The exact reference ran out of time before proving optimality' + (isFiniteNum(q.optimality_gap_bound) ? ': no answer is better than this one by more than ' + fmtNum(q.optimality_gap_bound) + (isFiniteNum(q.optimality_gap_bound_pct) ? ' (' + fmtNum(Math.round(q.optimality_gap_bound_pct * 100) / 100) + '%)' : '') : '') + '. A rerun can report different figures.'));
   if (q.certificate === 'heuristic') honesty.push(h('div', null, 'This answer is heuristic: no exact reference certified or bounded it on this run, so how far it may be from the best possible answer is not reported.'));
   if (q.gap_vs_baseline === 0 && q.baseline_method && q.baseline_method !== 'exhaustive' && (sol.source === 'solver' || sol.source === 'repaired_solver') && q.certificate === 'heuristic') honesty.push(h('div', null, 'The solver and the classical baseline (' + nice(q.baseline_method) + ') scored the same, but neither is proven optimal.'));
-  if (sol.source === 'classical_baseline') honesty.push(h('div', null, 'The classical baseline\'s answer is the one shown: it scored strictly better than the solver\'s answer, or the solver\'s answer failed the feasibility audit.'));
-  if (sol.source === 'exact_reference') honesty.push(h('div', null, 'The exact classical reference found a better answer than the QUBO path, so its answer is the one shown. The QUBO path\'s own result is in the line under the figures above.'));
+  attributionLines(res).forEach((line, i) => honesty.push(h('div', null, i === 0 ? h('b', null, line) : line)));
   if (res.kpis && typeof res.kpis.conflicts === 'number' && res.kpis.conflicts > 0) honesty.push(h('div', null, h('b', null, res.kpis.conflicts + ' conflict(s) remain: '), 'scheduling conflicts are soft, so this schedule breaks a rule you stated even though it is feasible.'));
-  honesty.push(h('div', {class: 'muted'}, 'Every run on this deployment is a classical simulation of the quantum algorithms; no quantum hardware is used and no speedup is claimed.'));
+  honesty.push(h('div', {class: 'muted'}, 'Every run on this deployment is classical computation: classical heuristics, or a quantum algorithm (QAOA, on request) simulated on a classical computer. No quantum hardware is used and no speedup is claimed.'));
   setContent($('res-honesty'), honesty);
   renderDomain(res);
-  setContent($('res-quality'), kv([['Certificate', qualityBadge(q)], ['Baseline method', nice(q.baseline_method || '—')], ['Baseline objective', q.baseline_objective], ['Gap vs baseline', q.gap_vs_baseline], ['Gap vs baseline (%)', q.gap_vs_baseline_pct], ['Proven optimum', isFiniteNum(q.optimal_objective) ? q.optimal_objective : (q.certificate === 'optimal_milp' && isFiniteNum((q.reference || {}).objective) ? fmtNum(q.reference.objective) + ' (MILP solver proof)' : 'not established')], ['Exact reference', referenceLine(q)], ['Gap vs exact reference', q.gap_vs_exact], ['Proven gap bound', q.optimality_gap_bound], ['QUBO path objective', q.solver_objective], ['QUBO path gap vs exact (%)', q.solver_gap_vs_exact_pct], ['Baseline feasible', q.baseline_feasible], ['Solver answer feasible', q.solver_feasible]]));
+  setContent($('res-quality'), kv([['Certificate', qualityBadge(q)], ['Baseline method', nice(q.baseline_method || '—')], ['Baseline objective', q.baseline_objective], ['Gap vs baseline', q.gap_vs_baseline], ['Gap vs baseline (%)', q.gap_vs_baseline_pct], ['Proven optimum', isFiniteNum(q.optimal_objective) ? q.optimal_objective : (q.certificate === 'optimal_milp' && isFiniteNum((q.reference || {}).objective) ? fmtNum(q.reference.objective) + ' (MILP solver proof)' : 'not established')], ['Exact reference', referenceLine(q)], ['Gap vs exact reference', q.gap_vs_exact], ['Proven gap bound', q.optimality_gap_bound], ['Answer produced by', producer.label + ' (' + producer.kind + ')'], ['QUBO path objective', q.solver_objective], ['QUBO path gap vs exact (%)', q.solver_gap_vs_exact_pct], ['QUBO path gap vs baseline (%)', q.solver_gap_vs_baseline_pct], ['Baseline feasible', q.baseline_feasible], ['Solver answer feasible', q.solver_feasible]]));
   const kp = Object.entries(res.kpis || {}).filter(([k]) => k !== 'baseline_comparison'); const bc = (res.kpis || {}).baseline_comparison;
   setContent($('res-kpis'), kv(kp.map(([k, v]) => [nice(k), v])), bc ? details('Baseline comparison', kv(Object.entries(bc).map(([k, v]) => [nice(k), v])), false, 'tech') : null);
   const viol = sol.violations || [];
-  setContent($('res-feas'), feasBadge(sol), ' ', pill('Answer from: ' + sourceLabel(sol.source)), ' ', sol.repair_applied ? pill('Repaired to satisfy the constraints', 'warn') : null,
+  setContent($('res-feas'), feasBadge(sol, res.kpis), ' ', pill('Answer from: ' + sourceLabel(sol.source)), ' ', sol.repair_applied ? pill('Repaired to satisfy the constraints', 'warn') : null,
     viol.length ? [h('h4', null, 'Violated constraints'), table([{key: 'label', label: 'Constraint'}, {key: 'type', label: 'Type', render: r => CON_LABELS[r.type] || r.type}, {key: 'lhs', label: 'Left side', num: true}, {key: 'rhs', label: 'Right side', num: true}, {key: 'slack', label: 'Slack', num: true}], viol)] : h('p', {class: 'muted'}, 'All constraints are satisfied.'),
     (sol.checks || []).length ? [h('h4', null, 'Every constraint, in your own units'), table([{key: 'label', label: 'Constraint'}, {key: 'type', label: 'Type', render: r => CON_LABELS[r.type] || r.type}, {key: 'relation', label: 'Relation', render: r => RELATION_LABELS[r.relation] || r.relation}, {key: 'lhs', label: 'Left side', num: true}, {key: 'rhs', label: 'Right side', num: true}, {key: 'slack', label: 'Slack', num: true}, {key: 'satisfied', label: 'Satisfied', render: r => pill(r.satisfied ? 'Yes' : 'No', r.satisfied ? 'ok' : 'bad')}], sol.checks)] : null,
     sol.repair_log && sol.repair_log.length ? details('Repair log (' + sol.repair_log.length + ')', table([{key: 'action', label: 'Action'}, {key: 'sample', label: 'Sample', num: true}, {key: 'success', label: 'Success', render: r => fmt(r.success)}, {key: 'violations_before', label: 'Violations before', num: true}, {key: 'violations_after', label: 'Violations after', num: true}, {key: 'message', label: 'Message', wrap: true}], sol.repair_log), false, 'tech') : null);
