@@ -190,7 +190,7 @@ def run_demo(base_url: str, api_key: str) -> int:
             sol, q, solver = result["solution"], result["quality"], result["solver"]
             print("   " + _domain_line(problem_type, sol.get("domain") or {}))
             print(f"   objective: {_fmt(result['objective_value'])}   feasible: {sol['feasible']}"
-                  f"   source: {sol['source']}")
+                  f"   source: {sol['source']}   produced by: {sol.get('produced_by') or '-'}")
             print(f"   solver: {solver['backend']} ({solver['n_binary_vars']} binary vars, "
                   f"{solver['wall_ms']} ms, mode {solver['mode']})")
             print(f"   baseline: {q.get('baseline_method')} = {_fmt(q.get('baseline_objective'))}"
@@ -203,10 +203,11 @@ def run_demo(base_url: str, api_key: str) -> int:
                   + (f" (+{gap:.2f}% worse)" if isinstance(gap, (int, float)) and gap > 0 else ""))
             if result.get("warnings"):
                 print(f"   warnings: {len(result['warnings'])}")
+            # each result's own caveat: the methods that ran in THAT job, and its producer
+            print(f"   caveat: {(result.get('explanation') or {}).get('caveat') or '-'}")
             print()
-    print(f"{len(jobs) - failures} of {len(jobs)} problems solved; caveat: results were computed on "
-          "classical simulation of quantum algorithms and/or classical heuristics (simulated "
-          "annealing, tabu search, simulated bifurcation), not quantum hardware.")
+    print(f"{len(jobs) - failures} of {len(jobs)} problems solved; none ran on quantum hardware "
+          "(each caveat above names the methods that ran in its job).")
     return 1 if failures else 0
 
 

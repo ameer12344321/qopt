@@ -1,16 +1,19 @@
 # QOPT — a quantum-optimization backend with an LLM front door
 
-QOPT turns a business problem written in plain language into an audited, explained optimization
-answer, over a multi-tenant REST API.
+QOPT turns your dataset plus a one-sentence objective into an audited, explained optimization answer,
+over a multi-tenant REST API.
 
 ```
-problem text or structured data
-   -> Claude formulates it into a strictly-validated optimization model (IR)
+your dataset + a one-sentence objective (or a model you build yourself)
+   -> a template builds a strictly-validated optimization model (IR) from your data; for an uploaded
+      table an LLM route (Claude) can draft a traced model you confirm before anything is solved -
+      that route exists but has NOT been validated: its QA suite (qa/formulation_suite) has not been run
    -> a deterministic compiler lowers the model to a QUBO with provable penalty weights
    -> a pluggable solver layer runs it (exact enumeration, simulated annealing or tabu on the CPU;
       parallel tempering, simulated bifurcation or simulated quantum annealing on the GPU; QAOA on a simulator)
    -> the answer is decoded back into your domain, re-checked against your ORIGINAL constraints,
-      repaired if needed, benchmarked against a classical baseline
+      repaired if needed, and compared with a quick classical baseline and an exact classical
+      reference; the best is returned, and the result says which method produced it
    -> and narrated into a recommendation your operations team can read.
 ```
 
@@ -36,11 +39,14 @@ real captured result.
 ## Why it is a product and not a demo
 
 - **Trust is the feature.** Every answer carries a feasibility audit against your original
-  constraints, a classical baseline it was measured against, an exact classical reference computed
-  from the same model, a `certificate` (`optimal`, `optimal_milp`, `bounded` or `heuristic`), the full
-  model that was solved, and a seeded, reproducible run. If the classical baseline or the exact
-  reference beats the quantum-simulator sample, you get the better answer, labelled honestly, with the
-  QUBO path's own result shown beside it.
+  constraints, a classical baseline it was compared with, the exact classical reference the job
+  attempted on the same model (`quality.reference.status` says when it was skipped or stopped at its
+  time limit), a `certificate` (`optimal`, `optimal_milp`, `bounded` or `heuristic`), the full model
+  that was solved, and a seeded run (it repeats under the same seed unless the time limit cut the
+  solver's reads short; the reads actually run are in `solver.params`). If the classical baseline or
+  the exact reference beats the solver's own answer, you get the better answer, and the result says
+  which method produced it (`solution.produced_by`), what the solver's own answer was
+  (`quality.solver_objective`) and by how much it lost.
   The audit re-checks *the constraints you stated* — a `generic` model may decide a bounded quantity
   per entity (`{"lower": 14, "upper": 19, "bits": 3}`) and the audit reports the total as an amount,
   not as the bit pattern the QUBO was built from.
@@ -81,7 +87,8 @@ INFO:     Application startup complete.
 INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
 ```
 
-Copy that key. It is printed to the console exactly once and is never written to the log.
+Copy that key. It is printed to standard output exactly once and is never written to the structured
+log; if you redirect standard output to a file, that file holds it.
 
 ### Solve something
 
@@ -92,20 +99,25 @@ key and no network:
 python scripts\demo.py
 ```
 
-Real output from that script (against a server on port 8765, offline mode):
+Real output from that script (in-process server, offline mode; captured 2026-09-24, abridged):
 
 ```
-QOPT 1.0.0 at http://127.0.0.1:8765 - mode: offline
+QOPT 1.0.0 at http://127.0.0.1:58339 - mode: offline
 
-== knapsack  (job 6c7776d1, succeeded, 0.0s)
-   selected: Electronic components, Frozen durian, Palm oil samples, Edible bird nest
-   objective: 2080   feasible: True   source: solver
-   solver: exact (15 binary vars, 65 ms, mode simulated)
-   baseline: exhaustive = 2080   gap vs baseline: 0   certificate: optimal
-   exact reference: 2080 (exhaustive, proven_optimal)   QUBO path: 2080
+== tsp  (job b4cfe3e2, succeeded, 1.9s)
+   tour: Kuala Lumpur -> Melaka -> Johor Bahru -> Kuantan -> George Town -> Ipoh
+   objective: 1570   feasible: True   source: solver   produced by: annealer
+   solver: annealer (36 binary vars, 1802 ms, mode simulated)
+   baseline: nearest_neighbour_2opt = 1570   gap vs baseline: 0   certificate: optimal
+   exact reference: 1570 (held_karp, proven_optimal)   QUBO path: 1570
+   warnings: 1
+   caveat: Computed on a classical computer, not on quantum hardware. In this job, simulated annealing
+   (the annealer), a classical heuristic, ran on the CPU against the compiled QUBO; the classical
+   nearest-neighbour + 2-opt baseline and the exact classical reference (Held-Karp) ran on the
+   original model. The answer shown was produced by the annealer. Solutions are audited for
+   feasibility; optimality is certified only where marked.
 ...
-5 of 5 problems solved; caveat: results were computed on classical simulation of quantum algorithms
-/ simulated annealing, not quantum hardware.
+5 of 5 problems solved; none ran on quantum hardware (each caveat above names the methods that ran in its job).
 ```
 
 ### Your first call
@@ -169,9 +181,10 @@ Interactive OpenAPI is served at `/docs`, and the raw document at `/openapi.json
 
 The backend serves a self-contained testing dashboard at **`http://127.0.0.1:8000/dashboard`** (`/`
 redirects there). It is one static HTML file (`app/dashboard/index.html`, no build step, no CDN, no
-frameworks) that talks to the same `/v1` routes from the same origin with the API key you paste into
-it (kept in the browser's `localStorage`). It never triggers the LLM: every job and dry run it sends
-sets `options.llm: "offline"`.
+frameworks) that talks to the same `/v1` routes from the same origin. It ships with a built-in key for
+this deployment's console tenant, visible in the page source, so anyone who can load the page can use
+that tenant; a key you paste in instead is kept in the browser's `localStorage`. It never triggers the
+LLM: every job and dry run it sends sets `options.llm: "offline"`.
 
 What it covers: connection test and the access card (`/healthz`, `/readyz`, `/v1/solvers`,
 `/v1/usage`); the template catalog with a validated data editor and client-side CSV/JSON upload with
@@ -179,10 +192,13 @@ per-template column mapping; a **generic model builder** (binary variables, boun
 variables with their bounds read from dataset columns, quadratic objective, the five
 constraint families with quick-add patterns such as "at most k of", "if A then B", "capacity
 Σ wᵢxᵢ ≤ C", a live lint mirroring `app/ir/validate.py`, and one-click "customise a template model"
-from a dry run); the compile preview with the penalty report and a **"QUBO certified" / "faithful but
-not certified"** badge; solve with a stage timeline, the domain-shaped answer, quality, the
-feasibility audit and the caveat; artifacts; a same-seed solver comparison and determinism
-check; the jobs list; usage with a CSV download; and request/result export plus "copy as curl".
+from a dry run); the compile preview with the penalty report and a **"QUBO checked against the model"
+/ "QUBO check incomplete"** badge (it checks the compile, not your problem text or any answer); solve
+with a stage timeline, the domain-shaped answer, who produced it and the solver's own answer with its
+gap, quality, the feasibility audit and the caveat; artifacts; a per-session **Solver comparison**
+that charts each run's own solver answer against the exact reference and the classical baseline and
+says where each returned answer came from; the jobs list; usage with a CSV download; and
+request/result export plus "copy as curl".
 `tests/test_dashboard.py` pins the page's embedded lint rules to the server's constants.
 
 **Sessions.** The rail on the left keeps several workspaces side by side, the way a chat app keeps
@@ -204,9 +220,10 @@ tenant:
 * **REST** — upload a dataset in chunks (`POST /v1/datasets` → `PUT
   .../content?offset=N` → `POST .../complete`), then submit a job that
   references it with `data_ref`. **The upload has no size limit**: bytes stream
-  straight to disk, so a 705 MB CSV cost this machine 14 MiB of RSS to receive
-  and 4.4 s to profile all 12 million of its rows. The *model* built from it is
-  still bounded by `QOPT_MAX_VARS`, and that refusal names itself.
+  straight to disk (in a one-off measurement on this machine, not a committed
+  benchmark, a 705 MB CSV cost 14 MiB of RSS to receive and 4.4 s to profile
+  all 12 million of its rows). The *model* built from it is still bounded by
+  `QOPT_MAX_VARS`, and that refusal names itself.
 * **MCP** — `POST /mcp`, JSON-RPC 2.0, for Claude and other agent clients.
   Every tool wraps a `/v1` route.
 
@@ -226,15 +243,16 @@ in (`{"status":"ok","mode":"offline","version":"1.0.0"}`).
 | | Offline mode | LLM mode |
 |---|---|---|
 | Trigger | no `ANTHROPIC_API_KEY`, or `options.llm: "offline"` | key configured **and** `options.llm != "offline"` |
-| Free-text formulation | deterministic keyword router over the five templates, with regex number extraction, falling back to the template's bundled demo dataset (recorded as the assumption `"demo data used (offline mode)"`). Demo-grade: it is for evaluation, not production intake. | for an uploaded table under `auto`: one forced strict tool call traces every sentence of your request to a requirement, binds the template's fields to your columns and turns extra rules into side constraints; code checks it against your text and the table (one repair round), and you confirm its restatement before anything is solved (`POST /v1/formulate`, then `POST /v1/jobs` with `confirmed_trace`) |
-| Unroutable free text | `422 NO_LLM_AVAILABLE` naming the five supported types and the `problem_type` + `data` alternative | `POST /v1/formulate` asks a question (`status: "needs_answer"`) or, after the repair round, answers `422 FORMULATION_INVALID`; nothing is queued until you confirm |
-| Explanations | each template's deterministic renderer | Claude prose, with every number in it checked against the machine payload; on any miss the prose is discarded and the deterministic renderer is used instead |
+| Formulation | none from text: the dataset's shape picks the template, its values are used verbatim, and the sentence only sets the direction, which is checked against the model; text without data is refused with `422 VALIDATION_ERROR` | for an uploaded table under `auto`: one forced strict tool call traces every sentence of your request to a requirement, binds the template's fields to your columns and turns extra rules into side constraints; code checks it against your text and the table (one repair round), and you confirm its restatement before anything is solved (`POST /v1/formulate`, then `POST /v1/jobs` with `confirmed_trace`). **Not yet validated:** the formulation QA suite (`qa/formulation_suite`) has not been run |
+| Data matching no template | `422 VALIDATION_ERROR` at submit; no job is created | `POST /v1/formulate` asks a question (`status: "needs_answer"`) or, after the repair round, answers `422 FORMULATION_INVALID`; nothing is queued until you confirm |
+| Explanations | each template's deterministic renderer | Claude prose, with every number in it checked against the machine payload and a check that it names the method that produced the answer (and, when a classical method's answer replaced the solver's, gives the solver's own answer); on any miss the prose is discarded and the deterministic renderer is used instead |
 | Compiler, solvers, feasibility audit, baseline, certificate | identical | identical |
-| Your problem text leaves the machine | never | yes — and for a traced formulation a summary of the uploaded table (column names and types, five sample rows, the distinct values of its text columns); see the privacy note in [`docs/OPERATIONS.md`](docs/OPERATIONS.md) |
+| Your problem text leaves the machine | never | yes — for a traced formulation with a summary of the uploaded table (column names and types, the row count, five sample rows, the distinct values of its text and ID-like columns, each numeric column's range), and for an explanation with the result payload; see the privacy note in [`docs/OPERATIONS.md`](docs/OPERATIONS.md) |
 
-**The fast path needs no LLM in either mode.** Sending `problem_type` plus `data` skips formulation
-entirely, costs zero tokens, and is the recommended production integration — the free-text front door
-is the on-ramp, not the contract.
+**The fast path needs no LLM to formulate.** Sending `problem_type` plus `data` skips formulation
+entirely and spends no formulation tokens; with a model key configured the explanation still calls
+Claude unless you send `options.llm: "offline"` or `options.explain: false`. It is the recommended
+production integration — the free-text front door is the on-ramp, not the contract.
 
 ## Service limits
 
@@ -248,8 +266,8 @@ identical for every tenant, and the operator sets them:
 
 | Setting | Default | What it guards |
 |---|---|---|
-| `QOPT_MAX_VARS` | 10 000 | Largest compiled QUBO accepted (memory), and **the only limit on how big a problem may be** — no template carries a size cap of its own. Above it: `422 PROBLEM_TOO_LARGE_FOR_TIER` with `cap_kind: "deployment"`. |
-| `QOPT_MAX_DATA_BYTES` | 8 MB | Largest serialized `data` in one request. A guard on the request **body**, not on problem size: the body is read into memory, parsed, then re-serialized twice, costing roughly 12.5× the raw payload in RSS. Above it: `422 VALIDATION_ERROR`. |
+| `QOPT_MAX_VARS` | 10 000 | Largest compiled QUBO accepted (memory), and **the only size limit on a template model** — no template carries a size cap of its own. A hand-built `generic` model is also capped at 256 variables, 512 constraints and 20 000 quadratic terms. Above it: `422 PROBLEM_TOO_LARGE_FOR_TIER` with `cap_kind: "deployment"`. |
+| `QOPT_MAX_DATA_BYTES` | 8 MB | Largest serialized `data` in one request. A guard on the request **body**, not on problem size: the body is read into memory, parsed, then re-serialized twice (roughly 12.5× the raw payload in RSS in a one-off measurement, not a committed benchmark). Above it: `422 VALIDATION_ERROR`. |
 | `QOPT_MAX_TIME_LIMIT_S` | 300 | Ceiling for `options.time_limit_s`. A larger value is **clamped, not rejected**, and the result carries `"time_limit_s 999 exceeds this deployment's cap of 300 s; clamped to 300"`. |
 | `QOPT_RATE_PER_MINUTE` | 600 | Per-tenant token bucket. Above it: `429 RATE_LIMITED` with `Retry-After`. |
 | `QOPT_JOBS_PER_DAY` | unset (unlimited) | Daily jobs per tenant. Set it only if you need one; above it: `429 QUOTA_EXCEEDED`. |
@@ -273,24 +291,30 @@ The one per-tenant switch that remains is `disabled`, set through
 
 ## What "quantum" means here — read this before you quote us
 
-QOPT runs quantum **algorithms** on **classical simulators**. There is no quantum hardware in this
-deployment, and QOPT makes no claim of a quantum speedup. Every explanation ends with a
-server-appended caveat that cannot be removed by the model or by a client:
+QOPT runs **classical** solvers — heuristics on a CPU or a GPU, and exact classical methods — and, on
+request, one quantum **algorithm** (QAOA) on a **classical simulator**. There is no quantum hardware in
+this deployment, and QOPT makes no claim of a quantum speedup. Every explanation ends with a
+server-appended caveat, built for that job, that cannot be removed by the model or by a client: it
+says the job ran on a classical computer, not on quantum hardware, names only the methods that
+actually ran in it, and names the method that produced the answer shown. For example:
 
-> *"Computed via classical simulation of quantum algorithms (QAOA on Qiskit Aer) and/or simulated
-> annealing — not on quantum hardware. Solutions are audited for feasibility; optimality is certified
-> only where marked."*
+> *"Computed on a classical computer, not on quantum hardware. In this job, simulated annealing (the
+> annealer), a classical heuristic, ran on the CPU against the compiled QUBO; the classical
+> nearest-neighbour + 2-opt baseline and the exact classical reference (Held-Karp) ran on the
+> original model. The answer shown was produced by the classical nearest-neighbour + 2-opt baseline.
+> Solutions are audited for feasibility; optimality is certified only where marked."*
 
 QAOA is offered as **quantum-algorithm readiness validation**, explicit-request-only, capped at 24
-binary variables, and is never chosen by `auto` — it is measurably slower and weaker than the
-annealer at the sizes it can run.
+binary variables on the CPU and 30 on the GPU, and is never chosen by `auto`. On the committed max-cut
+benchmark (`docs/benchmarks/bench_solvers.md`) it was slower than the annealer at every size it ran
+and found a worse cut at 24 and 30 variables (1.0 % and 1.4 % short of the optimum).
 
 The solvers, as `GET /v1/solvers` labels them (`solver_class` names the algorithm's lineage, `device`
 the chip it runs on here; the two are independent):
 
 | Backend | `solver_class` | `device` | What it is | Chosen by `auto`? |
 |---|---|---|---|---|
-| `exact` | classical | cpu | `dimod.ExactSolver`, enumerates every state, n ≤ 18; its ground state is certified by rule (a) | yes, n ≤ 18 |
+| `exact` | classical | cpu | `dimod.ExactSolver`, enumerates every state, n ≤ 18; its answer is certified by the independent enumeration of the original model (rule (b)), which always runs at that size | yes, n ≤ 18 |
 | `annealer` | classical | cpu | `dwave-samplers` simulated annealing; the CPU workhorse | yes, n > 18 |
 | `tabu` | classical | cpu | `dwave-samplers` tabu search; the designated benchmark baseline row | no |
 | `pt` | classical | cuda | parallel tempering (replica exchange, parallel-trial moves), batched on the GPU; the GPU-**classical** row, no quantum lineage | no |
@@ -302,7 +326,8 @@ the chip it runs on here; the two are independent):
 `device` reads `cpu` on a machine without a CUDA card and every such result says so. `pt` exists so
 that the GPU quantum-inspired rows are benchmarked against a classical algorithm on the **same** GPU
 under the same budget, not only against CPU rows; `docs/benchmarks/bench_solvers.md` reports what
-that comparison actually shows, including where `pt` wins. The full position, including what
+that comparison shows on max-cut instances: `pt` tied `sb` and `sqa` up to 100 variables and lost to
+both at 500 and 2 000. The full position, including what
 `certificate` and `gap_vs_baseline` do and do not mean, is in
 [**`docs/QUANTUM_HONESTY.md`**](docs/QUANTUM_HONESTY.md). Read it before putting QOPT in a deck.
 
@@ -320,7 +345,7 @@ that comparison actually shows, including where `pt` wins. The full position, in
 
 ## Known limits
 
-- SQLite and a single process cap throughput at tens of concurrent jobs. Fine for pilots and on-prem;
+- SQLite and a single process cap throughput (an unmeasured estimate: tens of concurrent jobs). Fine for pilots and on-prem;
   the Postgres and external-queue swap seams are documented in `docs/OPERATIONS.md`. No SLA before
   that migration.
 - TSP costs n² binary variables (the one-hot encoding), so `QOPT_MAX_VARS` caps it at √10 000 = 100
@@ -343,7 +368,8 @@ that comparison actually shows, including where `pt` wins. The full position, in
   template's fields bound to your own columns so tested code builds the math, server-side checks
   against your text and table, a restatement you confirm before anything is solved, and every
   requirement left out disclosed on the result), the strict schema, the repair round, the
-  feasibility audit and the dry-run endpoint — but it is a residual risk we state rather than hide.
+  feasibility audit and the dry-run endpoint — but it is a residual risk we state rather than hide,
+  and the LLM route has not been validated: its QA suite (`qa/formulation_suite`) has not been run.
   Templates are the supported product; `generic` is best-effort.
 - Security is pilot-grade by design: a single admin secret, no per-user identity, problem data stored
   in plaintext at rest. Key rotation and retention exist; SSO, RBAC and encryption at rest are a
