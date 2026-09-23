@@ -118,6 +118,19 @@ specific compile.
 | `QOPT_SLACK_MAX_BITS` | `32` | Slack-width ceiling per inequality. |
 | `QOPT_INT_SCALE_CAP` | `1000000000` | Integer-scaling ceiling; past it a constraint compiles unscaled and uncertified, with a warning. |
 
+### Exact classical reference
+
+Every job also solves its model with an exact classical method before compiling (enumeration,
+knapsack dynamic program, Held-Karp, or HiGHS through `scipy.optimize.milp`) and reports it in
+`quality.reference`; see [`QUANTUM_HONESTY.md`](QUANTUM_HONESTY.md#the-exact-classical-reference).
+
+| Variable | Default | Notes |
+|---|---|---|
+| `QOPT_REFERENCE_TIME_LIMIT_S` | `10` | Seconds the reference may spend per job, further capped at 25 % of the job's time limit and 25 % of the time left; the solver gets what remains. `0` switches the reference off: models past the 18-variable enumeration then report `heuristic` again. A reference stopped by this limit is not reproducible run to run, and the result says so in `warnings[]`. |
+| `QOPT_REFERENCE_DP_MAX_CELLS` | `20000000` | Largest knapsack DP table (items × (integer-scaled capacity + 1)), one byte per cell; past it the knapsack goes to HiGHS. `0` disables the DP. |
+| `QOPT_REFERENCE_HELD_KARP_MAX_CITIES` | `12` | Largest tour Held-Karp proves exactly (cost roughly doubles per city; 12 cities take about 10 ms here; at most 16). Past it HiGHS proves (`optimal_milp`) or bounds (`bounded`) the tour. `0` disables Held-Karp. |
+| `QOPT_REFERENCE_MILP_MAX_COLUMNS` | `200000` | Largest HiGHS model (variables plus product and bit columns); past it the reference is `skipped` with the reason. `0` disables HiGHS. |
+
 ### Retention
 
 | Variable | Default | Notes |
@@ -737,6 +750,6 @@ supervisor restart the server.
 | Everything `401`s after a rotation | the old key was revoked in the same transaction | issue the new key to the customer; there is no grace period |
 | A tenant sees `429 QUOTA_EXCEEDED` | you set `QOPT_JOBS_PER_DAY` | it resets at UTC midnight; raise or unset the variable to lift it for everyone |
 | Results carry `"time_limit_s … clamped to 300"` | the request asked for more than `QOPT_MAX_TIME_LIMIT_S` | expected; raise the variable or lower the request |
-| `certificate` is `heuristic` where you expected `optimal` | the model was above the exact threshold, or the compile could not certify separation | check `/artifacts` → `verification`, and read `QUANTUM_HONESTY.md`; this is honesty, not a bug |
+| `certificate` is `heuristic` where you expected `optimal` | no exact reference certified or bounded the answer: `quality.reference.status` / `.reason` say why (skipped for budget or size, error, a time limit with no bound), or the answer is infeasible | read `quality.reference.reason`; give the job more `time_limit_s` (the reference gets 25 % of it) or raise `QOPT_REFERENCE_TIME_LIMIT_S`; see `QUANTUM_HONESTY.md` — this is honesty, not a bug |
 | `500 INTERNAL` with an opaque body | by design — no traces on the wire | take the `X-Request-Id` from the response and grep the server log for the `unhandled_error` line |
 | Logs show only warnings and errors | `QOPT_LOG_LEVEL` is set to `WARNING` (or higher) | set `QOPT_LOG_LEVEL=INFO` and restart; see [Logs](#logs) |

@@ -514,7 +514,7 @@ Auth: `X-API-Key`. Three outcomes.
       "x_0": 1, "x_1": 1, "x_2": 1, "x_3": 0,
       "x_4": 0, "x_5": 0, "x_6": 1, "x_7": 0
     },
-    "source": "solver",                     // solver | repaired_solver | classical_baseline
+    "source": "solver",                     // solver | repaired_solver | classical_baseline | exact_reference
     "feasible": true,
     "violations": [],                       // rows: {label, type, lhs, rhs, slack}
     "repair_applied": false,
@@ -533,14 +533,30 @@ Auth: `X-API-Key`. Three outcomes.
   },
 
   "quality": {
-    "certificate": "optimal",               // optimal | heuristic
+    "certificate": "optimal",               // optimal | optimal_milp | bounded | heuristic
     "baseline_method": "exhaustive",
     "baseline_objective": 2080.0,
+    "baseline_wall_ms": 0,
     "gap_vs_baseline": 0.0,                 // positive = we beat the baseline, in both senses
     "gap_vs_baseline_pct": 0.0,             // present when |baseline_objective| > 1e-9
-    "optimal_objective": 2080.0,            // null unless optimality was independently confirmed
+    "optimal_objective": 2080.0,            // null unless optimality was proven in exact arithmetic
     "baseline_feasible": true,
-    "solver_feasible": true
+    "solver_feasible": true,
+    "reference": {                          // the exact classical reference, solved from the same model
+      "method": "exhaustive",               // exhaustive | knapsack_dp | held_karp | tsp_mtz_milp | milp
+      "status": "proven_optimal",           // proven_optimal | time_limit | infeasible | skipped | error
+      "objective": 2080.0,                  // its answer, in your sense
+      "bound": 2080.0,                      // the best any solution can reach
+      "time_s": 0.0004,
+      "reason": null                        // why, when it did not prove optimality
+    },
+    "gap_vs_exact": 0.0,                    // positive = the returned answer is worse than the reference
+    "gap_vs_exact_pct": 0.0,
+    "optimality_gap_bound": 0.0,            // positive = at most this far from the best possible
+    "optimality_gap_bound_pct": 0.0,
+    "solver_objective": 2080.0,             // the QUBO path's own best feasible answer, before any swap-in
+    "solver_gap_vs_exact": 0.0,             // positive = the QUBO path fell short of the reference
+    "solver_gap_vs_exact_pct": 0.0
   },
 
   "explanation": {
@@ -589,19 +605,26 @@ Reading the result:
   penalty terms. If it is `false`, `violations[]` lists exactly what is broken and the explanation
   opens with a server-authored notice saying so. The job still `succeeded` — a flagged answer is more
   useful than no answer, but it is not a solution.
-- **`quality.certificate`** is `"optimal"` only when optimality was actually proven; see
-  [`QUANTUM_HONESTY.md`](QUANTUM_HONESTY.md) for exactly what proves it. A solver backend's own
-  opinion is never passed through. **`optimal` is only reachable on models of 18 IR variables or
-  fewer** (or, under the second rule, the `exact` backend at 18 compiled binaries with a certified
-  compile). Above that envelope every answer is `heuristic`, `optimal_objective` is `null`, and **no
-  bound on the answer's quality is reported at all** — a five-city TSP is already outside it. See
+- **`quality.certificate`** says what was proven: `"optimal"` — an exact-arithmetic proof (the
+  compiler's separation certificate with the exact solver, or an exact method on your original model:
+  enumeration up to 18 variables, the knapsack dynamic program or Held-Karp above that on an unmodified
+  template model); `"optimal_milp"` — the HiGHS mixed-integer solver proved it, a floating-point proof;
+  `"bounded"` — the exact reference ran out of time but proved `optimality_gap_bound`; `"heuristic"` —
+  nothing certified or bounded the answer. A solver backend's own opinion is never passed through. See
   [the certification envelope](QUANTUM_HONESTY.md#the-certification-envelope--read-this-before-pricing-on-it).
-- **`quality.gap_vs_baseline: 0.0` means "matched the classical baseline", not "optimal".** Read it
+- **`quality.reference`** is the exact classical reference QOPT solves from the same model on every job
+  (`method`, `status`, `objective`, `bound`, `time_s`, `reason`). `gap_vs_exact`, `optimality_gap_bound`
+  and `solver_gap_vs_exact` are **positive when worse**, 0 when equal — the opposite orientation to
+  `gap_vs_baseline`. `solver_objective` is the QUBO path's own best feasible answer, kept visible even
+  when a classical answer is returned. A reference stopped by its time limit can differ on a rerun; the
+  result's `warnings[]` says so. See
+  [`QUANTUM_HONESTY.md`](QUANTUM_HONESTY.md#the-exact-classical-reference).
+- **`quality.gap_vs_baseline: 0.0` means "scored the same as the classical baseline", not "optimal".** Read it
   together with `quality.baseline_method`: with `exhaustive` a zero gap does mean the optimum was
   found (and `certificate` will say so); with any greedy method — `ratio_greedy`,
   `nearest_neighbour_2opt`, `greedy_local_flip`, `score_greedy_swap`, `earliest_feasible_greedy` — it
-  means only that two heuristics agreed, and both may be short of optimal by an unreported amount.
-  `certificate` is the optimality claim; the gap is not.
+  means only that the answer and a heuristic scored the same (the answer may be the heuristic's own).
+  `certificate` is the optimality claim; the gap is not — read `optimality_gap_bound` for a bound.
   See [`QUANTUM_HONESTY.md`](QUANTUM_HONESTY.md#gap_vs_baseline-00-does-not-mean-optimal).
 - **`solution.feasible` covers the model's hard constraints only.** Some templates model a business
   rule as a weighted objective penalty rather than a constraint — notably `scheduling`, whose
@@ -609,7 +632,9 @@ Reading the result:
   rule you stated. Check the template's own KPI (for `scheduling`, `kpis.conflicts == 0`); see
   [`TEMPLATES.md`](TEMPLATES.md#scheduling).
 - **`solution.source`** tells you where the answer came from. `classical_baseline` means the classical
-  baseline was feasible and better, so we returned it instead of the solver sample.
+  baseline was feasible and strictly better (or the solver sample failed the audit), so we returned it
+  instead; `exact_reference` means the exact classical reference was, and its answer is returned while
+  `quality.solver_objective` keeps the QUBO path's own.
 - `solver.params` echoes what was actually used, including diagnostics the backend added.
 - **`formulation.trace` and `formulation.review`** appear only on a job solved from a
   `confirmed_trace` ([an uploaded table under `auto`](#an-uploaded-table-under-auto-formulate-confirm-solve)):
@@ -1519,12 +1544,18 @@ Captured result (abridged):
            "baseline_comparison": {"baseline_objective": 55.0, "solution_objective": 55.0,
                                    "improvement_pct": 0.0}},
   "quality": {"certificate": "optimal", "baseline_method": "exhaustive",
-              "baseline_objective": 55.0, "gap_vs_baseline": 0.0, "gap_vs_baseline_pct": 0.0,
-              "optimal_objective": 55.0, "baseline_feasible": true, "solver_feasible": true},
+              "baseline_objective": 55.0, "baseline_wall_ms": 0, "gap_vs_baseline": 0.0,
+              "gap_vs_baseline_pct": 0.0, "optimal_objective": 55.0, "baseline_feasible": true,
+              "solver_feasible": true,
+              "reference": {"method": "exhaustive", "status": "proven_optimal", "objective": 55.0,
+                            "bound": 55.0, "time_s": 0.0003, "reason": null},
+              "gap_vs_exact": 0.0, "gap_vs_exact_pct": 0.0, "optimality_gap_bound": 0.0,
+              "optimality_gap_bound_pct": 0.0, "solver_objective": 55.0, "solver_gap_vs_exact": 0.0,
+              "solver_gap_vs_exact_pct": 0.0},
   "solver": {"backend": "exact", "solver_class": "classical", "device": "cpu", "gpu_name": null,
              "gpu_queue_wait_ms": null, "exclusive_gpu": false, "n_binary_vars": 6,
-             "best_energy": -0.87060546875, "wall_ms": 1, "mode": "simulated"},
-  "warnings": []
+             "best_energy": -0.87060546875, "wall_ms": 0, "mode": "simulated"},
+  "warnings": ["The model was built from the supplied data; problem_text was used only to confirm the optimization direction. …"]
 }
 ```
 
@@ -1587,7 +1618,8 @@ domain decoders, KPIs and repair heuristics that `generic` cannot have.
 
 A model whose constraints contradict each other does not fail. It **succeeds**, flagged, with the
 violations listed and a server-authored notice at the head of the explanation. Captured from a
-`generic` model asserting both `x1 + x2 ≥ 2` and `x1 + x2 ≤ 1`:
+`generic` model that maximizes `x1 + x2` subject to both `x1 + x2 ≥ 2` (`at_least_two`) and
+`x1 + x2 ≤ 1` (`at_most_one`), seed 42:
 
 ```json
 {
@@ -1605,9 +1637,17 @@ violations listed and a server-authored notice at the head of the explanation. C
                     "message": "sample 0: repair rejected (1 -> 1 violation(s))"}]
   },
   "quality": {"certificate": "heuristic", "baseline_method": "exhaustive",
-              "baseline_objective": null, "gap_vs_baseline": null, "gap_vs_baseline_pct": null,
-              "optimal_objective": null, "baseline_feasible": false, "solver_feasible": false},
+              "baseline_objective": null, "baseline_wall_ms": 0, "gap_vs_baseline": null,
+              "gap_vs_baseline_pct": null, "optimal_objective": null, "baseline_feasible": false,
+              "solver_feasible": false,
+              "reference": {"method": "exhaustive", "status": "infeasible", "objective": null,
+                            "bound": null, "time_s": 0.0001,
+                            "reason": "exhaustive enumeration found no assignment that satisfies every constraint"},
+              "gap_vs_exact": null, "gap_vs_exact_pct": null, "optimality_gap_bound": null,
+              "optimality_gap_bound_pct": null, "solver_objective": null, "solver_gap_vs_exact": null,
+              "solver_gap_vs_exact_pct": null},
   "warnings": [
+    "The model was built from the supplied data; problem_text was used only to confirm the optimization direction. …",
     "no assignment satisfies every constraint (proven by exhaustive enumeration of the model); every solution will be flagged infeasible.",
     "no solver sample passed the feasibility audit and none could be repaired; the least-violating sample is returned with 1 violation(s)",
     "exhaustive enumeration of the original model found no assignment that satisfies every constraint: the stated constraints are contradictory",

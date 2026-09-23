@@ -223,8 +223,10 @@ big to enumerate; whether it, `tabu` or `sb` finds the better energy for a given
 what the benchmark table shows for this hardware. Its restarts are sized to the model and to the remaining time
 budget — and to whether the model has penalized constraints, because big-M penalty landscapes freeze
 single-flip moves and constrained problems need far more restarts (a measured case: 300 reads missed
-a 20-variable constrained optimum that 2000 reads found in 0.72 s). Its certificate is `heuristic`,
-and QOPT tells you the truth about that rather than dressing a good answer up as a proven one.
+a 20-variable constrained optimum that 2000 reads found in 0.72 s). The annealer's own answer carries
+no proof — its hint is `heuristic` — and QOPT tells you the truth about that rather than dressing a
+good answer up as a proven one: whether the result is certified is decided by the exact classical
+reference, which proves or bounds it independently of the solver.
 
 **`qaoa` — never for the answer.** Use it when the question is "can this run as a quantum algorithm",
 not "what is the best schedule". Up to 24 variables on the CPU and 30 on the GPU (always subject to
@@ -246,43 +248,63 @@ annealer beat `sb` at 500 — so pick from the table, not from the name.
 
 ## What `certificate` means
 
-`quality.certificate` is `"optimal"` or `"heuristic"`, and `"optimal"` is a claim QOPT will only make
-when it has been proven. It is emitted only when **one** of these holds:
+`quality.certificate` takes one of four values, and each is a claim QOPT makes only when it holds:
 
-- **(a)** every constraint carries a separation certificate from the compiler **and** the model-level
-  verification flag holds **and** the exact solver's ground state passed the feasibility audit against
-  your original constraints; or
-- **(b)** an independent enumeration **in the original model's space** — original variables, original
-  constraints checked directly, no slack bits, no penalty terms — confirms that the returned objective
-  equals the true optimum. This runs whenever the model has at most `QOPT_EXACT_MAX_VARS` (18)
-  variables, and it is deliberately independent of the compile: if the compiler were wrong, this check
-  would disagree with it.
+| `certificate` | What proved it | Arithmetic |
+|---|---|---|
+| `optimal` | **(a)** every constraint carries a separation certificate from the compiler, the model-level verification flag holds, and the exact solver's ground state passed the feasibility audit against your original constraints; or **(b)** an independent exact method **in the original model's space** proved that the returned objective equals the true optimum: the enumeration of every assignment (up to `QOPT_EXACT_MAX_VARS`, 18 variables), or, above that, the exact reference's knapsack dynamic program or Held-Karp tour algorithm on an unmodified template model | exact (rational) |
+| `optimal_milp` | the exact reference's HiGHS mixed-integer solver proved the returned objective optimal: HiGHS's answer passed the feasibility audit, its objective recomputed exactly equals the returned one, and HiGHS's own lower bound, rounded up on the objective's integer grid, reaches it | **floating point**: HiGHS's proof, not an exact one |
+| `bounded` | the exact reference stopped at its time limit but left a proven bound: the answer is at most `optimality_gap_bound` from the best possible | floating point (HiGHS's bound) |
+| `heuristic` | nothing certified or bounded the returned answer: no reference could run (budget, size, switched off), it failed or was voided, or the answer itself is infeasible | none |
 
-Everything else is `"heuristic"`.
+The exact methods of rule (b), and the whole exact reference, work **on the original model** —
+original variables, original constraints checked directly, no slack bits, no penalty terms — and never
+read the compiled QUBO: if the compiler were wrong, they would disagree with it.
 
 ### The certification envelope — read this before pricing on it
 
-**`optimal` is only reachable on small models, and the ceiling is far below the size guard.** Rule
-(b) runs only when your model has **18 or fewer IR variables** (`QOPT_EXACT_MAX_VARS`); rule (a)
-needs the `exact` backend, which itself caps at 18 **compiled** binaries. Above that, no certificate
-is available at any price — and there is no price, because there is nothing to buy: `QOPT_MAX_VARS`
-(10 000 by default) is a cap on what QOPT will *solve*, not on what it will *certify*, and no plan
-raises the certification ceiling because no plan exists.
+Before v1.3, `optimal` stopped at 18 IR variables and above that no bound was reported at all (the
+external audit's condition 5). Every job now also runs the exact classical reference, so the envelope
+is set by what that reference can finish within its budget — `min(QOPT_REFERENCE_TIME_LIMIT_S, 25 % of
+the job's time limit, 25 % of the time left)`, which is 10 s on a default 60 s job:
 
-Measured on this deployment:
+- **Exact-arithmetic proofs (`optimal`) above 18 variables** exist for two unmodified template
+  models: the knapsack (dynamic programming, while items × integer-scaled capacity stays within
+  `QOPT_REFERENCE_DP_MAX_CELLS`, 20 million) and the tour up to `QOPT_REFERENCE_HELD_KARP_MAX_CITIES`
+  (12) cities (Held-Karp). A template model with an added side constraint or bonus is no longer the
+  template's model, so it goes to HiGHS instead.
+- **Floating-point proofs (`optimal_milp`)** cover any other model HiGHS solves to optimality within
+  the budget.
+- **A proven bound (`bounded`)** is what is left when HiGHS runs out of time first.
+- **`heuristic`** remains wherever no reference certifies or bounds the answer.
 
-| Instance | IR vars | compiled binaries | certificate | why |
+Measured on this deployment (default settings, seed 42):
+
+| Instance | IR vars | compiled binaries | exact reference | certificate |
 |---|---|---|---|---|
-| max-cut, 6 nodes, via QAOA | 6 | 6 | `optimal` | rule (b): enumeration confirmed it |
-| knapsack, 8 items | 8 | 15 | `optimal` | rule (b) |
-| **TSP, 5 cities** | **25** | **25** | **`heuristic`** | both rules out of range |
-| **knapsack, 24 items** | **24** | **33** | **`heuristic`** | both rules out of range |
+| knapsack, 8 items (demo data) | 8 | 15 | enumeration, 0.4 ms | `optimal` |
+| TSP, 5 cities (catalog example) | 25 | 25 | Held-Karp, 0.6 ms | `optimal` |
+| knapsack, 24 items (5 seeds) | 24 | 31 | dynamic program, 0.5 ms | `optimal` |
+| TSP, 12 cities (5 seeds) | 144 | 144 | Held-Karp, 12–55 ms | `optimal` |
+| TSP, 12 cities, Held-Karp switched off | 144 | 144 | HiGHS on an MTZ tour model, 12–152 ms | `optimal_milp` |
+| scheduling, 10 tasks × 6 slots | 39 | 39 | HiGHS, 3 ms | `optimal_milp` |
+| max-cut, 30 nodes | 30 | 30 | HiGHS, 0.57 s | `optimal_milp` |
+| max-cut, 100 nodes, dense | 100 | 100 | HiGHS, stopped at its 10 s limit | `bounded` |
 
-The 5-city TSP is the sharpest illustration: QOPT returned **955**, and an independent brute force
-over all 4! tours confirms 955 **is** the true optimum — yet the result says `certificate:
-"heuristic"` and `optimal_objective: null`. That is the system under-claiming rather than
-over-claiming, which is the direction you want, but it means **a five-stop delivery route is already
-past the certification envelope.**
+The five-city tour shows the change most plainly: it returns 955, which Held-Karp proves optimal, so
+the result now says `optimal` where it used to say `heuristic`.
+
+**The bound can be loose, and the reference's own answer can be worse than yours.** On the dense
+100-node max-cut above, HiGHS stopped at its 10 s limit holding 6982 while the QUBO path's own answer
+was 7583, and HiGHS's proven upper bound was 12537: the returned 7583 is `bounded`, at most 4954
+(39.5 %) short of the best possible. That is true and weak — linearising products of binaries
+(McCormick) gives loose bounds on dense quadratic objectives. `bounded` means "no worse than this",
+never "close".
+
+**A bounded result can differ on a rerun.** A HiGHS run stopped by the clock depends on machine speed:
+another run can stop with a different incumbent or bound and, because a strictly better incumbent is
+swapped in, can even return a different answer. Such results carry a warning saying so. Wherever the
+reference finished, the result is reproducible under its seed like every other.
 
 A second ceiling sits under rule (a) specifically. On ordinary **two-decimal** business data, the
 integer scaling needed to keep the penalty maths exact inflates the energy scale until the compiled
@@ -300,34 +322,30 @@ decimal data, **rule (a) stops being available at roughly 28 compiled binaries.*
 unaffected — it enumerates the original model, not the compiled artifact — which is why the 16-item
 instance above still reported `optimal`: it has 16 IR variables, inside rule (b)'s range.
 
-**Above the envelope, no quality bound is reported at all.** `optimal_objective` is `null` and
-nothing in the payload tells you how far from optimal the answer might be. A worked case, captured
-here: a 24-item knapsack (33 compiled binaries) returned **4724.0** against a true optimum of **4754**
-computed by an independent dynamic program — **0.63 % short** — correctly labelled `heuristic`, with
-`optimal_objective: null` and `gap_vs_baseline: 0.0`. Nothing was misreported. But nothing bounded the
-error either, and the next section is about the field that looks as though it does.
-
 Two properties are worth knowing:
 
 **A solver's own opinion is never passed through.** Backends report a `certificate_hint`; the exact
 solver says `"optimal"`; the annealer, tabu, simulated bifurcation, simulated quantum annealing and QAOA say `"heuristic"`. QOPT
 reads none of them. The audit forged an `"optimal"` hint from the annealer, from QAOA, and from an
 invented hardware backend, on a correctly certified compile — every one came back `"heuristic"`.
+Today such a job can still come back `optimal` or `optimal_milp`, but only because the exact reference
+proved it on the original model — never because of the hint.
 
 **The model-level bar is deliberately stricter than the per-constraint one.** In `/artifacts`,
 `verification.separation_certified` is true only when every constraint is certified *and* the compiled
 float artifact was proven able to resolve the objective *and* the model was not proven infeasible. The
 plain AND over the per-constraint flags is reported separately as `constraints_certified`. A model can
-therefore show `constraints_certified: true` and still come back `heuristic`, with a warning saying
-so — for instance when an objective coefficient genuinely carries more decimals than the snapping
+therefore show `constraints_certified: true` and still fail rule (a), with a warning saying so — for instance when an objective coefficient genuinely carries more decimals than the snapping
 grid (the warning names the coefficient, the value sent and the decimal places it needs, and says the
 cause is precision rather than size). Float representation noise is not such a case:
 `4.2700000000000005` is read as 4.27, because every float is re-read at the 15 significant digits
 binary64 carries faithfully before snapping is judged. That is the system declining to claim an
-optimality it cannot prove, which is the behaviour you want.
+optimality it cannot prove from the compiled model, which is the behaviour you want; the exact
+reference may still prove it independently, from the original one.
 
-`quality.optimal_objective` is populated only when optimality was actually established; otherwise it
-is `null`. Do not read `null` as zero.
+`quality.optimal_objective` is populated only when optimality was proven in exact arithmetic (rule (a)
+or (b)); a HiGHS optimum is reported in `quality.reference.objective` instead. Do not read `null` as
+zero.
 
 ## What `gap_vs_baseline` means
 
@@ -357,26 +375,20 @@ Whether a zero gap is good news depends entirely on `baseline_method`:
 | `exhaustive` | the enumeration and the solver agree, and the enumeration proved the optimum | yes — and `certificate` will say `optimal` and `optimal_objective` will be populated |
 | `ratio_greedy`, `nearest_neighbour_2opt`, `greedy_local_flip`, `score_greedy_swap`, `earliest_feasible_greedy` | the answer matched a **greedy heuristic**. Both may be short of optimal, by an unreported amount | **unknown** |
 
-The worked case from the section above makes it concrete. A 24-item knapsack returned
-`gap_vs_baseline: 0.0` and `gap_vs_baseline_pct: 0.0` — while sitting **0.63 % below** the true
-optimum, which an independent dynamic program found at 4754 against QOPT's 4724. The gap was zero
-because `baseline_method` was `ratio_greedy` and the greedy answer *was* the returned answer
-(`source: "classical_baseline"`). Every field was correct. A reader who took `gap: 0` as a quality
-guarantee would still have been wrong.
+Measured on this repository before the exact reference existed: the 24-item knapsack at seed 42 (one
+of the published goldens) returned 1021 with `gap_vs_baseline: 0.0` — because the ratio-greedy
+baseline's answer *was* the returned answer (`source: "classical_baseline"`) — while the true optimum
+is 1033: 1.2 % short, with every field correct. The same job now returns 1033, from the exact
+reference.
 
-**The rule: `certificate` is the optimality claim; `gap_vs_baseline` is not.** If `certificate` is
-`heuristic` and `optimal_objective` is `null`, then *no bound on the answer's quality is being
-reported*, whatever the gap says. Check `certificate` first, `baseline_method` second, and treat the
-gap as a comparison, never as a guarantee.
+**The rule: `certificate` is the optimality claim; `gap_vs_baseline` is not.** Check `certificate`
+first, then `quality.reference` and `optimality_gap_bound` for how far from optimal the answer can be,
+and treat the baseline gap as a comparison, never as a guarantee.
 
 What the gap is **not**, more generally: not a comparison against a commercial solver, not a benchmark
 against Gurobi or CPLEX, and above all **not evidence of a quantum advantage**. It compares QOPT's
 answer against a simple classical method on the same model. Read it as a sanity check — "did the
 pipeline do at least as well as the obvious approach" — and nothing more.
-
-If you need a real bound above the certification envelope, the honest options today are to bring your
-own reference solve (as the case above did with a dynamic program), or to keep the model inside the
-18-variable envelope where the enumeration certifies it.
 
 Two honest details:
 
@@ -384,11 +396,59 @@ Two honest details:
   and strictly better (or the solver's answer is infeasible and the baseline is not), the baseline
   becomes the returned solution, `solution.source` is set to `"classical_baseline"`, and the
   explanation says so. QOPT would rather hand you the better classical answer, labelled, than defend
-  a worse "quantum" one.
+  a worse "quantum" one. The exact classical reference can win the same way; see the next section.
 - **The baseline is gated by the same audit as everything else.** A baseline that violates your
   constraints is discarded with a warning, never swapped in. `quality.baseline_feasible` tells you
   what happened; when it is `false`, `baseline_objective` and `gap_vs_baseline` are `null` rather than
   a misleading number.
+
+## The exact classical reference
+
+Every job also solves its model — the same IR the compiler receives, never the compiled QUBO — with an
+exact classical method, before compiling: the enumeration when the model is small enough, the knapsack
+dynamic program or Held-Karp on an unmodified template model, otherwise HiGHS on a mixed-integer
+linear model built from yours (products of variables linearised exactly, bounded integers on the grid
+their encoding uses). It reports:
+
+```
+reference = {method, status, objective, bound, time_s, reason}
+  method     exhaustive | knapsack_dp | held_karp | tsp_mtz_milp | milp
+  status     proven_optimal | time_limit | infeasible | skipped | error
+  objective  the reference's answer; bound = the best any solution can reach (both in your sense)
+gap_vs_exact, gap_vs_exact_pct                   returned answer vs the reference objective
+optimality_gap_bound, optimality_gap_bound_pct   returned answer vs the proven bound
+solver_objective                                 the QUBO path's own best feasible answer, before any swap-in
+solver_gap_vs_exact, solver_gap_vs_exact_pct     that answer vs the reference objective
+```
+
+Every exact-reference gap reads the same way in both senses: **0 = equal, positive = worse by that
+amount** — the opposite orientation to `gap_vs_baseline`, whose positive means "beat the baseline".
+With a proven reference `optimality_gap_bound` equals `gap_vs_exact`; with a time-limited one it is the
+guaranteed worst case.
+
+Every reference answer is re-checked in exact arithmetic — values in their domains, every original
+constraint, the objective recomputed from your model — before it is used or reported, and a failing
+one is discarded with a warning. An audited answer that contradicts the reference (better than its
+"proven" optimum, feasible although it said infeasible, below its bound) voids it, again with a
+warning. The reference never fails a job; the solver gets the time that is left after it.
+
+**When the reference is better, you get its answer:** `solution.source: "exact_reference"`, a warning
+and a sentence in the explanation — like the classical baseline swap-in, and the explanation never
+says an answer "matches" a method it was copied from (audit finding H-16).
+
+### QUBO path vs exact
+
+`solver_objective` keeps the QUBO path's own result visible whatever is returned. On the ten published
+goldens (`scripts/reference_goldens.py`, seed 42, default settings):
+
+| Instances | exact reference | QUBO path's own answer vs the optimum | returned |
+|---|---|---|---|
+| TSP, 12 cities, seeds 42–46 | Held-Karp, 12–55 ms | 4.2 % to 35.6 % longer | the optimum: the nearest-neighbour + 2-opt baseline already reached it |
+| knapsack, 24 items, seeds 42–46 | dynamic program, 0.5 ms | 5.4 % to 9.6 % less value | the optimum, from the exact reference |
+
+The QUBO path did not reach the optimum on any of the ten; the exact classical methods found it in
+milliseconds. That is the measurement, reported as measured: at these sizes an exact classical method
+is the right tool, and QOPT hands you its answer while showing you what the QUBO path found.
 
 ## Feasibility is a separate claim, and a stronger one
 
@@ -438,13 +498,14 @@ To be said plainly, because these are the sentences that get people in trouble:
    it samples classically — and parallel tempering (pt) has no quantum lineage at all, GPU or not.
 5. **We do not claim optimality unless we proved it.** `heuristic` means "we do not know", not "close
    enough".
-6. **We do not claim optimality is available at scale.** The `optimal` certificate lives inside an
-   18-variable envelope (and, for rule (a) on decimal data, roughly 28 compiled binaries). Above it
-   answers are `heuristic` with **no quality bound reported at all** — a five-city TSP is already
-   outside it.
+6. **We do not claim exact-arithmetic optimality at every size.** Above 18 variables, `optimal` comes
+   only from the knapsack dynamic program or Held-Karp on an unmodified template model (rule (a) on
+   the compiled model aside); `optimal_milp` is HiGHS's floating-point proof; `bounded` is a proven
+   gap, not optimality, and can be loose; where no reference finishes or runs, the answer is
+   `heuristic` with no bound.
 7. **We do not claim `gap_vs_baseline` is a benchmark or a bound.** It is a comparison against a
-   simple classical method on the same model, and `0.0` means "matched the baseline", never
-   "optimal".
+   simple classical method on the same model, and `0.0` means "scored the same as the baseline",
+   never "optimal". Where a bound exists it is `optimality_gap_bound`.
 8. **We do not claim the LLM's formulation is guaranteed correct.** A model can be valid and
    semantically wrong. The formulation engine (FORMULATOR_V4) reads only an uploaded table and the
    customer's words, and is built so that a wrong reading shows before anything is solved: every
@@ -467,7 +528,11 @@ To be said plainly, because these are the sentences that get people in trouble:
     benchmark tables report what was measured, with the classical tabu baseline beside every GPU row
     and the gap to the optimum where it is known; a size where tabu wins is reported as such.
 11. **We do not claim bit-identical results across different GPU models.** Same seed, same GPU
-    model, same torch build — yes; across models, no promise.
+    model, same torch build — yes; across models, no promise. Nor across reruns of a job whose exact
+    reference stopped at its time limit: that result depends on machine speed, and says so.
+12. **We do not claim the QUBO path is competitive with exact classical methods.** On the published
+    goldens it never reached the optimum the exact reference found in milliseconds; `solver_objective`
+    and `solver_gap_vs_exact` show by how much, on every result.
 
 ## What we do claim, and can show
 
@@ -476,8 +541,12 @@ To be said plainly, because these are the sentences that get people in trouble:
 - Every answer was audited against your original constraints and, if infeasible, said so loudly.
 - Every answer was measured against a classical baseline, and if the baseline was better you got the
   baseline.
-- Optimality is asserted only where it was proven, by a check independent of the compiler.
-- Runs are seeded and reproducible.
+- Every answer was also compared with an exact classical reference computed from the same model; where
+  that reference was better you got its answer, with the QUBO path's own result shown beside it.
+- Optimality is asserted only where it was proven, by a check independent of the compiler — in exact
+  arithmetic for `optimal`, by HiGHS in floating point for `optimal_milp`.
+- Runs are seeded and reproducible, except where the exact reference stopped at its time limit, which
+  the result states.
 - The exact model that was solved is returned to you in `formulation.ir`, and on pro and up
   `GET /v1/jobs/{id}/artifacts` hands you the compiled QUBO summary, the penalty weights with
   per-constraint certificates, the variable map and the raw samples — enough to re-audit every claim

@@ -111,11 +111,13 @@ going from `cities[i]` to `cities[j]`.
 Six Malaysian cities, `seed: 42`, offline. `python scripts\demo.py` printed:
 
 ```
-== tsp  (job 599d2401, succeeded, 6.5s)
+== tsp  (job e8fa45ee, succeeded, 2.1s)
    tour: Kuala Lumpur -> Melaka -> Johor Bahru -> Kuantan -> George Town -> Ipoh
    objective: 1570   feasible: True   source: solver
-   solver: annealer (36 binary vars, 5948 ms, mode simulated)
-   baseline: nearest_neighbour_2opt = 1570   gap vs baseline: 0   certificate: heuristic
+   solver: annealer (36 binary vars, 1827 ms, mode simulated)
+   baseline: nearest_neighbour_2opt = 1570   gap vs baseline: 0   certificate: optimal
+   exact reference: 1570 (held_karp, proven_optimal)   QUBO path: 1570
+   warnings: 1
 ```
 
 From the result body:
@@ -139,10 +141,16 @@ From the result body:
            "shortest_leg": 145.0, "average_leg": 261.666667, "valid_tour": true,
            "baseline_comparison": {"baseline_objective": 1570.0, "solution_objective": 1570.0,
                                    "improvement_pct": 0.0}},
-  "quality": {"certificate": "heuristic", "baseline_method": "nearest_neighbour_2opt",
-              "baseline_objective": 1570.0, "gap_vs_baseline": 0.0, "gap_vs_baseline_pct": 0.0,
-              "optimal_objective": null, "baseline_feasible": true, "solver_feasible": true},
-  "solver": {"backend": "annealer", "n_binary_vars": 36, "wall_ms": 4245, "mode": "simulated"}
+  "quality": {"certificate": "optimal", "baseline_method": "nearest_neighbour_2opt",
+              "baseline_objective": 1570.0, "baseline_wall_ms": 1, "gap_vs_baseline": 0.0,
+              "gap_vs_baseline_pct": 0.0, "optimal_objective": 1570.0, "baseline_feasible": true,
+              "solver_feasible": true,
+              "reference": {"method": "held_karp", "status": "proven_optimal", "objective": 1570.0,
+                            "bound": 1570.0, "time_s": 0.0008, "reason": null},
+              "gap_vs_exact": 0.0, "gap_vs_exact_pct": 0.0, "optimality_gap_bound": 0.0,
+              "optimality_gap_bound_pct": 0.0, "solver_objective": 1570.0,
+              "solver_gap_vs_exact": 0.0, "solver_gap_vs_exact_pct": 0.0},
+  "solver": {"backend": "annealer", "n_binary_vars": 36, "wall_ms": 1711, "mode": "simulated"}
 }
 ```
 
@@ -150,13 +158,16 @@ Explanation text, as returned:
 
 > Recommended route: Kuala Lumpur -> Melaka -> Johor Bahru -> Kuantan -> George Town -> Ipoh -> Kuala
 > Lumpur. The closed tour visits 6 locations with a total distance of 1570 in the units of the distance
-> matrix. The longest single leg is 520 and the average leg is 261.67. This result is a heuristic
-> solution: it passed the feasibility audit, but optimality is not certified. A classical baseline
-> heuristic scored 1570 on the same objective. The returned solution matches the classical baseline.
+> matrix. The longest single leg is 520 and the average leg is 261.67. This result passed the feasibility
+> audit and is certified optimal for the stated model: no better solution exists under these
+> constraints. A classical baseline heuristic scored 1570 on the same objective. The returned solution
+> matches the classical baseline. The certified optimal objective value is 1570.
 
-`certificate: "heuristic"` here is the honest answer: 36 binary variables is above the 18-variable
-exact-enumeration threshold, so nothing proved this tour is the shortest — only that it is feasible
-and ties the nearest-neighbour + 2-opt baseline.
+`certificate: "optimal"` here comes from the exact classical reference, not from the solver: 36 binary
+variables is above the 18-variable enumeration threshold, but Held-Karp solved this six-city model in
+under a millisecond and proved 1570 is the shortest closed tour, and the annealer's own answer reached
+it (`solver_objective: 1570.0`, `solver_gap_vs_exact: 0.0`). Before the exact reference existed, the
+same result said `heuristic`.
 
 ### Limits and behaviour
 
@@ -224,11 +235,13 @@ shortlist under one hard constraint. **Where it does not:** multiple simultaneou
 Eight shipments against 100 kg, `seed: 42`, offline:
 
 ```
-== knapsack  (job 6c7776d1, succeeded, 0.0s)
+== knapsack  (job 34153cfd, succeeded, 0.0s)
    selected: Electronic components, Frozen durian, Palm oil samples, Edible bird nest
    objective: 2080   feasible: True   source: solver
-   solver: exact (15 binary vars, 65 ms, mode simulated)
+   solver: exact (15 binary vars, 16 ms, mode simulated)
    baseline: exhaustive = 2080   gap vs baseline: 0   certificate: optimal
+   exact reference: 2080 (exhaustive, proven_optimal)   QUBO path: 2080
+   warnings: 1
 ```
 
 ```json
@@ -247,9 +260,15 @@ Eight shipments against 100 kg, `seed: 42`, offline:
            "baseline_comparison": {"baseline_objective": 2080.0, "solution_objective": 2080.0,
                                    "improvement_pct": 0.0}},
   "quality": {"certificate": "optimal", "baseline_method": "exhaustive",
-              "baseline_objective": 2080.0, "gap_vs_baseline": 0.0, "gap_vs_baseline_pct": 0.0,
-              "optimal_objective": 2080.0, "baseline_feasible": true, "solver_feasible": true},
-  "solver": {"backend": "exact", "n_binary_vars": 15, "wall_ms": 128, "mode": "simulated"}
+              "baseline_objective": 2080.0, "baseline_wall_ms": 0, "gap_vs_baseline": 0.0,
+              "gap_vs_baseline_pct": 0.0, "optimal_objective": 2080.0, "baseline_feasible": true,
+              "solver_feasible": true,
+              "reference": {"method": "exhaustive", "status": "proven_optimal", "objective": 2080.0,
+                            "bound": 2080.0, "time_s": 0.0004, "reason": null},
+              "gap_vs_exact": 0.0, "gap_vs_exact_pct": 0.0, "optimality_gap_bound": 0.0,
+              "optimality_gap_bound_pct": 0.0, "solver_objective": 2080.0,
+              "solver_gap_vs_exact": 0.0, "solver_gap_vs_exact_pct": 0.0},
+  "solver": {"backend": "exact", "n_binary_vars": 15, "wall_ms": 13, "mode": "simulated"}
 }
 ```
 
@@ -334,11 +353,13 @@ it. Edges are undirected and each cut edge counts once; self-loops are ignored.
 Eight Johor network sites, 13 links, `seed: 42`, offline:
 
 ```
-== maxcut  (job 0531d174, succeeded, 0.0s)
+== maxcut  (job 757fa255, succeeded, 0.0s)
    side_a: Gelang Patah, Senai, Tebrau, Kota Tinggi; side_b: Skudai, Kulai, Pasir Gudang, Ulu Tiram
    objective: 75   feasible: True   source: solver
-   solver: exact (8 binary vars, 1 ms, mode simulated)
+   solver: exact (8 binary vars, 0 ms, mode simulated)
    baseline: exhaustive = 75   gap vs baseline: 0   certificate: optimal
+   exact reference: 75 (exhaustive, proven_optimal)   QUBO path: 75
+   warnings: 1
 ```
 
 ```json
@@ -362,9 +383,15 @@ Eight Johor network sites, 13 links, `seed: 42`, offline:
            "baseline_comparison": {"baseline_objective": 75.0, "solution_objective": 75.0,
                                    "improvement_pct": 0.0}},
   "quality": {"certificate": "optimal", "baseline_method": "exhaustive",
-              "baseline_objective": 75.0, "gap_vs_baseline": 0.0, "gap_vs_baseline_pct": 0.0,
-              "optimal_objective": 75.0, "baseline_feasible": true, "solver_feasible": true},
-  "solver": {"backend": "exact", "n_binary_vars": 8, "wall_ms": 1, "mode": "simulated"}
+              "baseline_objective": 75.0, "baseline_wall_ms": 0, "gap_vs_baseline": 0.0,
+              "gap_vs_baseline_pct": 0.0, "optimal_objective": 75.0, "baseline_feasible": true,
+              "solver_feasible": true,
+              "reference": {"method": "exhaustive", "status": "proven_optimal", "objective": 75.0,
+                            "bound": 75.0, "time_s": 0.0002, "reason": null},
+              "gap_vs_exact": 0.0, "gap_vs_exact_pct": 0.0, "optimality_gap_bound": 0.0,
+              "optimality_gap_bound_pct": 0.0, "solver_objective": 75.0,
+              "solver_gap_vs_exact": 0.0, "solver_gap_vs_exact_pct": 0.0},
+  "solver": {"backend": "exact", "n_binary_vars": 8, "wall_ms": 0, "mode": "simulated"}
 }
 ```
 
@@ -452,11 +479,13 @@ much* of each.
 Eight funds, `budget_k: 3`, `risk_aversion: 0.5`, `seed: 42`, offline:
 
 ```
-== portfolio  (job 96ec7766, succeeded, 0.0s)
+== portfolio  (job d1ec1111, succeeded, 0.0s)
    holdings: Klang Valley REIT, Borneo Plantation Trust, Malaysian Government Bond Fund
    objective: 0.1396   feasible: True   source: solver
-   solver: exact (8 binary vars, 2 ms, mode simulated)
+   solver: exact (8 binary vars, 0 ms, mode simulated)
    baseline: exhaustive = 0.1396   gap vs baseline: 0   certificate: optimal
+   exact reference: 0.1396 (exhaustive, proven_optimal)   QUBO path: 0.1396
+   warnings: 1
 ```
 
 ```json
@@ -475,9 +504,15 @@ Eight funds, `budget_k: 3`, `risk_aversion: 0.5`, `seed: 42`, offline:
            "baseline_comparison": {"baseline_objective": 0.13955, "solution_objective": 0.13955,
                                    "improvement_pct": 0.0}},
   "quality": {"certificate": "optimal", "baseline_method": "exhaustive",
-              "baseline_objective": 0.13955, "gap_vs_baseline": 0.0, "gap_vs_baseline_pct": 0.0,
-              "optimal_objective": 0.13955, "baseline_feasible": true, "solver_feasible": true},
-  "solver": {"backend": "exact", "n_binary_vars": 8, "wall_ms": 1, "mode": "simulated"}
+              "baseline_objective": 0.13955, "baseline_wall_ms": 0, "gap_vs_baseline": 0.0,
+              "gap_vs_baseline_pct": 0.0, "optimal_objective": 0.13955, "baseline_feasible": true,
+              "solver_feasible": true,
+              "reference": {"method": "exhaustive", "status": "proven_optimal", "objective": 0.13955,
+                            "bound": 0.13955, "time_s": 0.0005, "reason": null},
+              "gap_vs_exact": 0.0, "gap_vs_exact_pct": 0.0, "optimality_gap_bound": 0.0,
+              "optimality_gap_bound_pct": 0.0, "solver_objective": 0.13955,
+              "solver_gap_vs_exact": 0.0, "solver_gap_vs_exact_pct": 0.0},
+  "solver": {"backend": "exact", "n_binary_vars": 8, "wall_ms": 0, "mode": "simulated"}
 }
 ```
 
@@ -499,7 +534,7 @@ reporting boundary, so `gap_vs_baseline > 0` still means "we beat the baseline".
 | Sense | maximize |
 | Decode shape | `selection` — holdings, return, variance, risk-adjusted score |
 | Repair | flip the cheapest bits toward exactly k holdings |
-| Known stressor | badly scaled covariances stretch the coefficient dynamic range; above 1e6 the result carries a precision warning and the certificate may drop to `heuristic` |
+| Known stressor | badly scaled covariances stretch the coefficient dynamic range; above 1e6 the result carries a precision warning and the compiled model's own certification (rule (a)) may lapse; the exact classical reference can still certify or bound the result |
 
 ---
 
@@ -608,12 +643,13 @@ model pays a heavy penalty to honour, not a hard constraint (see the box above).
 Six port activities, 4 slots, 5 conflict pairs, `seed: 42`, offline:
 
 ```
-== scheduling  (job 02c31ab3, succeeded, 0.0s)
-   assignment: Container inspection->0, Customs documentation->1, Crane maintenance->1,
-               Reefer plug-in->0, Yard restacking->2, Gate audit->0
+== scheduling  (job eaec86b6, succeeded, 0.0s)
+   assignment: Container inspection->0, Customs documentation->1, Crane maintenance->1, Reefer plug-in->0, Yard restacking->2, Gate audit->0
    objective: 4   feasible: True   source: solver
-   solver: exact (16 binary vars, 176 ms, mode simulated)
+   solver: exact (16 binary vars, 26 ms, mode simulated)
    baseline: exhaustive = 4   gap vs baseline: 0   certificate: optimal
+   exact reference: 4 (exhaustive, proven_optimal)   QUBO path: 4
+   warnings: 1
 ```
 
 ```json
@@ -633,9 +669,15 @@ Six port activities, 4 slots, 5 conflict pairs, `seed: 42`, offline:
            "baseline_comparison": {"baseline_objective": 4.0, "solution_objective": 4.0,
                                    "improvement_pct": 0.0}},
   "quality": {"certificate": "optimal", "baseline_method": "exhaustive",
-              "baseline_objective": 4.0, "gap_vs_baseline": 0.0, "gap_vs_baseline_pct": 0.0,
-              "optimal_objective": 4.0, "baseline_feasible": true, "solver_feasible": true},
-  "solver": {"backend": "exact", "n_binary_vars": 16, "wall_ms": 97, "mode": "simulated"}
+              "baseline_objective": 4.0, "baseline_wall_ms": 4, "gap_vs_baseline": 0.0,
+              "gap_vs_baseline_pct": 0.0, "optimal_objective": 4.0, "baseline_feasible": true,
+              "solver_feasible": true,
+              "reference": {"method": "exhaustive", "status": "proven_optimal", "objective": 4.0,
+                            "bound": 4.0, "time_s": 0.0096, "reason": null},
+              "gap_vs_exact": 0.0, "gap_vs_exact_pct": 0.0, "optimality_gap_bound": 0.0,
+              "optimality_gap_bound_pct": 0.0, "solver_objective": 4.0,
+              "solver_gap_vs_exact": 0.0, "solver_gap_vs_exact_pct": 0.0},
+  "solver": {"backend": "exact", "n_binary_vars": 16, "wall_ms": 25, "mode": "simulated"}
 }
 ```
 

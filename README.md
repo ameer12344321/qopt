@@ -36,9 +36,11 @@ real captured result.
 ## Why it is a product and not a demo
 
 - **Trust is the feature.** Every answer carries a feasibility audit against your original
-  constraints, a classical baseline it was measured against, a `certificate` of `optimal` or
-  `heuristic`, the full model that was solved, and a seeded, reproducible run. If the classical
-  baseline beats the quantum-simulator sample, you get the better answer, labelled honestly.
+  constraints, a classical baseline it was measured against, an exact classical reference computed
+  from the same model, a `certificate` (`optimal`, `optimal_milp`, `bounded` or `heuristic`), the full
+  model that was solved, and a seeded, reproducible run. If the classical baseline or the exact
+  reference beats the quantum-simulator sample, you get the better answer, labelled honestly, with the
+  QUBO path's own result shown beside it.
   The audit re-checks *the constraints you stated* — a `generic` model may decide a bounded quantity
   per entity (`{"lower": 14, "upper": 19, "bits": 3}`) and the audit reports the total as an amount,
   not as the bit pattern the QUBO was built from.
@@ -100,6 +102,7 @@ QOPT 1.0.0 at http://127.0.0.1:8765 - mode: offline
    objective: 2080   feasible: True   source: solver
    solver: exact (15 binary vars, 65 ms, mode simulated)
    baseline: exhaustive = 2080   gap vs baseline: 0   certificate: optimal
+   exact reference: 2080 (exhaustive, proven_optimal)   QUBO path: 2080
 ...
 5 of 5 problems solved; caveat: results were computed on classical simulation of quantum algorithms
 / simulated annealing, not quantum hardware.
@@ -287,7 +290,7 @@ the chip it runs on here; the two are independent):
 
 | Backend | `solver_class` | `device` | What it is | Chosen by `auto`? |
 |---|---|---|---|---|
-| `exact` | classical | cpu | `dimod.ExactSolver`, enumerates every state, n ≤ 18; the only `optimal` certificate | yes, n ≤ 18 |
+| `exact` | classical | cpu | `dimod.ExactSolver`, enumerates every state, n ≤ 18; its ground state is certified by rule (a) | yes, n ≤ 18 |
 | `annealer` | classical | cpu | `dwave-samplers` simulated annealing; the CPU workhorse | yes, n > 18 |
 | `tabu` | classical | cpu | `dwave-samplers` tabu search; the designated benchmark baseline row | no |
 | `pt` | classical | cuda | parallel tempering (replica exchange, parallel-trial moves), batched on the GPU; the GPU-**classical** row, no quantum lineage | no |
@@ -323,11 +326,14 @@ that comparison actually shows, including where `pt` wins. The full position, in
 - TSP costs n² binary variables (the one-hot encoding), so `QOPT_MAX_VARS` caps it at √10 000 = 100
   stops by default — and a real routing problem wants a dedicated solver long before that. Larger
   routing asks need decomposition, which is roadmap.
-- **The `optimal` certificate has a small envelope.** It is reachable only on models of 18 or fewer
-  variables (a five-city route is already past it). Larger answers are labelled `heuristic`, and above
-  that envelope no bound on the answer's quality is reported — in particular `gap_vs_baseline: 0.0`
-  means "matched the classical baseline", not "optimal". The feasibility audit, by contrast, runs on
-  every answer at every size. See [`docs/QUANTUM_HONESTY.md`](docs/QUANTUM_HONESTY.md).
+- **What `optimal` means, and where it stops.** Every job also runs an exact classical reference on
+  its model. `optimal` is an exact-arithmetic proof: enumeration up to 18 variables, and above that the
+  knapsack dynamic program or Held-Karp on an unmodified template model (a 24-item knapsack or a
+  12-city tour is certified in milliseconds). `optimal_milp` is HiGHS's floating-point proof,
+  `bounded` a proven gap when HiGHS runs out of time (it can be loose), and `heuristic` means nothing
+  certified or bounded the answer. `gap_vs_baseline: 0.0` still means only "scored the same as the
+  classical baseline", not "optimal". The feasibility audit, by contrast, runs on every answer at every
+  size. See [`docs/QUANTUM_HONESTY.md`](docs/QUANTUM_HONESTY.md).
 - Some templates model a business rule as a weighted objective penalty rather than a hard constraint —
   `scheduling` conflict pairs are soft — so `solution.feasible: true` means "the model's hard
   constraints hold", not "every rule you stated holds". Each such case is called out in

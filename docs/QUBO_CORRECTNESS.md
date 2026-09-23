@@ -354,8 +354,13 @@ reader of the report cannot conclude that a declared bound was dropped.
   from energy. Solver noise, normalization, and the float cast therefore *cannot* alter any number
   a customer sees; they can only make the solver find a worse (still honestly-audited) sample.
 - `certificate: "optimal"` may be emitted only when the **model-level** `separation_certified` holds
-  and the exact ground state passed the feasibility audit, or when an independent IR-space
-  enumeration confirms the returned objective equals the true optimum (SPEC § 3 stage 5, § 6.2).
+  and the exact ground state passed the feasibility audit, or when an independent exact method in IR
+  space — the enumeration, or (SPEC v1.3) the exact reference's knapsack dynamic program or Held-Karp
+  — proves in exact arithmetic that the returned objective equals the true optimum (SPEC § 3 stage 5,
+  § 6.2). A HiGHS proof on the same IR is reported as `"optimal_milp"`, never `"optimal"`: it is a
+  floating-point proof, however carefully its answer is re-checked; a time-limited reference with a
+  bound is `"bounded"`. None of these reads the compiled QUBO, so on small models the reference is
+  also an independent check on this compiler.
   v1.1: the model-level flag is strictly stronger than "true for every constraint" — it also demands
   `float_resolution_ok is True` (an unresolvable float image may not separate near-ties after the
   cast; qubo-adversary QA-08 exhibited a 2⁻⁵¹ objective gap collapsing to one float at N = 17) and

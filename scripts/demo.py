@@ -5,7 +5,7 @@
 
 Submits one canned problem per template (bundled demo data, seed 42, offline
 safe), polls each job, and prints the solution, the classical baseline, the
-gap and the certificate.  Exit code 1 if any job fails.
+gap, the certificate and the exact classical reference.  Exit code 1 if any job fails.
 """
 
 from __future__ import annotations
@@ -196,6 +196,11 @@ def run_demo(base_url: str, api_key: str) -> int:
             print(f"   baseline: {q.get('baseline_method')} = {_fmt(q.get('baseline_objective'))}"
                   f"   gap vs baseline: {_fmt(q.get('gap_vs_baseline'))}"
                   f"   certificate: {q.get('certificate')}")
+            ref = q.get("reference") or {}
+            gap = q.get("solver_gap_vs_exact_pct")
+            print(f"   exact reference: {_fmt(ref.get('objective'))} ({ref.get('method') or '-'}, "
+                  f"{ref.get('status')})   QUBO path: {_fmt(q.get('solver_objective'))}"
+                  + (f" (+{gap:.2f}% worse)" if isinstance(gap, (int, float)) and gap > 0 else ""))
             if result.get("warnings"):
                 print(f"   warnings: {len(result['warnings'])}")
             print()

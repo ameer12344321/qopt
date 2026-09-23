@@ -1,5 +1,15 @@
 # QOPT — Final Product Specification (v1.2)
 
+> **v1.3 — the exact classical reference (issue 1; external audit condition 5, H-16, H-17).** Every
+> job also solves its IR with an exact classical method — the IR-space enumeration, a knapsack dynamic
+> program, Held-Karp, or HiGHS through `scipy.optimize.milp` (an MTZ tour model or a general IR → MILP
+> converter) — and reports it in `quality.reference` with the gap of the returned answer and of the
+> QUBO path's own answer; a strictly better reference becomes the answer (`solution.source =
+> "exact_reference"`). Certificates gain `optimal_milp` (a HiGHS proof, floating-point) and `bounded`
+> (time limit, proven bound); rule (b) now covers every exact-arithmetic reference (§ 3 stage 5,
+> § 6.2; QUBO_CORRECTNESS § 3 amended to match). A reference stopped by its time limit is bounded by
+> the wall clock, so that result can differ on a rerun, and it says so (§ 1).
+
 > **v1.2 — post-build amendments.** Three places where the built system is deliberately *stricter*
 > than v1.1, each recommended by an independent verifier and adopted by the chief architect:
 > the model-level `verification.separation_certified` now also requires `float_resolution_ok is True`
@@ -77,11 +87,14 @@ feature.
 - Real-hardware adapters (D-Wave Leap, IBM Runtime) ship later as one file behind the Solver ABC plus
   one registry entry — and then they are available to everyone at once, with no second switch.
 - **Trust is the differentiator**: every result carries a feasibility audit against the original
-  constraints, a classical-baseline comparison with a `certificate: "optimal" | "heuristic"` and a stated
-  gap, the exact formulation used (auditable IR), seeded reproducible runs, and a dry-run
+  constraints, a classical-baseline comparison, an exact classical reference with a
+  `certificate: "optimal" | "optimal_milp" | "bounded" | "heuristic"` and stated gaps, the exact
+  formulation used (auditable IR), seeded reproducible runs (the one exception: an exact reference that
+  stopped at its time limit depends on machine speed, and the result says so), and a dry-run
   `POST /v1/formulate` so a skeptical buyer can inspect the model before paying for a solve. If the
-  classical baseline beats the solver's sample (simulated or heuristic — every sample on this
-  deployment is classical computation), the customer gets the better answer, labeled honestly.
+  classical baseline or the exact reference beats the solver's sample (simulated or heuristic — every
+  sample on this deployment is classical computation), the customer gets the better answer, labeled
+  honestly, and still sees what the QUBO path found on its own.
 - Demoable anywhere: with no `ANTHROPIC_API_KEY`, the identical pipeline runs end-to-end on deterministic
   offline formulation for the five canned templates. First boot prints a demo API key; a prospect gets a
   working result in under five minutes.
@@ -153,6 +166,9 @@ QOPT/
 │   │   ├── decode.py               # Samples (feasible-first, ascending energy) → VariableMap inverse → IR assignments → template/generic domain solution; true objective from IR (never penalized energy)
 │   │   ├── feasibility.py          # Re-evaluates EVERY original IR constraint; violations report {label, type, lhs, rhs, slack}; infeasible ranking key (count, magnitude, objective)
 │   │   ├── repair.py               # Family-specific greedy repair (one_hot argmax, exactly_k cheapest flips, linear_le ratio-drop, permutation completion) + repair log; every repaired assignment re-audited against ALL original constraints; no escalation loop
+│   │   ├── reference.py            # The exact classical reference (§ 3 stage 5): enumeration → knapsack DP / Held-Karp / MTZ on the template's own IR → general IR → MILP; exact re-check of every answer; budget min(reference_time_limit_s, 25 % of the job, 25 % of the time left); never fails a job
+│   │   ├── exact_dp.py             # Exact fast paths on the IR's own rationals: 0/1 knapsack DP (numpy, int64 only when provably safe) and Held-Karp (Python integers)
+│   │   ├── milp.py                 # IR → MILP for scipy.optimize.milp (HiGHS): McCormick products, bounded integers on their grid, bits for integer products, rows and objective as exact integers; TSP MTZ; the SciPy 1.15 status mapping
 │   │   └── baseline.py             # Classical honesty baseline: IR-space exact enumeration when n ≤ 18 (licenses certificate="optimal"), else template greedy + steepest-descent bit-flip local search under capped budget; baseline itself passes the feasibility gate before swap-in; computes quality{certificate, gap}
 │   ├── datasets/
 │   │   ├── tabular.py              # Streaming readers for uploaded blobs (CSV/TSV/NDJSON/JSON): profile + row iterator in constant memory
@@ -188,6 +204,7 @@ QOPT/
 ├── scripts/
 │   ├── create_tenant.py            # CLI onboarding: create tenant + key (printed once); usable offline
 │   ├── bench_solvers.py            # Benchmark harness: one compiled QUBO → every backend this machine supports, seed 42, equal wall-clock budget; CSV + Markdown under docs/benchmarks/ (tabu always beside every GPU row)
+│   ├── reference_goldens.py        # The ten golden instances (TSP-12, knapsack-24, seeds 42..46) run as jobs; prints the exact-reference table; the tests import its generators
 │   └── demo.py                     # httpx sales demo: submits one canned problem per template (offline-safe, seeded), polls, prints solutions + baselines + gaps; doubles as smoke test
 ├── tests/
 │   ├── conftest.py                 # App-level fixtures: tmp SQLite, Settings override (offline forced, ANTHROPIC_API_KEY scrubbed), TestClient with lifespan, seeded tenants/keys, submit_and_wait helper
@@ -199,6 +216,12 @@ QOPT/
 │   ├── test_compiler_golden.py     # Golden tests: tiny TSP(4)/knapsack(4)/maxcut(K4)/portfolio(4,k=2)/scheduling(3) compile → dimod ExactSolver ground state decodes to independently computed optimum; QUBO energy of optimum equals true objective (after norm un-scaling)
 │   ├── test_solvers.py             # Each backend (exact, annealer, tabu, sb, qaoa) finds the optimum on golden instances (seeded, deterministic); the QAOA torch kernel vs Aer gate; memory guard; no-GPU fallback; cap refusals; selector routing matrix over deployment size guards incl. auto_gpu_sb
 │   ├── test_gpu_lease.py           # The GPU lease: two GPU solves never overlap, CPU backends are not delayed, clock starts at acquisition, wait cap → SOLVER_TIMEOUT, baseline.py never imports torch
+│   ├── test_reference_fast_paths.py # Knapsack DP and Held-Karp against independent Fraction brute force and the IR enumeration; the ten goldens
+│   ├── test_reference_milp.py      # IR → MILP: 320 random IRs (seed 42, ≤ 14 atoms, every constraint type, both-sign products, bounded integers, infeasible ones) equal brute force after the exact re-check; MTZ; the HiGHS status mapping
+│   ├── test_reference_dispatch.py  # Method order, the template-IR gate (side constraints and bonuses go to the converter), budget and refusals, containment, discarded answers
+│   ├── test_reference_postprocess.py # Swap-in as exact_reference, the four certificates, contradiction guards, rescue of an infeasible answer, unchanged without a reference
+│   ├── test_reference_prose.py     # H-16: a copied answer never "matches" its source; optimal_milp / bounded prose; the H-15 veto ignores a rescue
+│   ├── test_reference_pipeline.py  # Through run_job: the goldens (optimal; optimal_milp with Held-Karp off), the 1033 swap-in, tiny and hard budgets, determinism, strict JSON
 │   ├── test_postprocess.py         # Feasible-first decode; violations report correctness; each repair family on hand-built infeasible samples; baseline swap-in when classically better; certificate/gap math
 │   ├── test_formulator.py          # Formulator with a faked anthropic client (canned tool_use, rejected-then-repaired round, refusal stop_reason); FORMULATOR_V4 verbatim + <templates> catalogue, user message blocks; tokens metered; NO live API
 │   ├── test_trace_checks.py        # check_trace: one case per issue code, the prompt's own worked example passing clean, the prompt's two short cases
@@ -306,6 +329,24 @@ normalization. The validated IR (+ `formulation_source`, `prompt_version`) is pe
 
 ### Stage 3 — COMPILE → `CompiledModel`
 
+**First, the exact classical reference** (v1.3, `postprocess/reference.py`). At the start of the
+`compiling` status — the public stage list is unchanged — the validated, minimize-normalized IR (never
+the compiled QUBO) is solved by an exact classical method, in order of preference: (a) the stage-5
+IR-space enumeration when `atom_count(ir) ≤ exact_max_vars`; (b) the knapsack dynamic program, (c)
+Held-Karp (≤ `reference_held_karp_max_cities` cities) or (d) an MTZ tour model on HiGHS — each only
+when the IR is exactly the template's own model (rebuilt from the job's data and compared field by
+field; an appended side constraint or bonus sends it on); (e) otherwise a general IR → MILP converter
+on HiGHS (`scipy.optimize.milp`; `mip_rel_gap = 0`, a time limit, presolve on): McCormick rows for every
+product whatever its sign, bounded integers on the grid their encoding uses, integer × integer products
+through bits (or `skipped` past `reference_milp_max_columns`), rows and objective as exact integers.
+Budget: `min(reference_time_limit_s, 25 % of the job's time limit, 25 % of the time left)`; under
+0.05 s it is `skipped`. Every answer is re-checked in exact arithmetic — values in their domains, every
+original constraint, the objective through `evaluate_ir_objective` — and discarded with a warning if it
+fails; a HiGHS optimum is accepted only when that exact objective reaches HiGHS's dual bound rounded up
+on the objective's integer lattice. The result is kept on the job context for stage 5; it is not the
+compile witness. A failure or a timeout never fails the job, and the solver's budget is what is left
+after it (so on a large model the annealer can afford fewer reads than before).
+
 `compiler.compile_ir(ir, max_vars)` (§ 5 of this doc / rules in § 6):
 
 ```python
@@ -362,19 +403,43 @@ SolveResult  = {"samples": [ (bit_dict {qubit_name: 0|1}, energy: float, occurre
    **If the classical baseline is feasible and strictly better (or the solver answer is infeasible and
    the baseline is feasible), the baseline becomes the returned solution**, `solution.source =
    "classical_baseline"`, and the explanation says so.
+6. **Exact reference** (v1.3, when one ran in stage 3): re-audited with the same full audit, and
+   voided with a warning when an audited answer contradicts it (an answer better than its "proven"
+   optimum, a feasible answer although it said infeasible, an answer below its bound). **If it is
+   feasible and strictly better than the answer so far (or that answer failed the audit), it becomes
+   the returned solution**, `solution.source = "exact_reference"`, logged in `repair_log` and
+   `warnings` and explained like the baseline swap-in — the explanation names the reference and the
+   QUBO path's own score and never says the answer "matches" what it was copied from (audit finding
+   H-16). `quality` gains `reference = {method, status: proven_optimal | time_limit | infeasible |
+   skipped | error, objective, bound, time_s, reason}`, `gap_vs_exact(_pct)`,
+   `optimality_gap_bound(_pct)`, `solver_objective` and `solver_gap_vs_exact(_pct)` — the last two
+   from the QUBO path's own best feasible answer before any swap-in, so the benchmark stays visible
+   whatever is returned. A time-limited reference adds a warning that a rerun can report different
+   figures.
 
-**Certificate wiring (audit finding H-1; strengthened in v1.2):** `certificate = "optimal"` is
-emitted **only** when (a) the compiled model's `verification.separation_certified` is true AND the
-exact solver's ground state passed the feasibility audit, or (b) the independent IR-space enumeration
-above confirmed the returned objective equals the true optimum. The model-level
+**Certificate wiring (audit finding H-1; strengthened in v1.2; extended in v1.3):** `certificate =
+"optimal"` is emitted **only** when (a) the compiled model's `verification.separation_certified` is
+true AND the exact solver's ground state passed the feasibility audit, or (b) an independent exact
+method in IR space — the enumeration above, or the exact reference's knapsack DP or Held-Karp — proved
+in exact arithmetic that the returned objective equals the true optimum. The model-level
 `verification.separation_certified` is **stricter than the per-constraint AND**: it requires every
 constraint certified (that value is kept separately as `verification.constraints_certified`) AND
 `float_resolution_ok is True` AND `feasible_exists is not False` — because a float artifact whose
 resolution cannot be established may not separate ties (qubo-adversary QA-08), and T3 is conditional
-on a feasible point existing at all (QA-21). Undetermined feasibility (`None`) is non-blocking. A backend's `certificate_hint` is advisory and is **never passed through**;
-every other case is `"heuristic"`. `gap_vs_baseline = baseline_objective − solution_objective` is
-computed on minimize-normalized values and reported in the **original sense** (§ 4.4), so positive
-always means "beat the baseline"; relative form included when `|baseline_objective| > 1e-9`.
+on a feasible point existing at all (QA-21). Undetermined feasibility (`None`) is non-blocking. A backend's `certificate_hint` is advisory and is **never passed through**.
+`certificate = "optimal_milp"` when HiGHS proved the exact reference optimal (`mip_rel_gap = 0`, its
+dual bound rounded up on the objective's integer lattice reached by the exact objective) and the
+returned objective equals that exact-checked reference objective — a floating-point solver's proof,
+never exact arithmetic. `certificate = "bounded"` when the reference stopped at its time limit and
+left a bound. Every other case is `"heuristic"`: nothing certified or bounded the returned answer
+(no reference ran, it was skipped, failed or was voided, or the answer is infeasible).
+`gap_vs_baseline = baseline_objective − solution_objective` is computed on minimize-normalized values
+and reported in the **original sense** (§ 4.4), so positive always means "beat the baseline"; relative
+form included when `|baseline_objective| > 1e-9`. The exact-reference gaps run the other way:
+`gap_vs_exact = solution − reference` and `optimality_gap_bound = solution − bound` on minimize-normalized
+values, so positive always means "worse by that much", 0 means equal; relative forms divide by
+`|reference|` or `|bound|` in the reported sense when that exceeds 1e-9. `optimal_objective` is set only
+from an exact-arithmetic proof; a HiGHS optimum is reported in `quality.reference.objective` alone.
 
 ### Stage 6 — EXPLAIN
 
@@ -389,6 +454,11 @@ server-side** (never LLM-authored, cannot be forgotten):
 > simulator) and/or classical heuristics (simulated annealing, tabu search, simulated quantum annealing, a classical path-integral Monte Carlo heuristic, or simulated bifurcation,
 > a classical quantum-inspired heuristic) — not on quantum hardware. Solutions are audited for
 > feasibility; optimality is certified only where marked."*
+
+The deterministic renderers describe all four certificates exactly (`optimal_milp` as a
+floating-point proof, `bounded` with its proven bound). The LLM prompt (`EXPLAINER_V2`, pinned) tells
+the model to call anything but `optimal` a heuristic solution, so LLM prose under-describes
+`optimal_milp` and `bounded` — an under-claim, never an over-claim.
 
 When `solution.feasible` is `false`, the backend also **prepends** a deterministic server-side notice
 (same mechanism as the caveat — never LLM-authored, cannot be forgotten; audit finding W-3):
@@ -624,7 +694,7 @@ route's template kinds are lowered through it.
     "domain": {"tour": ["KL","Ipoh","Penang","JB"], "total_distance": 1245.0},   // template-shaped
                                                // v1.1: bounded integers add "amounts": {"x1": 14.0, ...}
     "assignments": {"x_0_1": 1, ...},          // IR-level VALUES (amounts for bounded integers)
-    "source": "solver|repaired_solver|classical_baseline",
+    "source": "solver|repaired_solver|classical_baseline|exact_reference",
     "feasible": true, "violations": [], "repair_applied": false, "repair_log": [],
     "checks": [                                // v1.1: EVERY original constraint, in your own units
       {"label": "total", "type": "linear_eq", "relation": "==",
@@ -633,8 +703,16 @@ route's template kinds are lowered through it.
   },
   "objective_value": 1245.0,                    // TRUE IR objective in the ORIGINAL sense, never penalized energy
   "kpis": {"total_distance": 1245.0, "baseline_comparison": {"baseline_total_distance": 1391.0, "improvement_pct": 10.5}},
-  "quality": {"certificate": "optimal|heuristic", "baseline_method": "exhaustive|nearest_neighbour_2opt|…",
-               "baseline_objective": 1391.0, "gap_vs_baseline": 146.0, "optimal_objective": 1245.0},
+  "quality": {"certificate": "optimal|optimal_milp|bounded|heuristic",
+               "baseline_method": "exhaustive|nearest_neighbour_2opt|…",
+               "baseline_objective": 1391.0, "gap_vs_baseline": 146.0, "optimal_objective": 1245.0,
+               "reference": {"method": "exhaustive|knapsack_dp|held_karp|tsp_mtz_milp|milp",
+                             "status": "proven_optimal|time_limit|infeasible|skipped|error",
+                             "objective": 1245.0, "bound": 1245.0, "time_s": 0.0012, "reason": null},
+               "gap_vs_exact": 0.0, "gap_vs_exact_pct": 0.0,              // positive = worse than the reference
+               "optimality_gap_bound": 0.0, "optimality_gap_bound_pct": 0.0, // positive = at most this far from optimal
+               "solver_objective": 1301.0,                                 // the QUBO path's own answer, before any swap-in
+               "solver_gap_vs_exact": 56.0, "solver_gap_vs_exact_pct": 4.5},
   "explanation": {"text": "…", "generated_by": "claude|template",
                    "caveat": "Computed via classical simulation of quantum algorithms …"},
   "formulation": {"ir": { …full IR… }, "assumptions": [...], "source": "llm|template|offline",
@@ -651,11 +729,13 @@ route's template kinds are lowered through it.
 ```
 
 **Sense of report (audit finding H-4):** every customer-facing number — `objective_value`, `kpis`,
-`quality.baseline_objective`, `quality.gap_vs_baseline`, `quality.optimal_objective` — is reported in
-the **original problem sense**. The IR is normalized to minimize internally (`original_sense` kept);
+`quality.baseline_objective`, `quality.gap_vs_baseline`, `quality.optimal_objective`, and (v1.3)
+`quality.reference.objective` / `.bound`, `quality.solver_objective` and every exact-reference gap —
+is reported in the **original problem sense**. The IR is normalized to minimize internally (`original_sense` kept);
 for `original_sense: "maximize"` all reported values are re-negated at the reporting boundary, and
-`gap_vs_baseline` keeps the invariant "positive = beat the baseline" in both senses. A maximize
-golden test (portfolio) pins this contract.
+`gap_vs_baseline` keeps the invariant "positive = beat the baseline" in both senses, and every
+exact-reference gap the invariant "positive = worse", in both senses. A maximize golden test
+(portfolio) pins this contract; `tests/test_reference_postprocess.py` pins it for the reference.
 
 ### 4.5 Template data schemas (validated by each template's `data_model`; also the `data` field contract)
 
@@ -932,11 +1012,14 @@ Versioning: breaking changes only under `/v2`; IR carries `ir_version`; OpenAPI 
 - **Certificate rule**: `certificate = "optimal"` only when the model-level
   `verification.separation_certified` holds (every constraint certified AND `float_resolution_ok is
   True` AND `feasible_exists is not False` — § 3 stage 5) AND the exact ground state passed the
-  feasibility audit, or when independent IR-space enumeration confirms optimality; backend
-  `certificate_hint` is never passed through (§ 3 stage 5).
+  feasibility audit, or when an independent exact method in IR space (the enumeration, or the exact
+  reference's knapsack DP or Held-Karp) proves optimality in exact arithmetic; `"optimal_milp"` for a
+  HiGHS proof on the same IR (floating point), `"bounded"` for a time-limited reference with a bound,
+  `"heuristic"` otherwise; backend `certificate_hint` is never passed through (§ 3 stage 5).
 - Never silently infeasible, never empty-handed: feasible-first selection → repair (re-audited) →
-  flagged least-violating (ranked by violation magnitude, not energy) → and the classical baseline
-  swaps in whenever it is feasibly better, itself gated by the same audit (§ 3 stage 5).
+  flagged least-violating (ranked by violation magnitude, not energy) → and the classical baseline,
+  then the exact reference, swap in whenever feasibly better, each gated by the same audit (§ 3
+  stage 5).
 
 ---
 
@@ -1245,7 +1328,10 @@ CUDA machine) · `QOPT_AUTO_GPU_SB_MIN_VARS=200` · `QOPT_GPU_LEASE_MAX_WAIT_S=3
 `QOPT_PENALTY_ALPHA=1.0` (validated ≥ 1 — the separation proof requires it)
 · `QOPT_DEFAULT_TIME_LIMIT_S=60` · `QOPT_VERIFY_EXHAUSTIVE_MAX=16` · `QOPT_VERIFY_SAMPLES=128` ·
 `QOPT_SNAP_MAX_DENOM=1000000` · `QOPT_SLACK_MAX_BITS=32` · `QOPT_INT_SCALE_CAP=1000000000`
-(the five QUBO_CORRECTNESS § 6 compiler settings) · `QOPT_MAX_VARS=10000` ·
+(the five QUBO_CORRECTNESS § 6 compiler settings) · `QOPT_REFERENCE_TIME_LIMIT_S=10` ·
+`QOPT_REFERENCE_DP_MAX_CELLS=20000000` · `QOPT_REFERENCE_HELD_KARP_MAX_CITIES=12` ·
+`QOPT_REFERENCE_MILP_MAX_COLUMNS=200000` (the exact classical reference, § 3 stage 3; 0 disables
+each; the time limit is further capped at 25 % of the job's) · `QOPT_MAX_VARS=10000` ·
 `QOPT_MAX_TIME_LIMIT_S=300` · `QOPT_RATE_PER_MINUTE=600` · `QOPT_JOBS_PER_DAY` unset = unlimited
 (the four service limits — see § 8.3) ·
 `QOPT_RETENTION_DAYS=0` · `QOPT_LOG_LEVEL=INFO`.
@@ -1310,6 +1396,12 @@ Trigger: key unset, or `options.llm == "offline"`. Behavior:
 | `test_templates.py` | build_ir shape, decode round-trip, KPI math, baseline feasible + sane on toy data |
 | `test_solvers.py` | seeded exact, annealer, **tabu**, **pt**, **sb** and **sqa** find golden optima (n ≤ 18, deterministic); the sb and sqa Ising forms equal `bqm.energy` on 200 random instances (1e-9); pt reuses sb's Ising form (the same functions) and its parallel-trial `dE_i = 2 s_i f_i` equals the true flip energy on the same 200 instances; pt's ladder is derived from W (documented acceptance targets at both ends, strictly ascending), matches the exact optimum on the n ≤ 18 benchmark instances at seed 42, is byte-identical for the same seed (samples and sizing decisions), refuses a budget below its floor before the run, reports a cut-short run as `SOLVER_TIMEOUT`, and its memory guard refuses before the first tensor; `auto` never routes to pt or sqa; the sqa CUDA-graph path matches its plain path byte for byte; the QAOA **torch kernel matches Aer's CPU statevector to 1e-5** at n ≤ 12 (mandatory, reference circuit built with qiskit); seeded QAOA runs the 6-node max-cut chain on both paths (plumbing test — it certifies the interop, not optimization power); the memory guard refuses with the GB figure; no-GPU behaviour (`torch.cuda.is_available` → False: sb and qaoa still run, report `device: "cpu"`, warn); cap refusals; **auto never routes to qaoa in any configuration** (auto_gpu_sb on/off × GPU on/off); selector matrix incl. tabu/sb rows, refusal messages that name a real limit and never an upgrade; GPU-only checks skipped without CUDA |
 | `test_gpu_lease.py` | two threads calling GPU backends concurrently → recorded enter/exit intervals never overlap; a CPU backend running at the same time is not delayed; the solver clock starts at lease acquisition and the wait is reported; the wait cap is a customer-readable `SOLVER_TIMEOUT` and must be finite (settings validation); the lease releases on error, even when logging fails, and logs `gpu_lease_acquired`; failed sb/qaoa solves (deadline, library error, pilot refusal) leave the device as clean as a successful one; a job cancelled while queued for the GPU ends as `cancelled` within a second, end to end through the API and worker; `postprocess/baseline.py` never imports torch |
+| `test_reference_fast_paths.py` | knapsack DP and Held-Karp equal independent `Fraction` brute force (60 knapsacks, 40 tours, asymmetric and zero legs) and the IR enumeration; the ten goldens at function level; refusals (cell cap, int64 overflow, quadratic terms) |
+| `test_reference_milp.py` | IR → MILP on 320 random IRs (seed 42, ≤ 14 atoms, every constraint type, both-sign products of every kind, bounded integers, 101 infeasible) equals brute force exactly after the exact re-check, and every infeasible one reports infeasible; converter and MTZ agree with the fast paths; MTZ proves the TSP goldens; stubbed HiGHS statuses (model error, time limit with and without a point, fractional point) |
+| `test_reference_dispatch.py` | method order; a side constraint or a pair bonus sends a template model to the converter; the budget rule and every `skipped`; a real HiGHS time limit; containment of exceptions; wrong answers discarded with a warning |
+| `test_reference_postprocess.py` | swap-in as `exact_reference`; `optimal` / `optimal_milp` / `bounded`; contradiction guards; rescue of an infeasible answer; strict JSON; nothing changes without a reference |
+| `test_reference_prose.py` | H-16 (a copied answer never "matches" its source); `optimal_milp` and `bounded` prose; the H-15 veto ignores a rescue; payload numbers only |
+| `test_reference_pipeline.py` | through `run_job`: the ten goldens report their proven optimum (`optimal`; `optimal_milp` with Held-Karp off); knapsack seed 42 returns 1033 while `solver_objective` keeps the QUBO path's own answer; tiny and hard budgets never claim optimality; the reference is not the compile witness; same seed twice = same result JSON apart from wall-clock fields; `JobResult` validates |
 | `test_postprocess.py` | feasible-first pick; violation ranking (not energy); each repair family **re-audited against all constraints** (a repair that fixes one_hot but breaks linear_le is rejected); baseline gated by the feasibility audit before swap-in; certificate downgrades to `heuristic` on an uncertified-penalty instance; maximize-sense reporting golden (portfolio: original-sense values, gap sign invariant); certificate/gap math |
 | `test_formulator.py` | faked anthropic client: the strict `emit_formulation` tool (TracedFormulation, only supported keywords), FORMULATOR_V4 installed verbatim and its worked example passing the tool schema and `check_trace`, the `<templates>` catalogue, exact `messages.create` kwargs, the user message blocks with dataset content escaped, rejected→repair→valid, second-failure error, refusal stop_reason, token metering |
 | `test_trace_checks.py` | every `check_trace` issue code has a case; the prompt's worked example and an English scenario pass clean; the prompt's two short cases (a limit with no figure, a figure in another unit); an instruction in the text recorded, not obeyed; sentence splitting, number forms, units |
