@@ -124,6 +124,18 @@ class Settings(BaseSettings):
     penalty_alpha: float = Field(default=1.0, ge=1.0)
     default_time_limit_s: float = 60.0
 
+    # The exact classical reference (app/postprocess/reference.py, SPEC section 3
+    # stage 5): every job also solves its IR exactly -- enumeration, knapsack DP,
+    # Held-Karp or a HiGHS MILP -- inside min(reference_time_limit_s, 25 % of the
+    # job's time limit, 25 % of the time still left).  0 disables each part.
+    reference_time_limit_s: float = Field(default=10.0, ge=0.0)
+    # knapsack DP table: items x (integer-scaled capacity + 1) cells, one byte each
+    reference_dp_max_cells: int = Field(default=20_000_000, ge=0)
+    # Held-Karp is O(n^2 2^n) in exact Python integers: 12 cities take ~15 ms
+    reference_held_karp_max_cities: int = Field(default=12, ge=0, le=16)
+    # HiGHS model size: columns = variables + product and bit auxiliaries
+    reference_milp_max_columns: int = Field(default=200_000, ge=0)
+
     # Compiler verification / integer scaling (QUBO_CORRECTNESS.md section 6)
     verify_exhaustive_max: int = 16
     verify_samples: int = 128
