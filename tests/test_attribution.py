@@ -100,8 +100,11 @@ def test_no_method_is_named_when_nothing_produced_an_answer(monkeypatch):
     template = get_template("knapsack")
     data = knapsack24_data(42)
     ir = formulate_from_template("knapsack", data).ir
-    monkeypatch.setattr(template, "baseline", lambda *a, **k: ({"x_0": 1, **{f"x_{i}": 1 for i in range(24)}},
-                                                              "ratio_greedy"))  # infeasible: discarded
+    # an all-ones template baseline breaks the capacity, so it is discarded.  The class is
+    # patched, never the shared registry instance: undoing an instance patch would leave an
+    # instance attribute behind that shadows every later class-level patch
+    monkeypatch.setattr(type(template), "baseline",
+                        staticmethod(lambda data, budget_s, seed: ({f"x_{i}": 1 for i in range(24)}, "ratio_greedy")))
     empty = SolveResult(samples=[], best_energy=0.0, wall_ms=0, backend="annealer", params_used={},
                         certificate_hint="heuristic")
     post = postprocess(ir, compile_ir(ir), empty, template=template, data=data, budget_s=1.0, seed=0,
