@@ -5,7 +5,16 @@ An uploaded table under ``problem_type: "auto"`` is read by the formulation
 engine (FORMULATOR_V4, ``app/services/traced.py``): the response adds
 ``status``, the ``trace`` to confirm and the ``review`` to check it against,
 and the customer sends that trace back to ``POST /v1/jobs`` as
-``confirmed_trace`` to solve it."""
+``confirmed_trace`` to solve it.
+
+With ``options.assist`` a named template (or a generic model) and its data
+are read against the text by the language model (ASSIST_V1,
+``app/services/assist.py``): the response adds ``status`` (``ready`` or
+``mismatch``), the ``assist`` check to confirm and its ``review``, and the
+customer sends the check back as ``confirmed_assist``.
+
+``run_dry_run`` is the whole dry run; the REST route, the MCP tool and the
+background runner (``POST /v1/formulations``) all call it."""
 
 from __future__ import annotations
 
@@ -26,6 +35,7 @@ from app.llm.formulator import (
 )
 from app.llm.offline import formulate_offline
 from app.observability import log_event, metrics
+from app.services import assist as assist_service
 from app.services import intake, metering, traced
 from app.services.pipeline import TEXT_SCOPE_WARNING
 from app.templates.registry import TEMPLATE_IDS
@@ -168,25 +178,69 @@ def _traced_dry_run(payload: schemas.FormulateRequest, tenant_id: str, settings:
     return body
 
 
-@router.post(
-    "",
-    response_model=schemas.FormulateResponse,
-    response_model_exclude_unset=True,
-    summary="Dry run: formulate + validate + compile preview (no solve)",
-)
-def formulate_dry_run(
-    payload: schemas.FormulateRequest,
-    request: Request,
-    tenant: dict[str, Any] = Depends(rate_limit),
-) -> dict[str, Any]:
-    settings = request.app.state.settings
-    tenant_id = str(tenant["id"])
+def _assisted_dry_run(payload: schemas.FormulateRequest, tenant_id: str, settings: Any) -> dict[str, Any]:
+    """The chosen template and data, read against the text by the language
+    model: the check to confirm, its review and the model with the rules
+    added."""
+    assist_service.require_llm(settings, payload.options.llm)
+    assist_service.refuse_reserved_tags(payload.problem_text)
+    data = payload.data
+    assumptions_from_intake: list[str] = []
+    data_source: dict[str, Any] = {"source": "inline"}
+    if payload.data_ref is not None:
+        data, assumptions_from_intake, _ = intake.build_from_ref(
+            payload.data_ref, tenant_id, payload.problem_type, settings
+        )
+        intake.check_materialized_size(data, settings)
+        data_source = {"source": "dataset", "dataset_id": payload.data_ref.dataset_id}
+    # the same validation and direction check as a plain dry run, before any
+    # model call: a request that would fail anyway costs no tokens
+    route_dry_run(payload, settings, data=data)
+    try:
+        result = assist_service.assist_dry_run(
+            payload.problem_text, payload.problem_type, data, settings, data_source=data_source,
+        )
+    except QoptError as exc:
+        usage = getattr(exc, "usage", None)
+        if isinstance(usage, dict):
+            _meter(tenant_id, usage, settings.db_path)
+        raise
+    _meter(tenant_id, result.usage, settings.db_path)
+    outcome = result.outcome
+    preview, compile_warnings = _compile_preview(outcome, settings)
+    log_event(
+        "formulate_dry_run", tenant_id=tenant_id, source=outcome.source, route="assist",
+        status=result.status, kind=payload.problem_type,
+        n_rules=len(result.review.get("added") or []), n_mismatches=result.review.get("mismatch_count"),
+        n_binary_vars=preview["n_binary_vars"],
+    )
+    return {
+        "status": result.status,
+        "assist": result.confirmed.model_dump(mode="json"),
+        "review": result.review,
+        "formulation": _formulation_view(outcome),
+        "ir": outcome.ir.model_dump(mode="json"),
+        "assumptions": list(outcome.ir.assumptions),
+        "warnings": (
+            [f"dataset mapping: {a}" for a in assumptions_from_intake]
+            + list(outcome.warnings) + compile_warnings
+        ),
+        "compile_preview": preview,
+        "usage": _usage(result.usage),
+    }
+
+
+def run_dry_run(payload: schemas.FormulateRequest, tenant_id: str, settings: Any) -> dict[str, Any]:
+    """The whole dry run for one tenant: the REST route, the MCP tool and
+    the background runner call exactly this."""
     if (
         payload.data_ref is not None
         and payload.problem_type == "auto"
         and traced.is_table_ref(payload.data_ref, tenant_id, settings)
     ):
         return _traced_dry_run(payload, tenant_id, settings)
+    if payload.options.assist:
+        return _assisted_dry_run(payload, tenant_id, settings)
     data = payload.data
     assumptions_from_intake: list[str] = []
     if payload.data_ref is not None:
@@ -222,3 +276,17 @@ def formulate_dry_run(
         "compile_preview": preview,
         "usage": _usage(outcome.usage),
     }
+
+
+@router.post(
+    "",
+    response_model=schemas.FormulateResponse,
+    response_model_exclude_unset=True,
+    summary="Dry run: formulate + validate + compile preview (no solve)",
+)
+def formulate_dry_run(
+    payload: schemas.FormulateRequest,
+    request: Request,
+    tenant: dict[str, Any] = Depends(rate_limit),
+) -> dict[str, Any]:
+    return run_dry_run(payload, str(tenant["id"]), request.app.state.settings)

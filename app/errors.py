@@ -127,6 +127,16 @@ class DatasetNotFoundError(QoptError):
     title = "Dataset not found"
 
 
+class FormulationNotFoundError(QoptError):
+    """No background dry run (``POST /v1/formulations``) with that id for this
+    tenant: unknown, another tenant's, expired, or lost when the server
+    restarted (they are held in memory).  Run it again."""
+
+    error_code = "FORMULATION_NOT_FOUND"
+    http_status = 404
+    title = "Formulation check not found"
+
+
 class DatasetNotReadyError(QoptError):
     """The upload has not been completed (or it failed), so the dataset cannot
     be read yet."""
@@ -231,6 +241,18 @@ class FormulationNeedsAnswerError(QoptError):
     title = "The formulation is waiting for an answer"
 
 
+class MismatchNotAcknowledgedError(QoptError):
+    """A confirmed assisted check (``confirmed_assist``) found things where the
+    customer's text and data do not match, and the request did not say the
+    customer saw them (``acknowledge_mismatches``).  Solving it anyway would
+    silently settle the disagreement in the data's favour; the customer
+    decides that, not the server.  ``details.mismatches`` lists them."""
+
+    error_code = "MISMATCH_NOT_ACKNOWLEDGED"
+    http_status = 422
+    title = "The text and the data do not match"
+
+
 class ProblemTooLargeForTierError(QoptError):
     """422 when a model is bigger than a real capacity limit.
 
@@ -309,6 +331,7 @@ ERROR_CLASSES: dict[str, type[QoptError]] = {
         ResultNotReadyError,
         JobNotCancellableError,
         DatasetNotFoundError,
+        FormulationNotFoundError,
         DatasetNotReadyError,
         UploadOffsetMismatchError,
         UploadTooLargeError,
@@ -319,6 +342,7 @@ ERROR_CLASSES: dict[str, type[QoptError]] = {
         ObjectiveMismatchError,
         ConfirmationRequiredError,
         FormulationNeedsAnswerError,
+        MismatchNotAcknowledgedError,
         ProblemTooLargeForTierError,
         RateLimitedError,
         QuotaExceededError,

@@ -480,8 +480,21 @@ class JobArtifacts(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+ASSIST_DESCRIPTION = (
+    "Have the language model read problem_text against the data of the template you "
+    "name (or your generic model): it reports where the text and the data disagree, in "
+    "both directions, and adds the extra rules the text asks for (knapsack, portfolio and "
+    "generic) to the model, where the compiler turns them into penalties like every other "
+    "constraint. The response adds `status` ('ready' or 'mismatch'), the check to confirm "
+    "(`assist`) and its `review`; send the check back to POST /v1/jobs as confirmed_assist "
+    "to solve exactly that model. Needs a named problem_type or 'generic' and a language "
+    "model (options.llm 'auto' on a server with a key)."
+)
+
+
 class FormulateOptions(_Closed):
     llm: LlmMode = "auto"
+    assist: bool = Field(default=False, description=ASSIST_DESCRIPTION)
 
 
 class FormulateRequest(_Closed):
@@ -502,6 +515,11 @@ class FormulateRequest(_Closed):
             _check_problem_inputs(self.problem_text, self.problem_type, self.data)
         else:
             _check_text(self.problem_text)
+        if self.options.assist and self.problem_type == "auto":
+            raise ValueError(
+                "options.assist reads your text against the template you chose: name it "
+                "(problem_type) or send problem_type 'generic' with your own model"
+            )
         return self
 
 
@@ -521,7 +539,9 @@ class FormulateResponse(BaseModel):
     the formulation engine (``problem_type: "auto"`` + ``data_ref``) adds
     ``status``, ``trace`` and ``review``, and while ``status`` is
     ``needs_answer`` there is no ``formulation``, ``ir`` or
-    ``compile_preview`` yet.  The route excludes fields it did not set."""
+    ``compile_preview`` yet.  An assisted check (``options.assist``) adds
+    ``status`` (``ready`` or ``mismatch``), ``assist`` (the check to confirm)
+    and ``review``.  The route excludes fields it did not set."""
 
     formulation: Optional[dict[str, Any]] = None
     ir: Optional[dict[str, Any]] = None
@@ -529,8 +549,9 @@ class FormulateResponse(BaseModel):
     warnings: list[str]
     compile_preview: Optional[CompilePreview] = None
     usage: LlmUsage
-    status: Optional[Literal["ready", "needs_answer"]] = None
+    status: Optional[Literal["ready", "needs_answer", "mismatch"]] = None
     trace: Optional[dict[str, Any]] = None
+    assist: Optional[dict[str, Any]] = None
     review: Optional[dict[str, Any]] = None
 
 
