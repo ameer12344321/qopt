@@ -162,7 +162,7 @@ def test_the_review_shows_the_datas_value_and_the_warnings_say_what_the_model_us
     assert review["text_vs_data"][0]["data"] == [{"field": "capacity", "entity": None, "value": 100.0}]
     assert [a["id"] for a in review["added"]] == ["C1", "C2"] and review["added"][0]["rows"] == ["Frozen durian"]
     assert review["background"][0]["quote"] == "Delivery is on Monday." and review["not_added"] == []
-    assert review["mismatch_count"] == 3 and "acknowledged" not in review
+    assert review["mismatch_count"] == 1 and "acknowledged" not in review  # R2 with D1 and Q1 is one topic
     warnings = assist_scope_warnings(check, ctx)
     assert any("the model uses the data" in w for w in warnings)
     assert not any("Delivery" in w for w in warnings)  # background stays in the review

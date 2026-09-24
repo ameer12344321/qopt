@@ -243,7 +243,7 @@ EXAMPLE_KIND = "knapsack"
 EXAMPLE_OUTPUT = """{
   "requirements": [
     {"id": "R1", "quote": "Choose items to load to maximise the total value", "kind": "objective", "status": "in_model", "model_refs": ["objective"], "reason": null},
-    {"id": "R2", "quote": "The truck can carry 120 kg", "kind": "hard", "status": "conflicts_with_data", "model_refs": [], "reason": "The text says 120 kg; the data's capacity is 100.0."},
+    {"id": "R2", "quote": "The truck can carry 120 kg", "kind": "hard", "status": "conflicts_with_data", "model_refs": [], "reason": "The text says 120 kg; the data's capacity is 100."},
     {"id": "R3", "quote": "Do not load the frozen durian", "kind": "hard", "status": "added", "model_refs": ["C1"], "reason": null},
     {"id": "R4", "quote": "load at most 3 items", "kind": "hard", "status": "added", "model_refs": ["C2"], "reason": null},
     {"id": "R5", "quote": "Delivery is on Monday.", "kind": "context", "status": "not_added", "model_refs": [], "reason": "Background; it states no rule."}],
@@ -251,10 +251,10 @@ EXAMPLE_OUTPUT = """{
     {"id": "C1", "pattern": "exclude", "requirement_id": "R3", "mentions": [{"quote": "frozen durian", "entity": "Frozen durian"}], "k": null, "coef_column": null, "rhs": null},
     {"id": "C2", "pattern": "at_most_k", "requirement_id": "R4", "mentions": [], "k": {"value": 3, "quote": "at most 3 items"}, "coef_column": null, "rhs": null}],
   "data_findings": [
-    {"id": "D1", "issue": "contradicts_text", "data": {"field": "capacity", "entity": null}, "requirement_id": "R2", "note": "The text says the truck carries 120 kg, but the data's capacity is 100.0."}],
+    {"id": "D1", "issue": "contradicts_text", "data": {"field": "capacity", "entity": null}, "requirement_id": "R2", "note": "The text says the truck carries 120 kg, but the data's capacity is 100."}],
   "questions": [
-    {"id": "Q1", "requirement_id": "R2", "question": "Which capacity is right: 120 kg, as the text says, or 100.0, as the data says?"}],
-  "restatement": "Choose items to load so that their total value is as large as possible. The data limits the total weight to 100.0, but the text says the truck carries 120 kg; if you solve anyway, the model keeps the data's 100.0. Frozen durian is never loaded, and at most 3 items are loaded. Delivery on Monday is background and changes nothing."
+    {"id": "Q1", "requirement_id": "R2", "question": "Which capacity is right: 120 kg, as the text says, or 100, as the data says?"}],
+  "restatement": "Choose items to load so that their total value is as large as possible. The data limits the total weight to 100, but the text says the truck carries 120 kg; if you solve anyway, the model keeps the data's 100. Frozen durian is never loaded, and at most 3 items are loaded. Delivery on Monday is background and changes nothing."
 }"""
 
 

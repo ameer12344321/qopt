@@ -27,7 +27,7 @@ from typing import Any, Optional
 from app.errors import DatasetInvalidError, FormulationInvalidError
 from app.ir.model import IR, Provenance
 from app.ir.validate import validate_ir
-from app.llm.assist import AssistCheck, mismatches
+from app.llm.assist import AssistCheck, mismatch_topics
 from app.llm.assist_brief import SCALAR_FIELDS, AssistContext, resolve_pointer, template_sense
 from app.llm.formulator import parse_formulation
 from app.llm.trace import PATTERN_MEANINGS
@@ -295,7 +295,7 @@ def build_assist_review(
         "questions": [q.model_dump(mode="json") for q in check.questions],
         "restatement": check.restatement,
         "notes": list(notes or []),
-        "mismatch_count": len(mismatches(check)),
+        "mismatch_count": mismatch_topics(check),
     }
     if acknowledged is not None:
         review["acknowledged"] = bool(acknowledged)

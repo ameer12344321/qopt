@@ -234,6 +234,21 @@ def mismatches(check: AssistCheck) -> list[dict[str, Any]]:
     return out
 
 
+def mismatch_topics(check: AssistCheck) -> int:
+    """How many separate things the customer has to look at: a requirement
+    together with the findings and questions about it is one; a finding or
+    question about nothing else is one of its own."""
+    topics: set[str] = set()
+    for r in check.requirements:
+        if r.status in MISMATCH_STATUSES or (r.status == "not_added" and r.kind != "context"):
+            topics.add(r.id)
+    for f in check.data_findings:
+        topics.add(f.requirement_id or f.id)
+    for q in check.questions:
+        topics.add(q.requirement_id)
+    return len(topics)
+
+
 def assist_status(check: AssistCheck) -> str:
     """``mismatch`` when there is anything to show before solving, else ``ready``."""
     return MISMATCH if mismatches(check) else READY
@@ -254,6 +269,7 @@ __all__ = [
     "TOOL_NAME",
     "assist_status",
     "build_emit_assist_tool",
+    "mismatch_topics",
     "mismatches",
     "parse_assist",
     "stamp",

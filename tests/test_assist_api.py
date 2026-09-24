@@ -91,7 +91,7 @@ def test_the_check_comes_back_stamped_with_its_review_and_the_model_with_the_rul
     labels = [p["constraint"] for p in out["compile_preview"]["penalty_report"]]
     assert labels == ["capacity", "C1_exclude", "C2_at_most_k"]
     review = out["review"]
-    assert review["data"]["source"] == "inline" and review["mismatch_count"] == 3
+    assert review["data"]["source"] == "inline" and review["mismatch_count"] == 1  # one topic: R2, its finding, its question
     assert review["data_vs_text"][0]["value"] == 100.0
     assert TEXT_SCOPE_WARNING not in out["warnings"]
     assert any("the model uses the data" in w for w in out["warnings"])

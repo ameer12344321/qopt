@@ -294,9 +294,20 @@ def text_sha256(text: str) -> str:
     return hashlib.sha256(canonical_text(text).encode("utf-8")).hexdigest()
 
 
+def _plain(value: Any) -> Any:
+    """Whole numbers as the customer wrote them (100, not 100.0)."""
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
+        return int(value)
+    if isinstance(value, list):
+        return [_plain(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    return value
+
+
 def _json(value: Any) -> str:
     """Data as JSON, with ``<`` escaped so no cell can close a tag."""
-    return json.dumps(value, ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")
+    return json.dumps(_plain(value), ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")
 
 
 def _num(value: Any) -> str:
