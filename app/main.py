@@ -28,6 +28,7 @@ from app.api import (
     routes_dashboard,
     routes_datasets,
     routes_formulate,
+    routes_formulations,
     routes_jobs,
     routes_mcp,
     routes_meta,
@@ -50,6 +51,7 @@ from app.observability import (
     log_event,
     metrics,
 )
+from app.services.formulations import FormulationRunner
 from app.services.gpu_watchdog import GpuWatchdog
 from app.services.worker import Worker
 from app.store import datasets as datasets_repo
@@ -207,6 +209,12 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         worker = Worker(settings, db_path=settings.db_path)
         app.state.worker = worker
         await worker.start()
+        # background dry runs (POST /v1/formulations): in memory, daemon threads
+        formulations = FormulationRunner(
+            workers=settings.formulation_workers, ttl_s=settings.formulation_ttl_s
+        )
+        formulations.start()
+        app.state.formulations = formulations
         watchdog = None
         if settings.gpu_watchdog_enabled:
             watchdog = GpuWatchdog(settings, get_worker=lambda: app.state.worker)
@@ -219,6 +227,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         finally:
             if watchdog is not None:
                 await watchdog.stop()
+            formulations.stop()
             await worker.stop()
             log_event("shutdown")
 
@@ -232,6 +241,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.state.settings = settings
     app.state.rate_limiter = TokenBucketLimiter()
     app.state.worker = None
+    app.state.formulations = None
     app.state.gpu_watchdog = None
     app.state.demo_api_key = None
 
@@ -312,6 +322,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.include_router(routes_jobs.router)
     app.include_router(routes_datasets.router)
     app.include_router(routes_formulate.router)
+    app.include_router(routes_formulations.router)
     app.include_router(routes_templates.router)
     app.include_router(routes_admin.router)
     if settings.mcp_enabled:

@@ -598,6 +598,33 @@ class FormulateResponse(BaseModel):
     review: Optional[dict[str, Any]] = None
 
 
+class FormulationLinks(BaseModel):
+    self: str
+
+
+class FormulationSubmitted(BaseModel):
+    """``POST /v1/formulations``: the check was accepted (or an identical
+    one, still running or just finished, was found: ``deduplicated``)."""
+
+    formulation_id: str
+    status: Literal["running", "done", "failed"]
+    links: FormulationLinks
+    deduplicated: bool
+
+
+class FormulationCheck(BaseModel):
+    """``GET /v1/formulations/{id}``.  ``result`` is exactly the body
+    ``POST /v1/formulate`` returns; ``error`` is the problem+json body it
+    would have returned (its ``status`` is the HTTP status)."""
+
+    formulation_id: str
+    status: Literal["running", "done", "failed"]
+    created_at: str
+    finished_at: Optional[str] = None
+    result: Optional[dict[str, Any]] = None
+    error: Optional[dict[str, Any]] = None
+
+
 # ---------------------------------------------------------------------------
 # catalog & account
 # ---------------------------------------------------------------------------
