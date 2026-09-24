@@ -18,10 +18,13 @@ Deliberately small:
   would hold the port through a restart.
 * **tenant-scoped**: another tenant's id is a 404, as is an expired one.
 * **bounded**: at most ``per_tenant`` checks running per tenant (429), at
-  most ``max_entries`` held, each kept ``ttl_s`` after it finishes.
+  most ``max_entries`` held (past that the oldest finished one goes first),
+  each kept ``ttl_s`` after it finishes.
 * **idempotent within a window**: the same body from the same tenant while a
-  check is running, or within ``dedup_s`` of it finishing, returns that
-  check -- so a client can safely resend a POST the proxy dropped.
+  check is running, or within ``dedup_s`` of it finishing successfully,
+  returns that check -- so a client can safely resend a POST the proxy
+  dropped.  A failed check is not reused: sending the body again runs it
+  again.
 """
 
 from __future__ import annotations
@@ -142,8 +145,10 @@ class FormulationRunner:
             for entry in reversed(list(self._entries.values())):
                 if entry.tenant_id != tenant_id or entry.key != key:
                     continue
+                # a failed check is not held against a resend: "try again" runs again
                 if entry.status == RUNNING or (
-                    entry.finished_mono is not None and now - entry.finished_mono <= self.dedup_s
+                    entry.status == DONE and entry.finished_mono is not None
+                    and now - entry.finished_mono <= self.dedup_s
                 ):
                     return entry, True
             running = sum(1 for e in self._entries.values() if e.tenant_id == tenant_id and e.status == RUNNING)

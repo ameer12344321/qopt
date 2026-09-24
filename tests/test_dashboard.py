@@ -404,6 +404,10 @@ SENSE_SENTENCES = (
     "Load at least 3 items.",
     "Minimise the weight and maximise the value.",
     "Maximise value subject to a maximum capacity of 100 kg.",
+    # only a bound is blanked: "at least cost" is still a goal (spec review, 2026-09-24)
+    "Deliver every parcel at least cost.",
+    "Maximise value; keep at least as many crates as boxes and at least as many boxes as bags.",
+    "Maximise the value, spending at most RM 500 and at least a third of the budget.",
 )
 
 
@@ -422,6 +426,7 @@ def test_the_page_reads_the_direction_exactly_as_the_server_does():
         server.append(r.sense or ("ambiguous" if r.ambiguous else "none"))
     assert page == server
     assert server[:4] == ["maximize", "minimize", "maximize", "minimize"]  # bounds are not goals
+    assert server[-3:] == ["minimize", "maximize", "maximize"]
 
 
 def _sense_literal() -> str:

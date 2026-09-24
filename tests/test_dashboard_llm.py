@@ -160,6 +160,32 @@ console.log(JSON.stringify({{goal: optimisesText(v.optimises), inModel: v.inMode
     assert got["count"] == "" and got["row"] == " = 40"
 
 
+def test_notes_are_on_the_card_and_never_in_the_solve_gate(assisted):
+    """A check that is ready apart from notes: the card lists the notes apart
+    (nothing to decide); the lists the gate shows hold only mismatches."""
+    from tests.assist_fakes import READY_TEXT, ready_answer
+
+    answer = ready_answer()
+    answer["data_findings"] = [{"id": "D1", "issue": "not_in_text", "data": {"field": "weight", "entity": "Textiles"},
+                                "requirement_id": None, "note": "The Textiles' weight comes from the data."}]
+    answer["questions"] = [{"id": "Q1", "requirement_id": "R3", "question": "Is leaving it out intended?"}]
+    assisted.answers = [answer]
+    res = formulate(assisted, body(READY_TEXT)).json()
+    assert res["status"] == "ready", res
+    script = _page_helpers() + f"""
+const v = checkVerdict({json.dumps(res)});
+console.log(JSON.stringify({{status: v.status, count: v.count, dataOnly: v.dataOnly.length, questions: v.questions.length,
+  notes: v.dataNotes.map(f => dataLabel(f) + findingValue(f)), asked: v.questionNotes.map(x => x.question)}}));"""
+    got = _run_js(script)
+    assert got == {"status": "ready", "count": 0, "dataOnly": 0, "questions": 0,
+                   "notes": ["weight of Textiles = 40"], "asked": ["Is leaving it out intended?"]}
+    # a review without the flag (none is issued now) keeps everything in the gate's lists
+    script = _page_helpers() + """
+const v = checkVerdict({status: 'mismatch', review: {data_vs_text: [{issue: 'not_in_text', field: 'capacity'}], questions: [{question: 'q'}]}});
+console.log(JSON.stringify([v.dataOnly.length, v.questions.length, v.dataNotes.length, v.questionNotes.length]));"""
+    assert _run_js(script) == [1, 1, 0, 0]
+
+
 def test_rule_wording_for_every_pattern():
     script = _page_helpers() + """
 const rows = ['A', 'B', 'C', 'D'];

@@ -247,7 +247,9 @@ QOPT/
 │   ├── test_trace_lowering.py      # Every side-constraint pattern over every scope, brute-forced against the feasibility audit; pair_bonus direction; the review
 │   ├── test_traced_api.py          # Over HTTP: formulate → confirmed_trace → solved exactly, no second model call; needs_answer; tampered or stale traces refused; CONFIRMATION_REQUIRED
 │   ├── test_assist_*.py            # The assisted check: brief, strict schema + prompt, checks, lowering (compiler-certified, reference-respected), engine, API (dry run, confirm, acknowledgement, marker gate)
-│   ├── test_formulations_async.py  # Background dry runs: same body as the sync route, failures, tenant isolation, dedup, in-flight cap, TTL
+│   ├── assist_fakes.py             # Shared helpers for the assisted-check tests (not collected): the prompt's worked example as an answer, a clean answer, template data, contexts
+│   ├── test_honesty_assist.py      # The honesty audit of the assisted route (claims A1–A8, docs/audits/honesty_audit_assist_v1.md)
+│   ├── test_formulations_async.py  # Background dry runs: same body as the sync route, failures (never reused), instant refusals, tenant isolation, dedup, in-flight cap, TTL
 │   ├── test_dashboard_llm.py       # The console's language-model switch under node: off = the old requests, on = assist, the solve decision, the check card and gate, the poller through the tunnel's errors
 │   ├── test_offline.py             # Offline router determinism (byte-identical IR across runs), inline number extraction, demo-data assumptions recorded, helpful unsupported-text error
 │   ├── test_api_e2e_offline.py     # Full HTTP lifecycle offline: 401/403, submit→poll→result per template, dry-run formulate, artifacts gating, cancel, pagination, RFC7807 shape, request-id echo
@@ -348,7 +350,7 @@ deterministically, in this order:
      not state or contradicts, and writes a restatement. `check_assist` (§ 4.3a) checks the answer
      against the text and the data; on failure ONE repair round, and a second failure is
      `422 FORMULATION_INVALID`. The response carries `status` (`"ready"`, or `"mismatch"` when
-     anything is to be shown before solving), the check to confirm (`assist`, stamped with
+     something must be acknowledged before solving, § 4.3a), the check to confirm (`assist`, stamped with
      `ASSIST_V1`, the template and SHA-256 hashes of the canonical text and data, and signed:
      `server_mac`, an HMAC-SHA256 over the rest with the server's key), a deterministic `review`
      and the model with the rules added.
@@ -365,12 +367,20 @@ deterministically, in this order:
      (`intake.mode == "assist"`) and makes no formulation call.
 
    Lowering (`app/llm/assist_lowering.py`) is route 3's own code: each rule resolves to its rows by
-   exact name, arithmetic that can never hold (alone, or against the data's own capacity or
-   `budget_k`) is refused before solving, and each rule is appended as an ordinary IR constraint
-   labelled `C<n>_<pattern>` whose penalty weight the compiler proves like every other.
+   exact name, and each rule is appended as an ordinary IR constraint labelled `C<n>_<pattern>`
+   (on a custom model, a label the model already uses gets `_added`, then `_added3`, …) whose
+   penalty weight the compiler proves like every other. Rules that can never hold are refused
+   before solving (`INFEASIBLE_WITH_DATA`, or § 4.3's `CONSTRAINT_UNSATISFIABLE` /
+   `CONSTRAINT_CONFLICT`) in these cases, each a proof: a rule alone; a row both required and
+   excluded; a count rule against the rows other rules require or exclude; on knapsack, the
+   required items heavier than the capacity, a count rule whose lightest choice (with the required
+   items) is, and a weight floor above it; on portfolio, more required assets than `budget_k`,
+   fewer left than `budget_k`, and a count rule over any of the assets that exactly `budget_k`
+   held cannot meet. Any other contradiction is solved and reported by the solve's feasibility
+   audit (`feasible: false`, the infeasibility notice first).
    `formulation.source` is `llm` with `prompt_version: "ASSIST_V1"` only when rules were added
-   (else `template`). This route never appends `TEXT_SCOPE_WARNING`; one warning per disagreement,
-   requirement not in the model and question takes its place.
+   (else `template`). This route never appends `TEXT_SCOPE_WARNING`; one warning per mismatch
+   (§ 4.3a) takes its place.
 
 > **No demo-data fallback on any customer path.** Earlier revisions filled gaps from bundled demo
 > datasets and regex extraction when the text carried no numbers. That is removed: an answer computed
@@ -379,10 +389,11 @@ deterministically, in this order:
 
 **Objective check (every route).** The direction stated in `problem_text` (`app/ir/sense.py`,
 deterministic, no LLM) is compared against `ir.original_sense or ir.sense`. Bound phrases are
-blanked before the direction is scored — "at least 3", "at most 2", and Bahasa Melayu "paling
-sedikit" / "paling banyak" before a number — because the superlative inside a bound is not a goal
-(two "at least" bounds once outvoted one "maximise"). The console's reader is generated from the
-same patterns. A contradiction is
+blanked before the direction is scored — "at least" / "at most" and Bahasa Melayu "paling
+sedikit" / "paling banyak" before a number ("at least 3", "at most one", "at least a third", "at
+least as many") — because the superlative inside a bound is not a goal (two "at least" bounds once
+outvoted one "maximise"); "at least cost" is still a goal. The console's reader carries a copy of
+the same patterns, pinned equal to the server's by a test. A contradiction is
 `422 OBJECTIVE_MISMATCH` — at submit for a named template, whose sense is declared statically as
 `ProblemTemplate.sense`, and in the pipeline for `auto`/`generic`. Never downgraded to a warning:
 solving the opposite objective and reporting it as "optimal" is the failure this spec exists to rule
@@ -786,9 +797,11 @@ route's template kinds are lowered through it.
   (`base.<field>`), what it already enforces, the attributes a linear rule may sum and the patterns
   that can be added.
 - User message: `<problem_text>`; `<template>` — the kind, its direction and the data facts the
-  answer must account for (knapsack `capacity`; portfolio `budget_k` and `risk_aversion`;
-  scheduling `n_slots`, and `allowed_slots` / `conflicts` when they restrict anything; tsp the
-  closed route, which comes back to the city it starts from; `generic` each constraint shown); `<data_brief>` — the canonical data rendered deterministically, whole
+  answer must account for, each with the pointer a finding about it uses (knapsack `capacity`;
+  portfolio `budget_k` and `risk_aversion`; scheduling `n_slots`, and `allowed_slots` /
+  `conflicts` when they restrict anything; tsp the closed route, which comes back to the city it
+  starts from, at `cities` with entity null; `generic` each constraint shown, at `constraints`
+  with its label); `<data_brief>` — the canonical data rendered deterministically, whole
   numbers as whole numbers: its figures, up to 200 rows with their attributes, a TSP matrix in full
   up to 20 cities (else its range), up to 400 edges or conflict pairs, up to 100 custom
   constraints, every cut stated; `<entity_index>` — the row names, mentioned names first, checked
@@ -796,11 +809,16 @@ route's template kinds are lowered through it.
   input tag (`<problem_text>`, `<template>`, `<data_brief>`, `<entity_index>`, `<catalogue>`, …)
   is refused before any call.
 - The answer (`app/llm/assist.py`): requirements; side constraints (route 3's patterns without
-  `group` or `pair_bonus`); `data_findings` `{issue: not_in_text | contradicts_text, data: {field,
-  entity}, requirement_id, note}` — a pointer, never a value; non-blocking questions; the
-  restatement. `status` is `mismatch` when there is any finding, any conflicting, missing or
-  unanswered requirement, any requirement other than background not added, or any question; the
-  review's `mismatch_count` counts topics (a requirement with its findings and questions is one).
+  `group` or `pair_bonus`); `data_findings` `{id: D<n>, issue: not_in_text | contradicts_text,
+  data: {field, entity}, requirement_id, note}` — a pointer, never a value; non-blocking questions; the
+  restatement. `status` is `mismatch` when something must be acknowledged before solving: a
+  conflicting, missing or unanswered requirement, a requirement other than background not added,
+  a finding the text contradicts, a finding that reports a data fact of `<template>`, and every
+  finding or question about one of those. Anything else the model notes — the rows and their own
+  numbers, which the template reads whatever the text says, or a question about a rule the model
+  carries — is shown in the review with `mismatch: false` and needs no acknowledgement (without
+  this, text that agreed with its data asked "Solve anyway?" in 1 of 2 live runs). The review's
+  `mismatch_count` counts topics (a requirement with its findings and questions is one).
 - Server-side checks (`app/llm/assist_checks.py::check_assist`), run after the call and again, with
   no model call, on every `confirmed_assist`: § 4.3's quote, entity, figure, coverage, pattern,
   reference, status and prose rules (a prose number may come from the text or the data brief), plus
@@ -808,15 +826,21 @@ route's template kinds are lowered through it.
   template enforces — never the objective, never scheduling `conflicts`, which are only
   penalised — and that field can carry that rule: a whole-model figure (`capacity`, `budget_k`,
   `n_slots`, a custom constraint) not for a sentence about particular rows that states no figure,
-  and a custom constraint not for rows other than its own; the template's structure (every city,
+  and a custom constraint never for a sentence that names rows outside it, nor for one about only
+  some of its rows unless it is a sum limit with no negative term and the sentence states its
+  figure (the limit then bounds that part of its sum); the template's structure (every city,
   task or node) not for a sentence about some of its rows; a task's allowed slots only when the
   data keeps the tasks the sentence names to the slots it states, or out of all of them),
   `BASE_FIGURE_MISMATCH` (an in_model limit whose sentence states another figure than the
-  data's), `CONFLICT_WITHOUT_FINDING`, `FALSE_CONFLICT` (a "conflict" whose figures all equal the
-  data's — a whole-model figure, or the row's own weight, value or expected return),
+  data's: a whole-model figure, or a custom constraint's rhs or k — a figure that is one of the
+  constraint's own coefficients is what a row costs, not another limit), `CONFLICT_WITHOUT_FINDING`,
+  `FALSE_CONFLICT` (a "conflict" whose figures all equal the data's — a whole-model figure, or the
+  row's own weight, value or expected return, whether the finding points at that figure or at the
+  row),
   `DATA_FIELD_INVALID`, `DATA_ENTITY_UNKNOWN`, `FINDING_REQUIREMENT_INVALID`,
   `DATA_FACT_UNACCOUNTED` (every data fact of `<template>` cited in the model or named in a
-  finding; a whole-model figure counts as cited only from a sentence that states that same figure,
+  finding that reports it — one about the field as a whole or about the fact's own row, so a
+  finding about one city is not the closed route; a whole-model figure counts as cited only from a sentence that states that same figure,
   the closed route only from one that says the route comes back, and an enforced fact only from a
   hard requirement it carries), `ENTITY_NOT_BINARY`, `INFEASIBLE_WITH_DATA`,
   `TOO_MANY_CONSTRAINTS`. The resolver runs inside the checks, so its issues get the repair round.
@@ -1013,8 +1037,9 @@ model call, so no key is needed: another prompt version, template, text or data 
 → `ASSIST_SIGNATURE`; a check with mismatches and no acknowledgement →
 `422 MISMATCH_NOT_ACKNOWLEDGED` listing them as `mismatches`. The result's `formulation` carries
 `assist` and `review` (with `acknowledged`), and `source: "llm"` with `prompt_version: "ASSIST_V1"`
-only when rules were added; `warnings[]` carries one line per disagreement, requirement not in the
-model and question, plus one saying the mismatches were acknowledged.
+only when rules were added; `warnings[]` carries one line per mismatch (a disagreement, a
+requirement not in the model, a data fact the text does not state, a question about one of them),
+plus one saying the mismatches were acknowledged.
 
 **`GET /v1/jobs/{id}` → 200** — `{job_id, status, stages: [{name, status, ms}], created_at, started_at,
 finished_at, error: null | {error_code, detail, stage}}`.
@@ -1063,22 +1088,27 @@ added with their meaning, rows and IR label, each quoted name's row with a `tran
 already does with `carried_by` (each cited field in the server's words, with the data's value),
 `text_vs_data` and `data_vs_text` with the data's values as the server reads them (and, for a data
 fact, the fact in the server's words), what is not added and why, background, the questions, the
-restatement, `mismatch_count`),
+restatement, `mismatch_count`; each finding and question says with `mismatch` whether it is one to
+acknowledge or a note),
 and the model shown carries the rules. Refusals before any model call: `problem_type: "auto"` or a
 `problem_text` that contains an input tag → `VALIDATION_ERROR`; no key or `options.llm: "offline"`
 → `NO_LLM_AVAILABLE`. Without `options.assist` nothing changes.
 
 **`POST /v1/formulations` → 202** — the same body, the same dry run, run in the background for a
 client behind a proxy that cuts long requests (a dry run that calls the model can outlast one):
-`{formulation_id, status: "running", links: {self}, deduplicated}` and a `Location` header. The
-same body from the same tenant while a check is running, or within 120 s of it finishing, returns
-that check (`deduplicated: true`), so a resent POST is safe. Refusals that need no work come back at
-once (`VALIDATION_ERROR`, `NO_LLM_AVAILABLE`); at most 2 checks run per tenant (`429 RATE_LIMITED`).
+`{formulation_id, status, links: {self}, deduplicated}` and a `Location` header; `status` is
+`"running"`, or `"done"` for a deduplicated POST of a check that has finished. The same body from
+the same tenant while a check is running, or within 120 s of it finishing successfully, returns
+that check (`deduplicated: true`), so a resent POST is safe; a failed check is not reused, so
+sending the body again runs it again. Refusals that need no work come back at once
+(`VALIDATION_ERROR`, `NO_LLM_AVAILABLE`), for `options.assist` and for a table under `auto` alike;
+at most 2 checks run per tenant (`429 RATE_LIMITED`).
 **`GET /v1/formulations/{id}` → 200** — `{formulation_id, status: running|done|failed, created_at,
 finished_at?, result?, error?}`: `result` is exactly the body `POST /v1/formulate` returns, `error`
 the problem+json it would have returned (with the POST's request id). Checks are held in memory,
-tenant-scoped, for `QOPT_FORMULATION_TTL_S` after they finish and lost when the server restarts:
-unknown, another tenant's, expired or lost → `404 FORMULATION_NOT_FOUND`.
+tenant-scoped, for `QOPT_FORMULATION_TTL_S` after they finish and lost when the server restarts;
+at most 100 are held across all tenants, and past that the oldest finished check goes first, before
+its TTL: unknown, another tenant's, expired, evicted or lost → `404 FORMULATION_NOT_FOUND`.
 
 ### Catalog & account
 
@@ -1604,14 +1634,14 @@ Trigger: key unset, or `options.llm == "offline"`. Behavior:
 | `test_entity_index.py` | values, counts and first rows in file order; numeric detection over every row; caps flagged and answered as "cannot tell"; names byte-identical to the mapping layer's; mentioned values first; measures as ranges and ID columns listed; the profile; input tags detected in any spelling |
 | `test_trace_lowering.py` | every side-constraint pattern over every scope (named rows, a group, every row) on knapsack and generic, brute-forced: the assignments the feasibility audit accepts are exactly the ones the pattern allows; pair_bonus in its own direction; a binding rule changes the optimum; impossible arithmetic refused before solving; size limits refused, never sampled; the review |
 | `test_traced_api.py` | over HTTP with a faked model: formulate returns trace + review + model; a blocking question holds it; failing the checks twice is refused and still billed; a confirmed trace solves exactly what was previewed with no second model call; tampered or stale confirmations refused; `CONFIRMATION_REQUIRED`; unmet requirements disclosed on the result; `auto` + a data object never calls the model; no key: formulate refused, a confirmed trace still solves |
-| `test_assist_brief.py` | the brief per template (names, the data facts to account for), deterministic with a hash blind to key order and to 100 vs 100.0, capped with the cap stated, no cell closing a tag, the numbers prose may use, pointers resolved |
+| `test_assist_brief.py` | the brief per template (names, the data facts to account for, each with its pointer in `<template>`), deterministic with a hash blind to key order and to 100 vs 100.0, capped with the cap stated, no cell or constraint label closing a tag, the numbers prose may use, pointers resolved (the whole `allowed_slots` field as the tasks it restricts) |
 | `test_assist_schema.py` | the strict `emit_assist` tool (only supported keywords; no group, no bonus, a finding carries no value); the prompt's worked example passes every check; static cache-marked blocks carrying the rendered example; the catalogue; reserved tags; the stamp |
-| `test_assist_checks.py` | every assisted-check code has a case: in_model enforced and figure-matched, a penalised field never enforcing, a field never carrying a rule it cannot (a whole-model figure for particular rows, the structure for some rows, allowed slots the data does not hold, a custom constraint for other variables, a number inside a row name), conflicts with their finding and never false (a row's own figure included), findings on real fields and rows, every data fact accounted for (a figure only where the text states it, the closed route, custom constraints), rules only where the template takes them, impossible rules refused, prose numbers |
+| `test_assist_checks.py` | every assisted-check code has a case: in_model enforced and figure-matched (a custom constraint's own rows and figure), a penalised field never enforcing, a field never carrying a rule it cannot (a whole-model figure for particular rows, the structure for some rows, allowed slots the data does not hold, a custom constraint for other variables or only some of its own, a number inside a row name), conflicts with their finding and never false (a row's own figure, pointed at the figure or at the row), findings on real fields and rows, every data fact accounted for (a figure only where the text states it, the closed route, custom constraints; a finding about one row never for a fact about the whole field), rules only where the template takes them, impossible rules refused (alone, against each other, against the capacity or `budget_k`), a custom model's constraint limit, what must be acknowledged and what is a note, prose numbers |
 | `test_assist_lowering.py` | the rules as labelled constraints over the template's own variables; the compiler certifies them and the exact reference respects them; no rule = the template's model; portfolio against its budget; generic labels never reused; the review's server-resolved values; what is optimised and what carries each in_model sentence in the server's words; warning lines with the server's values |
 | `test_assist_formulator.py` | one forced call with its own timeout and nothing else; the repair round; a second failure refused with its tokens; refusal and rate limit mapped; no key, no call |
-| `test_assist_api.py` | over HTTP with a faked model: the stamped check, review and model; ready vs mismatch; no `options.assist` = no change and no call; refusals first; failing twice refused and billed; a mapped upload hashes like the inline data; a confirmed check solves what it showed with no model call; mismatches must be acknowledged; changed confirmations refused; the marker gate; no key needed to confirm; MCP pass-through; a self-consistent edit refused by the signature, the key file private and kept, a shared `assist_secret` across servers |
-| `test_formulations_async.py` | the background body equals the sync one (plain and assisted); failures carry the same problem body and request id; instant refusals; tenant 404; dedup; the per-tenant cap; expiry and eviction; an unexpected failure is an opaque `INTERNAL` |
-| `test_dashboard_llm.py` | under node: off builds exactly the old requests; on asks for `auto` + `assist`; the switch's states; the solve decision; the check card on a real response; every rule's wording; the result lines; the markup and privacy line; the poller through 502/504/0 and a restart |
+| `test_assist_api.py` | over HTTP with a faked model: the stamped check, review and model; ready vs mismatch; notes alone leave a check ready; no `options.assist` = no change and no call; refusals first; failing twice refused and billed; a mapped upload hashes like the inline data; a confirmed check solves what it showed with no model call; mismatches must be acknowledged; changed confirmations refused; the marker gate; no key needed to confirm; MCP pass-through; a self-consistent edit refused by the signature, the key file private and kept (one too short to sign with refused), a shared `assist_secret` across servers |
+| `test_formulations_async.py` | the background body equals the sync one (plain and assisted); failures carry the same problem body and request id, and are not reused; instant refusals (assisted, and a table under `auto`); tenant 404; dedup; the per-tenant cap; expiry and eviction; an unexpected failure is an opaque `INTERNAL` |
+| `test_dashboard_llm.py` | under node: off builds exactly the old requests; on asks for `auto` + `assist`; the switch's states; the solve decision; the check card on a real response, its notes kept out of the Solve gate; every rule's wording; the result lines; the markup and privacy line; the poller through 502/504/0 and a restart |
 | `test_honesty_assist.py` | the honesty audit of the assisted route (claims A1–A8; `docs/audits/honesty_audit_assist_v1.md`): no weight from the model or the client; solved exactly as previewed (single and coordinated edits refused); the acknowledgement server-side on REST and MCP; the data → text direction (AF-1, AF-2, AF-3, AF-7); the data's values from the server (AF-4); default routes byte-identical; added rules respected whoever answers, against a brute-force oracle and a fuzz; provenance; the direction reader and bounds (AF-6) |
 | `test_offline.py` | router determinism (byte-identical), number extraction, demo-data assumption, unsupported-text guidance |
 | `test_api_e2e_offline.py` | full lifecycle per template over TestClient; dry-run formulate; artifacts open to every tenant; cancel; pagination; RFC7807 + request-id |

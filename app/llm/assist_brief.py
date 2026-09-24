@@ -290,6 +290,12 @@ class AssistContext:
     def n_rows(self) -> int:
         return len(self.names)
 
+    @property
+    def facts(self) -> frozenset[tuple[str, Optional[str]]]:
+        """Where each data fact is: the ``(field, entity)`` a finding that
+        reports it points at, exactly as ``<template>`` lists it."""
+        return frozenset((fld, entity) for fld, entity, _what in self.mandatory.values())
+
 
 def canonical_json(value: Any) -> str:
     """The one serialisation hashes are taken over."""
@@ -632,7 +638,14 @@ def resolve_pointer(ctx: AssistContext, field_name: str, entity: Optional[str]) 
             name = ctx.names[i]
             return [p for p in d.get("conflicts") or [] if name in p][:TERMS_SHOWN]
         if i is None:
-            return {"tasks": len(d["tasks"])} if field_name in ("tasks", "allowed_slots") and entity is None else None
+            if entity is not None or field_name not in ("tasks", "allowed_slots"):
+                return None
+            if field_name == "tasks":
+                return {"tasks": len(d["tasks"])}
+            # the whole field: the tasks it restricts, with their slots
+            full = set(range(int(d["n_slots"])))
+            kept = {nm: t["allowed_slots"] for nm, t in zip(ctx.names, d["tasks"]) if set(t["allowed_slots"]) != full}
+            return dict(list(kept.items())[:TERMS_SHOWN]) if kept else {"tasks": len(d["tasks"])}
         task = d["tasks"][i]
         return task if field_name == "tasks" else task.get("allowed_slots")
     # generic
@@ -687,13 +700,28 @@ def generic_constraint(ctx: AssistContext, label: str) -> Optional[dict[str, Any
     return None
 
 
+def reports_fact(fact: tuple[str, Optional[str]], field_name: str, entity: Optional[str]) -> bool:
+    """Whether a finding at ``{field, entity}`` reports the data fact at
+    ``fact`` (its ``(field, entity)``): a finding about the whole field
+    reports every fact on it, one about a row only the fact about that row
+    -- a finding about one city is not the closed route, nor one about a
+    task every task's allowed slots."""
+    return field_name == fact[0] and (entity is None or entity == fact[1])
+
+
+#: the most facts one finding's line names in the review
+FACTS_SHOWN = 10
+
+
 def fact_for(ctx: AssistContext, field_name: str, entity: Optional[str]) -> Optional[str]:
-    """The data fact a finding at ``{field, entity}`` reports, in the
+    """The data facts a finding at ``{field, entity}`` reports, in the
     server's words (``ctx.mandatory``), or None."""
-    for fld, fact_entity, what in ctx.mandatory.values():
-        if fld == field_name and (fact_entity is None or entity in (None, fact_entity)):
-            return what
-    return None
+    found = [what for fld, fact_entity, what in ctx.mandatory.values()
+             if reports_fact((fld, fact_entity), field_name, entity)]
+    if not found:
+        return None
+    more = len(found) - FACTS_SHOWN
+    return "; ".join(found[:FACTS_SHOWN]) + (f"; and {more} more" if more > 0 else "")
 
 
 def pointer_resolves(ctx: AssistContext, field_name: str, entity: Optional[str]) -> bool:
@@ -720,6 +748,7 @@ __all__ = [
     "canonical_json",
     "data_sha256",
     "fact_for",
+    "reports_fact",
     "fields_of",
     "generic_constraint",
     "plain",

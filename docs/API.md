@@ -678,8 +678,8 @@ Reading the result:
 - `warnings[]` is deduplicated and always worth logging — it carries the time-limit clamp, the
   ignored-`problem_text` notice, baseline and exact-reference swap-ins, every compiler caveat and, on a confirmed trace,
   one `not in the model (…)` line per requirement the model does not carry; on a confirmed check, one
-  line per disagreement, requirement not in the model and question, and one saying the mismatches were
-  acknowledged.
+  line per mismatch (a disagreement, a requirement not in the model, a data fact your text does not
+  state, a question about one of them), and one saying the mismatches were acknowledged.
 
 **Failed → `200`** with a closure body (not an error response — the request succeeded; the job did
 not). Captured 2026-09-24 from the knapsack request above with `options.solver: "hardware"`:
@@ -1216,8 +1216,10 @@ proves like every other.
    [`POST /v1/formulations`](#in-the-background-post-v1formulations)) with `options.assist: true`.
    One model call (two with the repair round); the answer is checked by the server against your
    text and your data before you see it. The response adds:
-   - `status` — `"ready"` when your text and your data agree, `"mismatch"` when there is anything to
-     look at before solving;
+   - `status` — `"ready"` when your text and your data agree, `"mismatch"` when something must be
+     acknowledged before solving: your text and your data disagree, your text asks for something the
+     model does not do, your data sets a limit or rule your text does not state, or a question about
+     one of those is open;
    - `assist` — the check to confirm: every sentence of your text as a requirement with its status
      (`in_model` · `added` · `conflicts_with_data` · `missing_from_data` · `not_added` ·
      `needs_answer`), the rules added (`side_constraints`), the findings about your data
@@ -1237,8 +1239,12 @@ proves like every other.
    - `review` — built by code, not by the model, for a person to read before solving: the values from
      your data are read by the server, `optimises` says in the server's words what the model
      optimises, and each sentence already in the model lists what carries it (`carried_by`, with the
-     data's value) — compare them with your own words;
-   - the model with the rules added, in `formulation`, `ir` and `compile_preview`.
+     data's value) — compare them with your own words. Each finding (`data_vs_text`) and question has
+     `mismatch`: `true` for one to acknowledge, `false` for a note that needs no decision (the rows'
+     own numbers, which the template reads whatever the text says, or a question about a rule the
+     model carries);
+   - the model with the rules added, in `ir` and `compile_preview` (`formulation` is your template's
+     data, or your custom model, as you sent it).
 2. **Confirm and solve.** `POST /v1/jobs` with the same `problem_type`, `problem_text` and
    `data`/`data_ref`, the `assist` object unchanged as `confirmed_assist`, and — when `status` was
    `"mismatch"` and the person who asked has seen the mismatches and chosen to solve anyway —
@@ -1261,7 +1267,7 @@ example data, and the text `"Choose items to load to maximise the total value. T
 
 ```jsonc
 // POST /v1/formulate  {"problem_type": "knapsack", "problem_text": "…", "data": {…}, "options": {"assist": true}}
-// → 200; "status": "mismatch"; "ir", "formulation" and "compile_preview" carry the constraints
+// → 200; "status": "mismatch"; "ir" and "compile_preview" carry the constraints
 //   capacity, C1_exclude and C2_at_most_k (15 binary variables); the review:
 {
  "prompt_version": "ASSIST_V1",
@@ -1364,7 +1370,8 @@ example data, and the text `"Choose items to load to maximise the total value. T
    "value": 100.0,
    "fact": "the capacity",
    "requirement_id": "R2",
-   "note": "The text says the truck carries 120 kg, but the data's capacity is 100."
+   "note": "The text says the truck carries 120 kg, but the data's capacity is 100.",
+   "mismatch": true
   }
  ],
  "not_added": [],
@@ -1380,7 +1387,8 @@ example data, and the text `"Choose items to load to maximise the total value. T
   {
    "id": "Q1",
    "requirement_id": "R2",
-   "question": "Which capacity is right: 120 kg, as the text says, or 100, as the data says?"
+   "question": "Which capacity is right: 120 kg, as the text says, or 100, as the data says?",
+   "mismatch": true
   }
  ],
  "restatement": "Choose items to load so that their total value is as large as possible. The data limits the total weight to 100, but the text says the truck carries 120 kg; if you solve anyway, the model keeps the data's 100. Frozen durian is never loaded, and at most 3 items are loaded. Delivery on Monday is background and changes nothing.",
@@ -1464,10 +1472,12 @@ language model can take longer). Auth: `X-API-Key`.
 {"formulation_id": "6f6d6cc742de48fda1c946497a0618ad", "status": "running", "links": {"self": "/v1/formulations/6f6d6cc742de48fda1c946497a0618ad"}, "deduplicated": false}
 ```
 
-The same body from the same account while its check is running, or within 120 s of it finishing,
-returns that check with `"deduplicated": true`, so resending a POST that a proxy dropped is safe.
-Refusals that need no work come back at once (`422 VALIDATION_ERROR`, `422 NO_LLM_AVAILABLE`), and
-at most 2 checks run per account at a time (`429 RATE_LIMITED` with `Retry-After`).
+The same body from the same account while its check is running, or within 120 s of it finishing
+successfully, returns that check with `"deduplicated": true` (and its `status`, `"done"` once it has
+finished), so resending a POST that a proxy dropped is safe. A failed check is not reused: sending the
+same body again runs the check again. Refusals that need no work come back at once
+(`422 VALIDATION_ERROR`, `422 NO_LLM_AVAILABLE` — for `options.assist`, and for a table under
+`auto`), and at most 2 checks run per account at a time (`429 RATE_LIMITED` with `Retry-After`).
 
 **`GET /v1/formulations/{formulation_id}` → `200`** — poll it:
 
@@ -1481,8 +1491,9 @@ at most 2 checks run per account at a time (`429 RATE_LIMITED` with `Retry-After
 A failed check comes back with `"status": "failed"` and `"error"`: the problem+json body the
 synchronous route would have returned, with the POST's request id. Checks are kept in the server's
 memory, for your account only, for `QOPT_FORMULATION_TTL_S` (3600 s) after they finish, and are lost
-when the server restarts: an unknown, expired or lost id — or another account's — is
-`404 FORMULATION_NOT_FOUND`; run the check again.
+when the server restarts; the server holds at most 100 checks across all accounts, and past that the
+oldest finished one goes first, before its time is up. An unknown, expired, evicted or lost id — or
+another account's — is `404 FORMULATION_NOT_FOUND`; run the check again.
 
 ---
 

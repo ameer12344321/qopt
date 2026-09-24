@@ -23,12 +23,13 @@ from __future__ import annotations
 
 import json
 import re
+from fractions import Fraction
 from typing import Any, Optional
 
 from app.errors import DatasetInvalidError, FormulationInvalidError
 from app.ir.model import IR, Provenance
 from app.ir.validate import validate_ir
-from app.llm.assist import AssistCheck, mismatch_topics
+from app.llm.assist import AssistCheck, mismatch_ids, mismatch_topics
 from app.llm.assist_brief import (
     SCALAR_FIELDS,
     AssistContext,
@@ -86,52 +87,106 @@ def resolve_assist(ctx: AssistContext, check: AssistCheck) -> tuple[list[dict[st
     except DatasetInvalidError as exc:  # pragma: no cover - template attributes are always numbers
         return [], list(resolved.notes), [{"code": "COLUMN_NOT_NUMERIC", "path": "side_constraints",
                                            "message": str(exc.detail)}]
-    issues.extend(_infeasible_with_data(ctx, entries))
+    issues.extend(_infeasible_with_data(ctx, entries, {sc.id: sc.coef_column for sc in scs}))
     if ctx.kind == "generic":
         # final labels now, so the review shows the label the IR will carry
         entries = _unique_labels(entries, {str(c.get("label")) for c in ctx.data.get("constraints") or []})
     return entries, list(resolved.notes), issues
 
 
-def _infeasible_with_data(ctx: AssistContext, entries: list[dict[str, Any]]) -> list[Issue]:
-    """Rules that, together with the template's own limit, leave no answer."""
+def _count_range(e: dict[str, Any]) -> Optional[tuple[int, int]]:
+    """The fewest and the most rows of its own a count rule lets the answer
+    hold, or None for a rule that counts nothing."""
+    n, k, pattern = len(e["rows"]), e.get("k"), e["pattern"]
+    if pattern == "at_least_one":
+        return 1, n
+    if pattern == "not_together":
+        return 0, 1
+    if k is None:
+        return None
+    return {"at_least_k": (int(k), n), "at_most_k": (0, int(k)), "exactly_k": (int(k), int(k))}.get(pattern)
+
+
+def _num(value: Any) -> Fraction:
+    """A figure of the data as the decimal the customer wrote (0.1 is 1/10)."""
+    return Fraction(repr(float(value)))
+
+
+def _rule(e: dict[str, Any]) -> str:
+    k = e.get("k")
+    return f"{e['id']} ({e['pattern']}" + (f", k = {int(k)}" if k is not None else "") + ")"
+
+
+def _infeasible_with_data(ctx: AssistContext, entries: list[dict[str, Any]],
+                          columns: dict[str, Optional[str]]) -> list[Issue]:
+    """Rules that, with each other and the template's own limit, leave no
+    answer.  Each test is a proof, so a refusal is never false; it is not
+    complete, and an answer that breaks a rule is still caught by the solve's
+    feasibility audit.  (A row both required and excluded, and a
+    not_together over two required rows, are refused by the resolver.)"""
     issues: list[Issue] = []
+
+    def refuse(message: str) -> None:
+        issues.append({"code": "INFEASIBLE_WITH_DATA", "path": "side_constraints",
+                       "message": message + "; no answer can satisfy both, so mark the rule "
+                                            "conflicts_with_data with a finding"})
+
     n = len(ctx.names)
-    forced_on = sorted({r for e in entries if e["pattern"] == "include" for r in e["rows"]})
-    forced_off = sorted({r for e in entries if e["pattern"] == "exclude" for r in e["rows"]})
+    forced_on = {r for e in entries if e["pattern"] == "include" for r in e["rows"]}
+    forced_off = {r for e in entries if e["pattern"] == "exclude" for r in e["rows"]}
+    counts = [(e, bounds) for e in entries if (bounds := _count_range(e)) is not None]
+    for e, (lo, hi) in counts:
+        rows = set(e["rows"])
+        if len(rows & forced_on) > hi:
+            refuse(f"{_rule(e)} allows at most {hi} of its rows, but other rules require "
+                   f"{len(rows & forced_on)} of them")
+        elif len(rows - forced_off) < lo:
+            refuse(f"{_rule(e)} needs at least {lo} of its rows, but other rules leave only "
+                   f"{len(rows - forced_off)} of them")
     if ctx.kind == "knapsack":
-        capacity = float(ctx.data["capacity"])
-        weights = ctx.attribute_values["weight"]
-        total = sum(weights[r] for r in forced_on)
-        if total > capacity:
-            issues.append({
-                "code": "INFEASIBLE_WITH_DATA", "path": "side_constraints",
-                "message": (f"the items the rules require ({', '.join(repr(ctx.names[r]) for r in forced_on)}) "
-                            f"weigh {total:g} together, more than the data's capacity {capacity:g}; no answer "
-                            "can satisfy both, so mark the rule conflicts_with_data with a finding"),
-            })
+        capacity = _num(ctx.data["capacity"])
+        weights = [_num(w) for w in ctx.attribute_values["weight"]]
+        base = sum((weights[r] for r in forced_on), Fraction(0))
+        if base > capacity:
+            refuse(f"the items the rules require ({', '.join(repr(ctx.names[r]) for r in sorted(forced_on))}) "
+                   f"weigh {_fmt(base)} together, more than the data's capacity {_fmt(capacity)}")
+        else:
+            for e, (lo, _hi) in counts:
+                rows = set(e["rows"])
+                more = lo - len(rows & forced_on)
+                free = sorted(weights[r] for r in rows - forced_on - forced_off)
+                lightest = base + sum(free[:more], Fraction(0))
+                if 0 < more <= len(free) and lightest > capacity:
+                    refuse(f"{_rule(e)} needs at least {lo} of its rows; the lightest such choice"
+                           + (" with the items other rules require" if forced_on else "")
+                           + f" weighs {_fmt(lightest)}, more than the data's capacity {_fmt(capacity)}")
+            for e in entries:
+                if e["pattern"] != "linear_ge" or columns.get(e["id"]) != "weight" or e.get("rhs") is None:
+                    continue
+                floor = _num(e["rhs"])
+                if floor > capacity:
+                    refuse(f"{_rule(e)} asks for a total weight of at least {_fmt(floor)} among its rows, "
+                           f"more than the data's capacity {_fmt(capacity)}")
     if ctx.kind == "portfolio":
         k = int(ctx.data["budget_k"])
         if len(forced_on) > k:
-            issues.append({"code": "INFEASIBLE_WITH_DATA", "path": "side_constraints",
-                           "message": f"the rules require {len(forced_on)} assets, but the data holds exactly "
-                                      f"budget_k = {k}; mark the rule conflicts_with_data with a finding"})
+            refuse(f"the rules require {len(forced_on)} assets, but the data holds exactly budget_k = {k}")
         if n - len(forced_off) < k:
-            issues.append({"code": "INFEASIBLE_WITH_DATA", "path": "side_constraints",
-                           "message": f"the rules exclude {len(forced_off)} of {n} assets, leaving fewer than "
-                                      f"budget_k = {k}; mark the rule conflicts_with_data with a finding"})
-        for e in entries:
-            if len(e["rows"]) != n or e["k"] is None:
-                continue
-            kk = int(e["k"])
-            bad = ((e["pattern"] == "at_least_k" and kk > k) or (e["pattern"] == "at_most_k" and kk < k)
-                   or (e["pattern"] == "exactly_k" and kk != k))
-            if bad:
-                issues.append({"code": "INFEASIBLE_WITH_DATA", "path": "side_constraints",
-                               "message": f"{e['id']} ({e['pattern']}, k = {kk}) over every asset cannot hold "
-                                          f"while the data holds exactly budget_k = {k}; the text and the data "
-                                          "disagree: mark it conflicts_with_data with a finding"})
+            refuse(f"the rules exclude {len(forced_off)} of {n} assets, leaving fewer than budget_k = {k}")
+        for e, (lo, hi) in counts:
+            # exactly k assets are held: those of the rule's rows, and the rest from outside them
+            rows = set(e["rows"])
+            outside_can = n - len(rows) - len(forced_off - rows)
+            outside_must = len(forced_on - rows)
+            if max(lo, k - outside_can) > min(hi, k - outside_must):
+                refuse(f"{_rule(e)} over {len(rows)} of the {n} assets cannot hold while the data holds "
+                       f"exactly budget_k = {k}" + (" and the other rules require or exclude assets"
+                                                    if forced_on or forced_off else ""))
     return issues
+
+
+def _fmt(value: Fraction) -> str:
+    return f"{float(value):g}"
 
 
 # ---------------------------------------------------------------------------
@@ -228,8 +283,10 @@ def build_assist_review(
     model already does, the rules added and the rows each covers, every
     disagreement between the text and the data (both ways, with the data's
     value as the server reads it), what is not added and why, and the
-    questions."""
+    questions.  Each finding and question says whether it is one of the
+    mismatches to acknowledge (``mismatch``) or only a note."""
     quotes = _requirement_quotes(check)
+    counted = mismatch_ids(check, facts=ctx.facts)
     var = _var_fn(ctx.kind, ctx.variable_names) if (ctx.kind in VAR_NAMES or ctx.kind == "generic") else None
     names = ctx.names
     added = []
@@ -274,6 +331,7 @@ def build_assist_review(
             "fact": fact_for(ctx, f.data.field, f.data.entity),
             "requirement_id": f.requirement_id,
             "note": f.note,
+            "mismatch": f.id in counted,
         }
         data_vs_text.append(item)
         if f.requirement_id:
@@ -307,10 +365,10 @@ def build_assist_review(
         "data_vs_text": data_vs_text,
         "not_added": not_added,
         "background": background,
-        "questions": [q.model_dump(mode="json") for q in check.questions],
+        "questions": [{**q.model_dump(mode="json"), "mismatch": q.id in counted} for q in check.questions],
         "restatement": check.restatement,
         "notes": list(notes or []),
-        "mismatch_count": mismatch_topics(check),
+        "mismatch_count": mismatch_topics(check, facts=ctx.facts),
     }
     if acknowledged is not None:
         review["acknowledged"] = bool(acknowledged)
@@ -358,10 +416,11 @@ def _where(field_name: str, entity: Optional[str]) -> str:
 
 
 def assist_scope_warnings(check: AssistCheck, ctx: AssistContext) -> list[str]:
-    """One warning per thing the customer was shown before solving: every
+    """One warning per mismatch the customer was shown before solving: every
     disagreement between the text and the data, every requirement not in the
-    model, every question.  The assisted route's successor of
-    TEXT_SCOPE_WARNING (background is left to the review)."""
+    model, every question about one of them.  The assisted route's successor
+    of TEXT_SCOPE_WARNING (background and the notes are left to the review)."""
+    counted = mismatch_ids(check, facts=ctx.facts)
     out: list[str] = []
     for r in check.requirements:
         why = (r.reason or "").strip().rstrip(".")
@@ -382,14 +441,15 @@ def assist_scope_warnings(check: AssistCheck, ctx: AssistContext) -> list[str]:
         elif r.status == "not_added" and r.kind != "context":
             out.append(f"not in the model ({r.kind} requirement {r.id}): \"{r.quote}\" - {why or 'not added'}")
     for f in check.data_findings:
-        if f.issue != "not_in_text":
+        if f.issue != "not_in_text" or f.id not in counted:
             continue
         shown = _shown(f.data.field, resolve_pointer(ctx, f.data.field, f.data.entity))
         fact = fact_for(ctx, f.data.field, f.data.entity) if not shown and f.data.entity is None else None
         out.append(f"the data sets {_where(f.data.field, f.data.entity)}{shown}"
                    + (f" ({fact})" if fact else "") + f", which the text does not state: {f.note}")
     for q in check.questions:
-        out.append(f"open question {q.id} for {q.requirement_id}: {q.question}")
+        if q.id in counted:
+            out.append(f"open question {q.id} for {q.requirement_id}: {q.question}")
     return out
 
 

@@ -82,6 +82,25 @@ def test_refusals_that_need_no_work_come_back_at_once(client, tenants):
     assert client.post("/v1/formulations", json=plain_body()).status_code == 401
 
 
+def test_a_table_the_formulation_engine_would_read_is_refused_at_once_without_a_model(client, tenants):
+    """Spec review, 2026-09-24: the traced route's refusals came back as a
+    failed check; they need no work, so they come back at once, as the sync
+    route answers them."""
+    from tests.llm_fakes import example_csv, prompt_example
+    from tests.test_datasets_intake import upload
+
+    key = tenants["a"]["api_key"]
+    ds = upload(client, key, "cargo.csv", example_csv())["dataset_id"]
+    body = {"problem_text": prompt_example()[0], "data_ref": {"dataset_id": ds}}
+    sync = client.post("/v1/formulate", json=body, headers=auth(key))
+    r = client.post("/v1/formulations", json=body, headers=auth(key))
+    assert r.status_code == sync.status_code == 422
+    assert r.json()["error_code"] == sync.json()["error_code"] == "NO_LLM_AVAILABLE"
+    mapped = {**body, "data_ref": {"dataset_id": ds, "mapping": {"name": "name"}}}
+    assert client.post("/v1/formulations", json=mapped, headers=auth(key)).json()["error_code"] in (
+        "NO_LLM_AVAILABLE", "VALIDATION_ERROR")
+
+
 def test_a_check_is_only_ever_its_tenants(client, tenants):
     r = client.post("/v1/formulations", json=plain_body(), headers=auth(tenants["a"]["api_key"]))
     fid = r.json()["formulation_id"]
@@ -165,6 +184,31 @@ def test_finished_checks_expire_and_the_store_is_capped():
         with pytest.raises(FormulationNotFoundError):
             runner.get("t", ids[0])  # evicted, oldest first
         assert runner.get("t", ids[-1]).result == {"n": 4}
+    finally:
+        runner.stop()
+
+
+def test_a_failed_check_is_not_reused_so_trying_again_runs_again():
+    """Spec review, 2026-09-24: the console's "Try again" resends the same
+    body; a failure (a model error that asks to be retried) must not come
+    back from the dedup window."""
+    runner = FormulationRunner(workers=1, dedup_s=120)
+    calls = {"n": 0}
+
+    def flaky() -> dict[str, Any]:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RateLimitedError("busy, try again", retry_after_s=1)
+        return {"n": calls["n"]}
+
+    try:
+        first, _ = runner.submit("t", "same body", flaky)
+        assert finish(runner, "t", first.id).status == "failed"
+        again, dedup = runner.submit("t", "same body", flaky)
+        assert not dedup and again.id != first.id
+        assert finish(runner, "t", again.id).result == {"n": 2}
+        third, dedup = runner.submit("t", "same body", flaky)
+        assert dedup and third.id == again.id  # a check that succeeded is reused
     finally:
         runner.stop()
 

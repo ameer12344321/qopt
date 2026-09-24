@@ -69,6 +69,7 @@ from app.llm.assist_checks import check_assist
 from app.llm.assist_lowering import (
     assist_scope_warnings,
     build_assist_bundle,
+    build_assist_review,
     lower_assist_bundle,
     resolve_assist,
 )
@@ -1103,10 +1104,11 @@ def test_a4_af1_evidence_the_hollow_label_passes_every_check_today():
         if check_assist(check, ctx):
             continue  # fixed for this case
         rid = answer["requirements"][-1]["id"]
-        assert not [m for m in mismatches(check) if m.get("id") == rid or m.get("requirement_id") == rid], case
+        assert not [m for m in mismatches(check, facts=ctx.facts)
+                    if m.get("id") == rid or m.get("requirement_id") == rid], case
         assert not [w for w in assist_scope_warnings(check, ctx) if rid in w], case
         if kind == "knapsack":
-            assert assist_status(check) == "ready"
+            assert assist_status(check, facts=ctx.facts) == "ready"
 
 
 def test_a4_af1_residual_a_slot_rule_the_data_does_not_hold_is_not_in_the_model():
@@ -1301,7 +1303,8 @@ def test_a5_every_value_shown_about_the_data_is_the_servers_even_when_the_model_
     wrong = "The data holds {} here.".format({"knapsack": "25", "portfolio": "0.5", "scheduling": "2"}[kind])
     findings = [finding(f"D{i + 1}", "not_in_text", fld, ent, None, wrong) for i, (fld, ent) in enumerate(pointers)]
     for key, (fld, ent, _w) in ctx.mandatory.items():
-        if not any(f["data"]["field"] == fld for f in findings):
+        # a finding about one row does not report a fact about the whole field
+        if not any(f["data"]["field"] == fld and f["data"]["entity"] in (None, ent) for f in findings):
             findings.append(finding(f"D{len(findings) + 1}", "not_in_text", fld, ent, None, "Not in the text."))
     answer = check_of([req("R1", text.rstrip("."), "objective", "in_model", ["objective"])], findings=findings,
                       restatement="Optimise the objective the data describes.")
@@ -1357,17 +1360,31 @@ def test_a5_af4_the_disagreement_warning_carries_the_servers_value(lab):
 
 
 def test_a5_af4_a_row_finding_warning_carries_the_servers_value():
-    text = f"{OBJ}."
+    text = f"{OBJ}. The Textiles weigh 60 kg."
     data = template_data("knapsack")
-    answer = check_of([req("R1", OBJ, "objective", "in_model", ["objective"])], findings=[
+    answer = check_of([req("R1", OBJ, "objective", "in_model", ["objective"]),
+                       req("R2", "The Textiles weigh 60 kg", "hard", "conflicts_with_data", [],
+                           "The data's Textiles weigh 25.")], findings=[  # the data says 40
         finding("D1", "not_in_text", "capacity", None, None, "The data limits the weight."),
-        finding("D2", "not_in_text", "weight", "Textiles", None, "The Textiles weigh 25."),  # the data says 40
-    ], restatement="Maximise value within the data's capacity of 100.")
+        finding("D2", "contradicts_text", "weight", "Textiles", "R2", "The Textiles weigh 25."),
+    ], restatement="Maximise value within the data's capacity of 100; the Textiles weigh 60 kg in the text.")
     ctx = ctx_for("knapsack", text, data)
     check = parse_assist(answer)
     assert check_assist(check, ctx) == []
     line = next(w for w in assist_scope_warnings(check, ctx) if "Textiles" in w)
-    assert "40" in line, line
+    assert "weight of 'Textiles' = 40" in line, line
+    # a note about a row (not a mismatch) gets no warning line; the review shows the server's value
+    note = check_of([req("R1", OBJ, "objective", "in_model", ["objective"])], findings=[
+        finding("D1", "not_in_text", "capacity", None, None, "The data limits the weight."),
+        finding("D2", "not_in_text", "weight", "Textiles", None, "The Textiles weigh 25."),
+    ], restatement="Maximise value within the data's capacity of 100.")
+    ctx = ctx_for("knapsack", f"{OBJ}.", data)
+    check = parse_assist(note)
+    assert check_assist(check, ctx) == []
+    assert not [w for w in assist_scope_warnings(check, ctx) if "Textiles" in w]
+    review = build_assist_review(ctx, check, prompt_version="ASSIST_V1", status="mismatch")
+    row = next(f for f in review["data_vs_text"] if f["id"] == "D2")
+    assert row["value"] == 40.0 and row["mismatch"] is False
 
 
 # ===========================================================================
@@ -1468,7 +1485,6 @@ def test_a6_the_assisted_route_warns_once_per_disagreement_gap_and_question_and_
         "R7": 'not in the model (out_of_scope requirement R7): "Email the manifest to the depot"',
         "R8": 'waiting for an answer (hard requirement R8): "Load the Rubber gloves or the Herbal supplements"',
         "R10": 'not in the model (objective requirement R10): "Keep the total weight as small as possible"',
-        "D3": "the data sets items, which the text does not state",
         "Q1": "open question Q1 for R8",
         "Q2": "open question Q2 for R2",
     }
@@ -1485,6 +1501,9 @@ def test_a6_the_assisted_route_warns_once_per_disagreement_gap_and_question_and_
     assert sum("acknowledged before solving" in w for w in result["warnings"]) == 1
     assert not [w for w in pre["warnings"] if "acknowledged" in w]
     assert result["formulation"]["review"]["background"][0]["requirement_id"] == "R9"
+    # D3 notes the rows, which the template reads whatever the text says: shown, not a mismatch, no warning
+    d3 = next(f for f in pre["review"]["data_vs_text"] if f["id"] == "D3")
+    assert d3["mismatch"] is False and not [w for w in pre["warnings"] if w.startswith("the data sets items")]
 
 
 @pytest.mark.parametrize("kind, text, data, answer", [
@@ -1584,21 +1603,37 @@ def test_a7_generic_the_added_rule_holds_against_the_customers_own_optimum(lab, 
 
 
 def test_a7_a_contradictory_confirmed_model_is_loud_before_and_after(lab):
-    """Capacity 20 of 10 kg items and "at least 3 items": every check passes
-    (the rule is satisfiable alone), the model is not.  The preview says so,
-    and the result says feasible: false with the notice first."""
+    """Capacity 20 of 10 kg items.  "At least 3 items" is refused before
+    solving (the three lightest weigh 30; spec review, 2026-09-24).  Two rules
+    that each fit alone but not together -- both of A and B, and C or D --
+    pass every check, the model does not: the preview says so, and the result
+    says feasible: false with the notice first."""
+    app = lab.make()
     text = f"{OBJ}. The truck can carry 20 kg. Load at least 3 items."
-    answer = check_of(
+    lab.answers = [check_of(
         [req("R1", OBJ, "objective", "in_model", ["objective"]),
          req("R2", "The truck can carry 20 kg", "hard", "in_model", ["base.capacity"]),
          req("R3", "Load at least 3 items", "hard", "added", ["C1"])],
         [rule("C1", "at_least_k", "R3", k=(3, "at least 3 items"))],
-        restatement="Maximise value within 20 kg, loading at least 3 items.")
-    app = lab.make()
+        restatement="Maximise value within 20 kg, loading at least 3 items.")] * 2
+    r = formulate(app, payload("knapsack", text, K1_DATA))
+    assert r.status_code == 422 and {e["code"] for e in r.json()["errors"]} == {"INFEASIBLE_WITH_DATA"}, r.text
+    assert "weighs 30" in r.json()["errors"][0]["message"]
+    text = f"{OBJ}. The truck can carry 20 kg. Load at least 2 of item A and item B. Load item C or item D."
+    answer = check_of(
+        [req("R1", OBJ, "objective", "in_model", ["objective"]),
+         req("R2", "The truck can carry 20 kg", "hard", "in_model", ["base.capacity"]),
+         req("R3", "Load at least 2 of item A and item B", "hard", "added", ["C1"]),
+         req("R4", "Load item C or item D", "hard", "added", ["C2"])],
+        [rule("C1", "at_least_k", "R3", [("item A", "item A"), ("item B", "item B")], k=(2, "at least 2")),
+         rule("C2", "at_least_one", "R4", [("item C", "item C"), ("item D", "item D")])],
+        restatement="Maximise value within 20 kg, loading at least 2 of item A and item B, and item C or item D.")
     pre = preview(lab, app, "knapsack", text, K1_DATA, answer)
     assert pre["compile_preview"]["verification"]["feasible_exists"] is False
     result = run(app, payload("knapsack", text, K1_DATA), pre["assist"])
-    assert plain_best(K1_DATA, [{"id": "C1", "pattern": "at_least_k", "rows": None, "k": 3}]) is None
+    rules = [{"id": "C1", "pattern": "at_least_k", "rows": ["item A", "item B"], "k": 2},
+             {"id": "C2", "pattern": "at_least_one", "rows": ["item C", "item D"]}]
+    assert plain_best(K1_DATA, rules) is None
     assert result["solution"]["feasible"] is False and result["solution"]["violations"]
     assert result["quality"]["certificate"] == "heuristic"
     from app.llm.explainer import infeasibility_notice

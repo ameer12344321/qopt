@@ -32,6 +32,7 @@ from typing import Any, Optional
 from app.config import Settings
 from app.errors import (
     FormulationInvalidError,
+    InternalError,
     MismatchNotAcknowledgedError,
     NoLlmAvailableError,
     ObjectiveMismatchError,
@@ -128,6 +129,14 @@ def _key_file(path: str) -> bytes:
             key = fh.read().strip()
     finally:
         os.unlink(tmp)
+    if len(key) < 32:
+        # a file this code never wrote (every key it makes is 64 bytes): an
+        # empty key would sign nothing, so refuse rather than use it
+        raise InternalError(
+            f"The server cannot sign checks: its key file {ASSIST_KEY_FILE} in the data directory is "
+            "empty or shorter than 32 bytes. Delete it (a new key is made) or set QOPT_ASSIST_SECRET.",
+            stage="formulating",
+        )
     return key
 
 
@@ -227,7 +236,7 @@ def assist_dry_run(
         bundle = build_assist_bundle(ctx, entries)
         lowered, ir = lower_assist_bundle(bundle, prompt_version=ASSIST_PROMPT_VERSION)
         _check_direction(ctx.text, problem_type, ir)
-        status = assist_status(check)
+        status = assist_status(check, facts=ctx.facts)
         review = build_assist_review(ctx, check, prompt_version=ASSIST_PROMPT_VERSION, status=status,
                                      entries=entries, notes=notes, data_source=data_source)
         warnings = list(llm.warnings) + assist_scope_warnings(check, ctx)
@@ -306,8 +315,8 @@ def confirm_assist(
             "This check was changed after the server issued it, or another server issued it. Send it "
             "exactly as POST /v1/formulate returned it, or run the check again.",
         )
-    found = mismatches(check)
-    topics = mismatch_topics(check)
+    found = mismatches(check, facts=ctx.facts)
+    topics = mismatch_topics(check, facts=ctx.facts)
     if found and not acknowledge_mismatches:
         raise MismatchNotAcknowledgedError(
             f"The check found {topics} thing(s) where the text and the data do not match, and they "
@@ -323,7 +332,7 @@ def confirm_assist(
     bundle = build_assist_bundle(ctx, entries)
     lowered, ir = lower_assist_bundle(bundle, prompt_version=ASSIST_PROMPT_VERSION)
     _check_direction(ctx.text, problem_type, ir)
-    status = assist_status(check)
+    status = assist_status(check, facts=ctx.facts)
     review = build_assist_review(ctx, check, prompt_version=confirmed.prompt_version, status=status,
                                  entries=entries, notes=notes, data_source=data_source,
                                  acknowledged=bool(found) and acknowledge_mismatches)

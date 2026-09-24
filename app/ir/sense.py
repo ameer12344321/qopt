@@ -27,7 +27,8 @@ tie is reported as ambiguous rather than guessed at.
 Bound phrases are blanked before scoring, for the same reason: "at least 3
 items" and "paling sedikit 3 barang" state a limit, and the superlative
 inside them is not a goal.  Without this, two "at least" bounds (2 + 2)
-outvoted one "maximise" (3).
+outvoted one "maximise" (3).  Only a bound is blanked: "at least cost"
+is still a goal.
 
 English and Bahasa Melayu are both recognised.
 """
@@ -78,11 +79,17 @@ _MAXIMIZE_PATTERNS: tuple[tuple[re.Pattern[str], int], ...] = (
 )
 
 #: Bound phrases, blanked before scoring (see the module docstring): English
-#: "at least" / "at most", and Bahasa Melayu "paling sedikit" / "paling banyak"
-#: when a number follows ("paling sedikit 3" = at least 3).  Without a number
-#: they are superlatives and still score ("kos paling sedikit").
+#: "at least" / "at most" and Bahasa Melayu "paling sedikit" / "paling banyak",
+#: each when a number follows ("at least 3", "at most one", "at least a
+#: third", "at least as many"; "paling sedikit 3" = at least 3).  Otherwise
+#: they are superlatives and still score ("at least cost", "kos paling sedikit").
 _BOUND_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\bat\s+(?:the\s+)?(?:least|most)\b", re.I),
+    re.compile(
+        r"\bat\s+(?:the\s+)?(?:least|most)\s+(?=(?:rm\s*|[$€£])?\d|(?:a|an|as|once|twice|double|triple|half"
+        r"|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|twenty|thirty|forty|fifty"
+        r"|sixty|seventy|eighty|ninety|hundred|thousand|million)\b)",
+        re.I,
+    ),
     re.compile(
         r"\bpaling\s+(?:sedikit|banyak)\s+(?=\d|(?:satu|dua|tiga|empat|lima|enam|tujuh|lapan|sembilan"
         r"|sepuluh|sebelas|seratus|seribu)\b)",

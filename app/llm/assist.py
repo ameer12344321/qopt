@@ -26,12 +26,13 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+from collections.abc import Collection
 from typing import Annotated, Any, Literal, Optional, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.errors import FormulationInvalidError
-from app.llm.assist_brief import ASSIST_KINDS, ASSIST_PATTERNS, canonical_json
+from app.llm.assist_brief import ASSIST_KINDS, ASSIST_PATTERNS, canonical_json, reports_fact
 from app.llm.strict_schema import strict_node
 from app.llm.trace import Count, Figure, Mention, schema_issues
 
@@ -237,42 +238,66 @@ def unstamped(check: AssistCheck) -> dict[str, Any]:
     return body
 
 
-def mismatches(check: AssistCheck) -> list[dict[str, Any]]:
-    """Everything the customer must see before solving: every finding, every
-    requirement the model does not honour as stated (context aside), every
-    question.  Empty means the text and the data agree."""
+def _open(r: AssistRequirement) -> bool:
+    """A requirement the model, as built, does not carry as the text states
+    it (background aside)."""
+    return r.status in MISMATCH_STATUSES or (r.status == "not_added" and r.kind != "context")
+
+
+def _counted(check: AssistCheck, facts: Collection[tuple[str, Optional[str]]]) -> tuple[
+        list[AssistRequirement], list[DataFinding], list[AssistQuestion], set[str]]:
+    """What the customer must acknowledge before solving, and its topics.
+
+    Every open requirement; every finding that the text contradicts, that
+    reports a data fact ``<template>`` lists (``facts``: the ``(field,
+    entity)`` of each; ``reports_fact``) or that explains an open requirement; every
+    question about one of those topics.  Anything else the model notes about
+    the data -- the rows and their own numbers, which the template reads
+    whatever the text says -- or asks about a rule it carries is shown, and
+    changes nothing."""
+    open_reqs = [r for r in check.requirements if _open(r)]
+    open_ids = {r.id for r in open_reqs}
+    findings = [f for f in check.data_findings
+                if f.issue == "contradicts_text" or f.requirement_id in open_ids
+                or any(reports_fact(fact, f.data.field, f.data.entity) for fact in facts)]
+    topics = open_ids | {f.requirement_id or f.id for f in findings}
+    questions = [q for q in check.questions if q.requirement_id in topics]
+    return open_reqs, findings, questions, topics
+
+
+def mismatch_ids(check: AssistCheck, *, facts: Collection[tuple[str, Optional[str]]]) -> set[str]:
+    """The ids (R, D and Q) of everything the customer must acknowledge."""
+    reqs, findings, questions, _topics = _counted(check, facts)
+    return {r.id for r in reqs} | {f.id for f in findings} | {q.id for q in questions}
+
+
+def mismatches(check: AssistCheck, *, facts: Collection[tuple[str, Optional[str]]]) -> list[dict[str, Any]]:
+    """Everything the customer must see before solving (``_counted``).
+    Empty means the text and the data agree."""
+    reqs, findings, questions, _topics = _counted(check, facts)
     out: list[dict[str, Any]] = []
-    for f in check.data_findings:
+    for f in findings:
         out.append({"kind": "data_finding", "id": f.id, "issue": f.issue,
                     "field": f.data.field, "entity": f.data.entity, "note": f.note})
-    for r in check.requirements:
-        if r.status in MISMATCH_STATUSES or (r.status == "not_added" and r.kind != "context"):
-            out.append({"kind": "requirement", "id": r.id, "status": r.status,
-                        "quote": r.quote, "reason": r.reason})
-    for q in check.questions:
+    for r in reqs:
+        out.append({"kind": "requirement", "id": r.id, "status": r.status,
+                    "quote": r.quote, "reason": r.reason})
+    for q in questions:
         out.append({"kind": "question", "id": q.id, "requirement_id": q.requirement_id,
                     "question": q.question})
     return out
 
 
-def mismatch_topics(check: AssistCheck) -> int:
+def mismatch_topics(check: AssistCheck, *, facts: Collection[tuple[str, Optional[str]]]) -> int:
     """How many separate things the customer has to look at: a requirement
-    together with the findings and questions about it is one; a finding or
-    question about nothing else is one of its own."""
-    topics: set[str] = set()
-    for r in check.requirements:
-        if r.status in MISMATCH_STATUSES or (r.status == "not_added" and r.kind != "context"):
-            topics.add(r.id)
-    for f in check.data_findings:
-        topics.add(f.requirement_id or f.id)
-    for q in check.questions:
-        topics.add(q.requirement_id)
-    return len(topics)
+    together with the findings and questions about it is one; a finding
+    about nothing else is one of its own."""
+    return len(_counted(check, facts)[3])
 
 
-def assist_status(check: AssistCheck) -> str:
-    """``mismatch`` when there is anything to show before solving, else ``ready``."""
-    return MISMATCH if mismatches(check) else READY
+def assist_status(check: AssistCheck, *, facts: Collection[tuple[str, Optional[str]]]) -> str:
+    """``mismatch`` when there is anything to acknowledge before solving, else ``ready``."""
+    return MISMATCH if _counted(check, facts)[3] else READY
 
 
 __all__ = [
@@ -293,6 +318,7 @@ __all__ = [
     "TOOL_NAME",
     "assist_status",
     "build_emit_assist_tool",
+    "mismatch_ids",
     "mismatch_topics",
     "mismatches",
     "parse_assist",

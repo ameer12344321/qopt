@@ -114,6 +114,11 @@ def test_limit_nouns_do_not_outvote_the_objective_verb(text, expected):
         ("Maximise the value. Fund at least 2 projects. Fund at least one of alpha and beta.", MAXIMIZE),
         ("Maximise value; load at least 3 items, at least 2 crates and at the least 1 box.", MAXIMIZE),
         ("Minimise the cost; use at most 3 trucks.", MINIMIZE),
+        # only a bound is blanked (spec review, 2026-09-24): "at least cost" is a goal
+        ("Deliver every parcel at least cost.", MINIMIZE),
+        ("Ship everything at the least cost.", MINIMIZE),
+        ("Maximise value; keep at least as many crates as boxes and at least as many boxes as bags.", MAXIMIZE),
+        ("Maximise the value, spending at most RM 500 and at least a third of the budget.", MAXIMIZE),
         # Bahasa Melayu: "paling sedikit 3" is "at least 3", "paling banyak 3" is "at most 3"
         ("Maksimumkan nilai. Muatkan paling sedikit 3 barang dan paling sedikit 2 kotak.", MAXIMIZE),
         ("Maksimumkan nilai, paling sedikit dua barang, paling sedikit tiga kotak.", MAXIMIZE),

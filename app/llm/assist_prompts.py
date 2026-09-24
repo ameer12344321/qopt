@@ -107,17 +107,20 @@ never change a figure in the data, never set a penalty weight.
    k and rhs carry the words from problem_text that state them. coef_column is one of the
    attributes the catalogue lists for this template.
 4. Data findings, the data against the text: one for every data fact <template> lists that the
-   text does not state (issue not_in_text), and one for every figure in the data that the text
-   contradicts (issue contradicts_text, requirement_id naming the requirement). A figure is
-   stated only when the text gives that same figure: "within the capacity" does not state the
-   data's capacity, so it gets a finding, and the customer is shown the figure. Add one too for
-   anything else in the data the customer would want to know the text leaves out, but not what the
-   text already covers in general words ("every city", "all items"). A finding points at data.field
-   and, for one row, data.entity (the exact name from <entity_index>, or a constraint's label);
-   entity is null for a figure or for the field as a whole (e.g. every item's weight). Never type
-   the data's value: the server shows it.
-5. questions: one for every needs_answer requirement, plus anything else the customer should
-   settle. They never stop anything; the customer decides whether to solve anyway.
+   text does not state (issue not_in_text), pointing at data.field and data.entity exactly as
+   <template> lists that fact; and one for every figure in the data that the text contradicts
+   (issue contradicts_text, requirement_id naming the requirement), pointing at that figure: its
+   field, with the row's exact name from <entity_index> for one row's figure or the label for a
+   custom constraint's, else entity null. A figure is stated only when the text gives that same
+   figure: "within the capacity" does not state the data's capacity, so it gets a finding, and
+   the customer is shown the figure. Nothing else is a finding: the rows and their own numbers
+   (every item's weight and value, every asset's return and covariance, every distance, every
+   edge) are what the template reads, and the text need not repeat them. Never type the data's
+   value: the server shows it.
+5. questions: one for every needs_answer requirement, and one where the text and the data
+   disagree and the customer must say which is right. Ask nothing else: never ask to confirm a
+   rule the text states plainly. They never stop anything; the customer decides whether to solve
+   anyway.
 6. restatement: in the language of problem_text and only that language (English text, English
    restatement; Malay text, Malay restatement), in plain sentences: no symbols, no slashes, no
    bullet lists, no headings. Say what is optimised,
@@ -170,7 +173,7 @@ If "or" could be read as inclusive or exclusive and the reading changes the answ
 - Every quote is copied exactly from problem_text, and every sentence is covered.
 - Every hard rule is in_model, added, or carries its reason or question.
 - Every data fact <template> lists is cited by an in_model requirement whose sentence states it
-  (for a figure, the same figure) or named in a finding.
+  (for a figure, the same figure) or named in a finding that points at it as <template> lists it.
 - Every row name is copied exactly from <entity_index>.
 - The restatement mentions every rule, every disagreement and every gap.
 
@@ -230,8 +233,10 @@ def render_template_block(ctx: AssistContext) -> str:
     if ctx.mandatory:
         facts = []
         for key, (fld, entity, what) in ctx.mandatory.items():
-            facts.append(f"{what} (data.field {fld}" + (f", entity {entity!r}" if entity else "") + ")")
-        lines.append("data facts to account for: " + "; ".join(facts))
+            facts.append(f"{what} (data.field {fld}, entity " + (repr(entity) if entity else "null") + ")")
+        # a custom constraint's label is the customer's text: escaped as in
+        # the brief, so no label can close a tag
+        lines.append(("data facts to account for: " + "; ".join(facts)).replace("<", "\\u003c"))
     else:
         lines.append("data facts to account for: none beyond the rows")
     return "\n".join(lines)

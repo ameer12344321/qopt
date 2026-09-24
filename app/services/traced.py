@@ -199,17 +199,9 @@ def _lower(
     return resolved, outcome
 
 
-def formulate_for_ref(
-    problem_text: str,
-    ref: Any,
-    tenant_id: str,
-    settings: Settings,
-    *,
-    llm_option: str = "auto",
-    client: Any = None,
-) -> TracedFormulationResult:
-    """``POST /v1/formulate`` for a table.  Every ``QoptError`` raised after
-    the model call carries ``.usage`` so the tokens are still billed."""
+def refuse_before_work(problem_text: str, ref: Any, settings: Settings, llm_option: str) -> None:
+    """The refusals that need neither the dataset nor the model, so the
+    background route (``POST /v1/formulations``) can answer them at once."""
     if not settings.llm_available or llm_option == "offline":
         raise NoLlmAvailableError(
             "A table submitted with problem_type 'auto' is read by the formulation engine, "
@@ -221,6 +213,34 @@ def formulate_for_ref(
             stage="formulating",
             details={"supported_types": list(TEMPLATE_IDS)},
         )
+    if getattr(ref, "mapping", None) or getattr(ref, "options", None):
+        raise ValidationApiError(
+            "data_ref.mapping and data_ref.options belong to a template you name yourself. "
+            "With problem_type 'auto' the formulation engine binds the columns from your "
+            "words: drop them, or name the template (problem_type) to keep your mapping.",
+            details={"field": "data_ref"},
+        )
+    tag = reserved_tag_in(problem_text)
+    if tag:
+        raise ValidationApiError(
+            f"problem_text may not contain {tag!r}: it is one of the tags the formulation "
+            "engine's input is framed with",
+            details={"field": "problem_text"},
+        )
+
+
+def formulate_for_ref(
+    problem_text: str,
+    ref: Any,
+    tenant_id: str,
+    settings: Settings,
+    *,
+    llm_option: str = "auto",
+    client: Any = None,
+) -> TracedFormulationResult:
+    """``POST /v1/formulate`` for a table.  Every ``QoptError`` raised after
+    the model call carries ``.usage`` so the tokens are still billed."""
+    refuse_before_work(problem_text, ref, settings, llm_option)
     ds = open_traced_dataset(problem_text, ref, tenant_id, settings)
     llm = formulate_traced(ds.ctx, settings=settings, client=client)
     try:

@@ -1195,7 +1195,7 @@ const OBJECTIVE_DEFAULTS = {
 const SENSE_PATTERNS = {
   minimize: [["\\bminimi[sz](?:e|es|ed|ing)\\b", 3], ["\\bminimum[ck]an\\b|\\bminimakan\\b", 3], ["\\bkurangkan\\b|\\bmengurangkan\\b", 3], ["\\bjimatkan\\b|\\bmenjimatkan\\b", 3], ["\\bshortest\\b|\\bcheapest\\b|\\bfastest\\b|\\bquickest\\b", 2], ["\\blowest\\b|\\bsmallest\\b|\\bleast\\b", 2], ["\\bterpendek\\b|\\btermurah\\b|\\bterendah\\b|\\btersingkat\\b", 2], ["\\bpaling\\s+(?:pendek|murah|rendah|singkat|sedikit|cepat)\\b", 2], ["\\bas\\s+(?:short|cheap|low|small|fast)\\s+as\\s+possible\\b", 2], ["\\breduc(?:e|es|ed|ing|tion)\\b", 1], ["\\bdecreas(?:e|es|ed|ing)\\b", 1], ["\\bcut\\s+(?:down|back)\\b", 1]],
   maximize: [["\\bmaximi[sz](?:e|es|ed|ing)\\b", 3], ["\\bmaksimum[ck]an\\b|\\bmaksimakan\\b", 3], ["\\btingkatkan\\b|\\bmeningkatkan\\b", 3], ["\\bbanyakkan\\b", 3], ["\\bhighest\\b|\\blargest\\b|\\bbiggest\\b|\\bgreatest\\b", 2], ["\\btertinggi\\b|\\bterbanyak\\b|\\bterbesar\\b", 2], ["\\bpaling\\s+(?:tinggi|banyak|besar|untung)\\b", 2], ["\\bas\\s+(?:high|large|big|many|much)\\s+as\\s+possible\\b", 2], ["\\bincreas(?:e|es|ed|ing)\\b", 1], ["\\bboost(?:s|ed|ing)?\\b", 1], ["\\bmaximis?ation\\b|\\bmaximiz?ation\\b", 1]],
-  bounds: ["\\bat\\s+(?:the\\s+)?(?:least|most)\\b", "\\bpaling\\s+(?:sedikit|banyak)\\s+(?=\\d|(?:satu|dua|tiga|empat|lima|enam|tujuh|lapan|sembilan|sepuluh|sebelas|seratus|seribu)\\b)"],
+  bounds: ["\\bat\\s+(?:the\\s+)?(?:least|most)\\s+(?=(?:rm\\s*|[$€£])?\\d|(?:a|an|as|once|twice|double|triple|half|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)\\b)", "\\bpaling\\s+(?:sedikit|banyak)\\s+(?=\\d|(?:satu|dua|tiga|empat|lima|enam|tujuh|lapan|sembilan|sepuluh|sebelas|seratus|seribu)\\b)"],
 };
 
 function senseScore(text, rows) {
@@ -2668,10 +2668,14 @@ function checkVerdict(res) {
     status: res && res.status === 'ready' ? 'ready' : 'mismatch',
     count: isFiniteNum(rv.mismatch_count) ? rv.mismatch_count : 0,
     textVsData: rv.text_vs_data || [],
-    dataOnly: (rv.data_vs_text || []).filter(f => f.issue === 'not_in_text'),
+    dataOnly: (rv.data_vs_text || []).filter(f => f.issue === 'not_in_text' && f.mismatch !== false),
     added: rv.added || [],
     notAdded: rv.not_added || [],
-    questions: rv.questions || [],
+    questions: (rv.questions || []).filter(x => x.mismatch !== false),
+    // what the model noted that is no mismatch (the rows' own numbers, a question
+    // about a rule it carries): shown on the card, never in the Solve gate
+    dataNotes: (rv.data_vs_text || []).filter(f => f.mismatch === false),
+    questionNotes: (rv.questions || []).filter(x => x.mismatch === false),
     background: rv.background || [],
     restatement: rv.restatement || '',
     mappings: (rv.entity_mappings || []).filter(m => m.translated),
@@ -2765,6 +2769,10 @@ function renderCheck(res) {
   if (v.mappings.length) parts.push(h('p', {class: 'muted'}, 'Names read from your words: ' + v.mappings.map(m => '“' + m.quote + '” → ' + m.entity).join('; ') + '.'));
   if (v.restatement) parts.push(h('h4', null, 'What will be solved'), h('p', {style: 'white-space:pre-wrap;margin:0'}, v.restatement));
   if (v.background.length) parts.push(details('Background, not rules (' + v.background.length + ')', h('ul', {class: 'check-list'}, v.background.map(b => h('li', null, '“' + b.quote + '”'))), false, 'tech'));
+  const noted = v.dataNotes.length + v.questionNotes.length;
+  if (noted) parts.push(details('Also noted, nothing to decide (' + noted + ')', h('ul', {class: 'check-list'},
+    v.dataNotes.map(f => h('li', null, h('b', null, dataLabel(f) + findingValue(f)), ' — ', f.note)),
+    v.questionNotes.map(x => h('li', null, x.question))), false, 'tech'));
   parts.push(h('p', {class: 'muted', style: 'margin:8px 0 0'}, 'The rules were read from your text by the language model and checked by the server against your data. Check them before solving: each one is enforced by the compiler with its own proven penalty weight, listed below.'));
   setContent($('pv-check'), parts);
 }

@@ -219,8 +219,11 @@ def test_a_finding_line_carries_the_servers_value_or_the_fact_it_reports():
     answer = ready_answer()
     answer["data_findings"] = [{"id": "D1", "issue": "not_in_text", "data": {"field": "weight", "entity": "Textiles"},
                                 "requirement_id": None, "note": "The Textiles weigh 25."}]
-    line = next(w for w in assist_scope_warnings(parse_assist(answer), ctx) if "Textiles" in w)
-    assert line.startswith("the data sets weight of 'Textiles' = 40, which the text does not state"), line
+    check = parse_assist(answer)
+    # a note about a row: the review shows the data's 40, and it is no mismatch, so no warning line
+    review = build_assist_review(ctx, check, prompt_version="ASSIST_V1", status="ready")
+    assert review["data_vs_text"][0]["value"] == 40.0 and review["data_vs_text"][0]["mismatch"] is False
+    assert not [w for w in assist_scope_warnings(check, ctx) if "Textiles" in w]
     tsp = context("tsp", "Find the shortest route.")
     route = {"requirements": [{"id": "R1", "quote": "Find the shortest route", "kind": "objective",
                                "status": "in_model", "model_refs": ["objective"], "reason": None}],

@@ -240,6 +240,21 @@ def test_a_ready_check_needs_no_acknowledgement_and_says_none_was_given(assisted
     assert not any("acknowledged before solving" in w for w in result["warnings"])
 
 
+def test_notes_alone_leave_a_check_ready_and_need_no_acknowledgement(assisted):
+    answer = ready_answer()
+    answer["data_findings"] = [{"id": "D1", "issue": "not_in_text", "data": {"field": "weight", "entity": None},
+                                "requirement_id": None, "note": "Every item's weight comes from the data."}]
+    answer["questions"] = [{"id": "Q1", "requirement_id": "R3", "question": "Is leaving it out intended?"}]
+    assisted.answers = [answer]
+    payload = body(READY_TEXT)
+    preview = formulate(assisted, payload).json()
+    assert preview["status"] == "ready" and preview["review"]["mismatch_count"] == 0
+    assert preview["review"]["data_vs_text"][0]["mismatch"] is False
+    assert preview["review"]["questions"][0]["mismatch"] is False
+    result = run(assisted, payload, preview["assist"])  # no acknowledgement needed
+    assert not any("acknowledged before solving" in w or "open question" in w for w in result["warnings"])
+
+
 def test_a_confirmation_that_changed_is_refused(assisted):
     payload = body()
     check = formulate(assisted, payload).json()["assist"]
@@ -316,6 +331,24 @@ def test_the_signing_key_is_private_and_kept_and_a_shared_secret_carries_across_
         assert submit(b, payload, check, acknowledge_mismatches=True).status_code == 422
     assert not os.path.exists(os.path.join(a.settings.data_dir, "assist_signing.key"))
     assert open(key_file, "rb").read() == key  # the first server's key never changed
+
+
+def test_a_key_file_too_short_to_sign_with_is_refused(tmp_path):
+    """Spec review, 2026-09-24: an empty key file was used as the key."""
+    from app.errors import InternalError
+    from app.services.assist import ASSIST_KEY_FILE, assist_signing_key
+
+    for content in (b"", b"short"):
+        data_dir = tmp_path / f"d{len(content)}"
+        data_dir.mkdir()
+        (data_dir / ASSIST_KEY_FILE).write_bytes(content)
+        settings = Settings(_env_file=None, db_path=str(tmp_path / "t.db"), data_dir=str(data_dir))
+        with pytest.raises(InternalError) as exc:
+            assist_signing_key(settings)
+        assert "empty or shorter than 32 bytes" in exc.value.detail
+        assert (data_dir / ASSIST_KEY_FILE).read_bytes() == content  # never overwritten
+    settings = Settings(_env_file=None, db_path=str(tmp_path / "t.db"), data_dir=str(tmp_path / "fresh"))
+    assert len(assist_signing_key(settings)) == 64  # a missing file is made
 
 
 def test_the_request_shape_rules(assisted):

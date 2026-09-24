@@ -8,8 +8,10 @@ from typing import Any
 
 import pytest
 
-from app.llm.assist import assist_status, parse_assist
+from app.llm.assist import assist_status, mismatches, parse_assist
+from app.llm.assist_brief import fact_for
 from app.llm.assist_checks import check_assist
+from app.llm.assist_lowering import assist_scope_warnings, build_assist_review
 from app.llm.assist_prompts import example_context
 
 from tests.assist_fakes import (
@@ -141,7 +143,7 @@ def test_every_data_fact_is_accounted_for():
     a["data_findings"] = [{"id": "D1", "issue": "not_in_text", "data": {"field": "capacity", "entity": None},
                            "requirement_id": None, "note": "The data limits the total weight; the text gives no limit."}]
     assert issues(a, ctx) == []
-    assert assist_status(parse_assist(a)) == "mismatch"  # a data fact the text does not state is shown
+    assert assist_status(parse_assist(a), facts=ctx.facts) == "mismatch"  # a data fact the text does not state is shown
 
 
 def test_a_custom_models_constraints_are_facts_to_account_for():
@@ -185,7 +187,7 @@ def test_rules_only_where_the_template_takes_them():
                            "requirement_id": None, "note": "The route comes back to the city it starts from."}]
     a["restatement"] = "Visit every city once on the shortest route; starting at Melaka is not added."
     assert issues(a, ctx) == []
-    assert assist_status(parse_assist(a)) == "mismatch"
+    assert assist_status(parse_assist(a), facts=ctx.facts) == "mismatch"
 
 
 def test_rows_must_be_named_exactly_and_attributes_must_exist():
@@ -434,9 +436,10 @@ def test_a_figure_the_text_does_not_state_is_shown_in_a_finding():
     assert not _not_enforced(found, 1) and _unaccounted(found)
     a["data_findings"] = _answer([], [capacity])["data_findings"]
     assert issues(a, context("knapsack", text)) == []
-    assert assist_status(parse_assist(a)) == "mismatch"  # the customer is shown the 100 before solving
+    assert assist_status(parse_assist(a), facts=context("knapsack", text).facts) == "mismatch"  # the 100 is shown
     # the sentence that states the data's figure accounts for it: a clean reading stays ready
-    assert issues(ready_answer(), ready_context()) == [] and assist_status(parse_assist(ready_answer())) == "ready"
+    assert issues(ready_answer(), ready_context()) == []
+    assert assist_status(parse_assist(ready_answer()), facts=ready_context().facts) == "ready"
 
 
 @pytest.mark.parametrize("sentence, says_it", [
@@ -451,7 +454,169 @@ def test_the_closed_route_is_accounted_for_only_where_the_text_says_it_comes_bac
     assert bool(_unaccounted(issues(a, ctx))) is not says_it
     if not says_it:
         a["data_findings"] = _answer([], [("D1", "not_in_text", "cities", None)])["data_findings"]
-        assert issues(a, ctx) == [] and assist_status(parse_assist(a)) == "mismatch"
+        assert issues(a, ctx) == [] and assist_status(parse_assist(a), facts=ctx.facts) == "mismatch"
+
+
+# -- a fact is reported only at its own pointer (live QA, 2026-09-24) -----------
+
+
+@pytest.mark.parametrize("kind, text, fld, entity", [
+    ("tsp", "Find the shortest route.", "cities", "Melaka"),
+    ("scheduling", "Minimise the conflicts.", "allowed_slots", "Safety briefing"),
+    ("scheduling", "Minimise the conflicts.", "conflicts", "Safety briefing"),
+])
+def test_a_finding_about_one_row_does_not_report_a_fact_about_the_whole_field(kind, text, fld, entity):
+    ctx = context(kind, text)
+    def answer(row: str | None) -> dict:
+        findings = [(f"D{i + 1}", "not_in_text", f, row if f == fld else e)
+                    for i, (f, e, _what) in enumerate(ctx.mandatory.values())]
+        return _answer([("R1", text.rstrip("."), "objective", "in_model", ["objective"])], findings)
+    found = _unaccounted(issues(answer(entity), ctx))
+    assert len(found) == 1 and f"data.field {fld!r} and data.entity null" in found[0], found
+    assert issues(answer(None), ctx) == []  # the fact's own pointer: the field as a whole
+
+
+def test_a_finding_about_the_whole_field_reports_every_fact_on_it():
+    data = {**GENERIC, "constraints": GENERIC["constraints"] + [
+        {"label": "pair", "type": "linear_le", "rhs": 1,
+         "terms": [{"var": "alpha", "coef": 1}, {"var": "beta", "coef": 1}]}]}
+    ctx = context("generic", "Maximise the value.", data)
+    objective = ("R1", "Maximise the value", "objective", "in_model", ["objective"])
+    assert issues(_answer([objective], [("D1", "not_in_text", "constraints", None)]), ctx) == []
+    assert fact_for(ctx, "constraints", None) == "the constraint budget; the constraint pair"
+    assert fact_for(ctx, "constraints", "pair") == "the constraint pair"
+    # a finding about one constraint reports that one only
+    found = _unaccounted(issues(_answer([objective], [("D1", "not_in_text", "constraints", "budget")]), ctx))
+    assert len(found) == 1 and "the constraint pair" in found[0], found
+
+
+# -- what must be acknowledged, and what is only a note --------------------------
+
+
+def test_notes_about_the_rows_and_questions_about_carried_rules_are_no_mismatch():
+    """Live QA, 2026-09-24: text that agrees with its data came back as a mismatch
+    because the model noted the columns the template reads anyway, or asked
+    to confirm a rule the text states plainly.  Those are shown as notes."""
+    ctx = ready_context()
+    a = ready_answer()
+    a["data_findings"] = [
+        {"id": "D1", "issue": "not_in_text", "data": {"field": "weight", "entity": None}, "requirement_id": None,
+         "note": "Every item's weight comes from the data."},
+        {"id": "D2", "issue": "not_in_text", "data": {"field": "value", "entity": "Textiles"}, "requirement_id": None,
+         "note": "The Textiles' value comes from the data."}]
+    a["questions"] = [{"id": "Q1", "requirement_id": "R3", "question": "Is leaving it out intended?"}]
+    check = parse_assist(a)
+    assert check_assist(check, ctx) == []
+    assert assist_status(check, facts=ctx.facts) == "ready" and mismatches(check, facts=ctx.facts) == []
+    review = build_assist_review(ctx, check, prompt_version="ASSIST_V1", status="ready")
+    assert review["mismatch_count"] == 0
+    assert [f["mismatch"] for f in review["data_vs_text"]] == [False, False] and review["data_vs_text"][0]["value"]
+    assert review["questions"] == [{"id": "Q1", "requirement_id": "R3", "question": "Is leaving it out intended?",
+                                    "mismatch": False}]
+    assert assist_scope_warnings(check, ctx) == []
+
+
+def test_what_counts_a_data_fact_a_contradiction_and_whatever_explains_an_open_requirement():
+    text = f"{OBJ}. The Textiles weigh 60 kg. Load the Rubber gloves or the Herbal supplements."
+    ctx = context("knapsack", text)
+    a = _answer([("R1", OBJ, "objective", "in_model", ["objective"]),
+                 ("R2", "The Textiles weigh 60 kg", "hard", "conflicts_with_data", []),
+                 ("R3", "Load the Rubber gloves or the Herbal supplements", "hard", "needs_answer", [])])
+    a["data_findings"] = [
+        {"id": "D1", "issue": "not_in_text", "data": {"field": "capacity", "entity": None}, "requirement_id": None,
+         "note": "The data limits the total weight."},  # a data fact
+        {"id": "D2", "issue": "contradicts_text", "data": {"field": "weight", "entity": "Textiles"},
+         "requirement_id": "R2", "note": "The data's Textiles weigh 40."},  # a contradiction
+        {"id": "D3", "issue": "not_in_text", "data": {"field": "weight", "entity": "Rubber gloves"},
+         "requirement_id": "R3", "note": "The Rubber gloves' weight."},  # explains an open requirement
+        {"id": "D4", "issue": "not_in_text", "data": {"field": "value", "entity": None}, "requirement_id": None,
+         "note": "Every item's value comes from the data."}]  # a note
+    a["questions"] = [{"id": "Q1", "requirement_id": "R3", "question": "One of them, or both?"},
+                      {"id": "Q2", "requirement_id": "R1", "question": "Is value what matters?"}]  # a note
+    check = parse_assist(a)
+    assert check_assist(check, ctx) == []
+    ids = {m["id"] for m in mismatches(check, facts=ctx.facts)}
+    assert ids == {"R2", "R3", "D1", "D2", "D3", "Q1"}
+    review = build_assist_review(ctx, check, prompt_version="ASSIST_V1", status="mismatch")
+    assert review["mismatch_count"] == 3  # R2 with D2; R3 with D3 and Q1; D1
+    assert {f["id"]: f["mismatch"] for f in review["data_vs_text"]} == {"D1": True, "D2": True, "D3": True, "D4": False}
+    assert {q["id"]: q["mismatch"] for q in review["questions"]} == {"Q1": True, "Q2": False}
+    warnings = assist_scope_warnings(check, ctx)
+    assert [w for w in warnings if w.startswith("the data sets capacity = 100")]
+    assert [w for w in warnings if w.startswith("open question Q1")]
+    assert not [w for w in warnings if w.startswith(("the data sets value", "open question Q2"))]
+
+
+# -- rules the data can never satisfy (spec review, 2026-09-24) ------------------
+
+
+def _knapsack_rules(*rules: tuple[str, dict]) -> tuple[dict, Any]:
+    """The ready answer with its exclusion replaced by ``rules``: (sentence, side constraint)."""
+    sentences = [s for s, _sc in rules]
+    a = ready_answer()
+    a["requirements"] = a["requirements"][:2] + [
+        {"id": f"R{i + 3}", "quote": s, "kind": "hard", "status": "added", "model_refs": [f"C{i + 1}"], "reason": None}
+        for i, s in enumerate(sentences)]
+    a["side_constraints"] = [{"id": f"C{i + 1}", "requirement_id": f"R{i + 3}", "k": None, "coef_column": None,
+                              "rhs": None, "mentions": [], **sc} for i, (_s, sc) in enumerate(rules)]
+    a["restatement"] = "Maximise value within 100 kg. " + " ".join(s + "." for s in sentences)
+    return a, context("knapsack", f"{OBJ}. The truck can carry 100 kg. " + " ".join(s + "." for s in sentences))
+
+
+def _mention(*names: str) -> list[dict]:
+    return [{"quote": n, "entity": n} for n in names]
+
+
+def test_a_count_the_capacity_can_never_allow_is_refused():
+    found = issues(*_knapsack_rules(("Load at least 6 items", {"pattern": "at_least_k",
+                                                               "k": {"value": 6, "quote": "at least 6 items"}})))
+    assert [i for i in found if i["code"] == "INFEASIBLE_WITH_DATA" and "weighs 165" in i["message"]], found
+    # the four lightest weigh 15 + 20 + 25 + 30 = 90: that fits
+    assert issues(*_knapsack_rules(("Load at least 4 items", {"pattern": "at_least_k",
+                                                              "k": {"value": 4, "quote": "at least 4 items"}}))) == []
+
+
+def test_a_weight_floor_above_the_capacity_is_refused():
+    rule = ("The chosen items weigh at least 150 kg in total",
+            {"pattern": "linear_ge", "coef_column": "weight", "rhs": {"value": 150, "quote": "at least 150 kg"}})
+    found = issues(*_knapsack_rules(rule))
+    assert [i for i in found if i["code"] == "INFEASIBLE_WITH_DATA" and "150" in i["message"]], found
+
+
+def test_a_count_other_rules_make_impossible_is_refused():
+    found = issues(*_knapsack_rules(
+        ("Load the Textiles and the Frozen durian", {"pattern": "include", "mentions": _mention("Textiles", "Frozen durian")}),
+        ("Load at most 1 of the Textiles and the Frozen durian",
+         {"pattern": "at_most_k", "k": {"value": 1, "quote": "at most 1"}, "mentions": _mention("Textiles", "Frozen durian")})))
+    assert [i for i in found if i["code"] == "INFEASIBLE_WITH_DATA" and "require 2" in i["message"]], found
+
+
+@pytest.mark.parametrize("sentences, refused", [
+    (["Hold at least 3 of the Malayan Banking Fund, the Klang Valley REIT and the Borneo Plantation Trust"], True),
+    (["Hold at most 1 of the Malayan Banking Fund, the Klang Valley REIT and the Borneo Plantation Trust"], False),
+    (["Hold at most 1 of the Malayan Banking Fund, the Klang Valley REIT and the Borneo Plantation Trust",
+      "Never hold the Penang Tech Growth Fund"], True),  # 2 are held, and only 1 can come from outside the three
+])
+def test_a_count_over_some_assets_is_checked_against_budget_k(sentences, refused):
+    three = ("Malayan Banking Fund", "Klang Valley REIT", "Borneo Plantation Trust")
+    obj = "Maximise the expected return less the risk"
+    text = f"{obj}. " + " ".join(s + "." for s in sentences)
+    reqs = [("R1", obj, "objective", "in_model", ["objective"])] + [
+        (f"R{i + 2}", s, "hard", "added", [f"C{i + 1}"]) for i, s in enumerate(sentences)]
+    a = _answer(reqs, [("D1", "not_in_text", "budget_k", None), ("D2", "not_in_text", "risk_aversion", None)],
+                restatement="Hold 2 assets. " + " ".join(s + "." for s in sentences))
+    for i, s in enumerate(sentences):
+        if s.startswith("Never"):
+            sc = {"pattern": "exclude", "k": None, "mentions": _mention("Penang Tech Growth Fund")}
+        else:
+            k = 3 if "least" in s else 1
+            sc = {"pattern": "at_least_k" if k == 3 else "at_most_k", "mentions": _mention(*three),
+                  "k": {"value": k, "quote": f"at {'least' if k == 3 else 'most'} {k}"}}
+        a["side_constraints"].append({"id": f"C{i + 1}", "requirement_id": f"R{i + 2}", "coef_column": None,
+                                      "rhs": None, **sc})
+    found = issues(a, context("portfolio", text))
+    got = [i for i in found if i["code"] == "INFEASIBLE_WITH_DATA" and "budget_k = 2" in i["message"]]
+    assert bool(got) is refused and (refused or found == []), found
 
 
 # -- a row's own figure (AF-3) --------------------------------------------------
@@ -470,3 +635,65 @@ def test_a_row_conflict_whose_figure_equals_the_rows_own_is_refused():
     found = issues(*answer(40))  # the data's Textiles weigh 40
     assert [i for i in found if i["code"] == "FALSE_CONFLICT" and "'Textiles'" in i["message"]], found
     assert "FALSE_CONFLICT" not in codes(*answer(60))
+
+
+# -- a custom constraint carries only its own rows and figure (spec review) -----
+
+SIX = {**GENERIC,
+       "variables": [{"name": n, "meaning": f"fund project {n}"}
+                     for n in ("alpha", "beta", "gamma", "delta", "epsilon", "zeta")],
+       "integer_variables": [],
+       "constraints": GENERIC["constraints"] + [
+           {"label": "pick_two", "type": "exactly_k", "group": ["alpha", "beta", "gamma"], "k": 2}]}
+
+
+@pytest.mark.parametrize("sentence, ref, code", [
+    ("Pick exactly 2 of delta, epsilon and zeta", "pick_two", "HARD_IN_MODEL_NOT_ENFORCED"),  # other rows
+    ("Pick exactly 2 of alpha, beta and gamma", "pick_two", None),
+    ("Pick exactly 2 of alpha and beta", "pick_two", "HARD_IN_MODEL_NOT_ENFORCED"),  # some of its rows: another rule
+    ("Keep alpha, beta and gamma at most 4 in the budget", "budget", "BASE_FIGURE_MISMATCH"),  # the data's is 5
+    ("Keep alpha, beta and gamma within the budget of 5", "budget", None),
+    ("Alpha, beta and gamma cost 3, 2 and 2 in the budget", "budget", None),  # its own coefficients
+])
+def test_a_custom_constraint_carries_only_its_own_rows_and_figure(sentence, ref, code):
+    text = f"Maximise the value. {sentence}."
+    a = _answer([("R1", "Maximise the value", "objective", "in_model", ["objective"]),
+                 ("R2", sentence, "hard", "in_model", [f"base.constraint:{ref}"])],
+                [("D1", "not_in_text", "constraints", None)])
+    found = {i["code"] for i in issues(a, context("generic", text, SIX))}
+    assert (code in found) if code else not found, found
+
+
+def test_a_conflict_pointed_at_the_row_is_checked_against_the_rows_own_figures():
+    def answer(weight: int) -> tuple[dict, Any]:
+        text = f"{OBJ}. The truck can carry 100 kg. Electronic components weighs {weight} kg."
+        a = _answer([("R1", OBJ, "objective", "in_model", ["objective"]),
+                     ("R2", "The truck can carry 100 kg", "hard", "in_model", ["base.capacity"]),
+                     ("R3", f"Electronic components weighs {weight} kg", "hard", "conflicts_with_data", [])])
+        a["data_findings"] = [{"id": "D1", "issue": "contradicts_text",
+                               "data": {"field": "items", "entity": "Electronic components"},
+                               "requirement_id": "R3", "note": "The data disagrees."}]
+        return a, context("knapsack", text)
+
+    found = issues(*answer(25))  # the data's Electronic components weigh 25
+    assert [i for i in found if i["code"] == "FALSE_CONFLICT" and "'Electronic components'" in i["message"]], found
+    assert "FALSE_CONFLICT" not in codes(*answer(30))
+
+
+def test_a_custom_model_has_room_for_the_rules_added(monkeypatch):
+    """TOO_MANY_CONSTRAINTS: the rules added may not take a custom model past
+    its constraint limit (lowered here so the model need not be huge)."""
+    import app.llm.assist_checks as checks
+
+    text = "Maximise the value. Never fund alpha and beta together."
+    a = _answer([("R1", "Maximise the value", "objective", "in_model", ["objective"]),
+                 ("R2", "Never fund alpha and beta together", "hard", "added", ["C1"])],
+                [("D1", "not_in_text", "constraints", None)],
+                restatement="Maximise the value; alpha and beta are never funded together.")
+    a["side_constraints"] = [{"id": "C1", "pattern": "not_together", "requirement_id": "R2", "k": None,
+                              "coef_column": None, "rhs": None, "mentions": _mention("alpha", "beta")}]
+    ctx = context("generic", text, GENERIC)
+    assert issues(a, ctx) == []
+    monkeypatch.setattr(checks, "GENERIC_MAX_CONSTRAINTS", 1)  # the model already has its budget
+    found = issues(a, ctx)
+    assert [i for i in found if i["code"] == "TOO_MANY_CONSTRAINTS" and "limit of 1" in i["message"]], found

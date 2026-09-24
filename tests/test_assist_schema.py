@@ -75,12 +75,12 @@ def test_the_prompts_worked_example_passes_every_check():
     ctx = example_context()
     check = parse_assist(json.loads(EXAMPLE_OUTPUT))
     assert check_assist(check, ctx) == []
-    assert assist_status(check) == "mismatch"
-    kinds = sorted(m["kind"] for m in mismatches(check))
+    assert assist_status(check, facts=ctx.facts) == "mismatch"
+    kinds = sorted(m["kind"] for m in mismatches(check, facts=ctx.facts))
     assert kinds == ["data_finding", "question", "requirement"]
     # a clean reading of agreeing text is ready
     clean = parse_assist(ready_answer())
-    assert check_assist(clean, ready_context()) == [] and assist_status(clean) == "ready"
+    assert check_assist(clean, ready_context()) == [] and assist_status(clean, facts=ready_context().facts) == "ready"
 
 
 def test_the_system_blocks_are_static_cached_and_carry_the_rendered_example():

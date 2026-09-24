@@ -44,8 +44,10 @@ call of the same size, made the same way, with its own timeout (`QOPT_ASSIST_TIM
 console runs it through `POST /v1/formulations`, so the tunnel never sees it. The pre-release live
 runs (earlier drafts of ASSIST_V1, a handful of checks, not a benchmark) took about 8 to 19 s per
 check, and about 24 to 30 s when the repair round ran. Background dry runs live in the server's
-memory: at most 2 per tenant run at once, a finished one is kept for `QOPT_FORMULATION_TTL_S`, and a
-restart loses them (the client runs the check again; a check abandoned by a restart is not metered).
+memory: at most 2 per tenant run at once, a finished one is kept for `QOPT_FORMULATION_TTL_S` (and at
+most 100 are held in all; past that the oldest finished one goes first), a failed one is never reused
+by a resend, and a restart loses them (the client runs the check again; a check abandoned by a
+restart is not metered).
 
 Every check is signed with the server's key, and `POST /v1/jobs` refuses one that no longer matches
 (`ASSIST_SIGNATURE`). With `QOPT_ASSIST_SECRET` unset, the key is made on first use in
@@ -53,7 +55,9 @@ Every check is signed with the server's key, and `POST /v1/jobs` refuses one tha
 restarts, so an issued check stays confirmable. Two servers that confirm each other's checks need
 the same `QOPT_ASSIST_SECRET`. Deleting the file or changing the secret refuses every check issued
 before (the customer runs the check again); a running server reads the key once, so restart it
-after rotating. Back the file up with the data directory; it is not needed to read old results.
+after rotating. A key file this server did not write that is empty or shorter than 32 bytes is
+refused (every check fails with `INTERNAL` until it is deleted or the secret is set), never used.
+Back the file up with the data directory; it is not needed to read old results.
 
 ### Storage
 
@@ -530,9 +534,11 @@ template the customer chose: its figures (capacity; budget_k and risk_aversion; 
 rows with their names and per-row attributes (an item's weight and value, an asset's expected
 return, a task's allowed slots), the size and the range of variances of a covariance matrix, a TSP
 distance matrix in full up to 20 cities (else its size and range), up to 400 edges or conflict
-pairs, and for a custom model its variables' names and meanings, up to 200 objective terms and up
-to 100 constraints (20 terms each); up to 200 row names are listed again as the index, the ones the
-text mentions first. Nothing else from the data is sent by that call. `options.llm: "offline"`
+pairs, and for a custom model its sense, its yes/no variables' names and meanings, its bounded
+integer variables' names, meanings and bounds, up to 200 objective terms with the counts of linear
+and quadratic terms and the constant, and up to 100 constraints (20 terms each); up to 200 row names
+are listed again as the index, the ones the text mentions first. Nothing else from the data is sent
+by that call. `options.llm: "offline"`
 refuses it (`NO_LLM_AVAILABLE`) instead of sending anything, and confirming the check
 (`POST /v1/jobs` with `confirmed_assist`) makes no model call.
 

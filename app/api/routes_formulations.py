@@ -19,6 +19,7 @@ from app.api.deps import rate_limit
 from app.api.routes_formulate import run_dry_run
 from app.observability import log_event
 from app.services import assist as assist_service
+from app.services import traced
 from app.services.formulations import body_key, get_runner
 
 router = APIRouter(prefix="/v1/formulations", tags=["formulate"])
@@ -42,8 +43,14 @@ def submit_formulation(
 ) -> dict[str, Any]:
     settings = request.app.state.settings
     tenant_id = str(tenant["id"])
-    if payload.options.assist:
-        # the refusals that need no work come back at once, not as a failed check
+    # the refusals that need no work come back at once, not as a failed check
+    if (
+        payload.data_ref is not None
+        and payload.problem_type == "auto"
+        and traced.is_table_ref(payload.data_ref, tenant_id, settings)
+    ):
+        traced.refuse_before_work(payload.problem_text, payload.data_ref, settings, payload.options.llm)
+    elif payload.options.assist:
         assist_service.require_llm(settings, payload.options.llm)
         assist_service.refuse_reserved_tags(payload.problem_text)
 

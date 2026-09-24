@@ -51,6 +51,7 @@ from app.llm.assist_brief import (
     fields_of,
     generic_constraint,
     pointer_resolves,
+    reports_fact,
     resolve_pointer,
     rows_named,
 )
@@ -231,15 +232,24 @@ class _AssistChecker:
             return (f"{ref} is one figure for the whole model ({_fmt_value(self.ctx.data.get(fld))}); a sentence "
                     f"about particular {entity}s ({_names(named)}) that states no figure is not that limit")
         if fld.startswith("constraint:"):
+            # a sentence about other rows is never this constraint, whatever
+            # figure it states; its figure is compared by check_base_figure
             label = fld[len("constraint:"):]
-            view = generic_constraint(self.ctx, label) or {}
-            wanted = {as_fraction(view[k]) for k in ("rhs", "k") if view.get(k) is not None} - {None}
             on = self.constraint_rows(label)
-            if (wanted & self.figures(quote)) or not named or named == on:
+            if not named or named == on:
                 return None
-            return (f"the constraint {label} is on {_names(on) or 'no yes/no variable'}"
-                    + (f" with the figure {_fmt_set(wanted)}" if wanted else "")
-                    + f"; a sentence about {_names(named)} that does not state that figure is not that constraint")
+            c = next((c for c in self.ctx.data.get("constraints") or [] if str(c.get("label")) == label), {})
+            coefs = [as_fraction(t.get("coef")) for t in c.get("terms") or []]
+            limit = {as_fraction(c[k]) for k in ("rhs", "k") if c.get(k) is not None} - {None}
+            if (named <= on and c.get("type") == "linear_le" and coefs and all(v is not None and v >= 0 for v in coefs)
+                    and limit & self.figures(quote)):
+                return None  # the limit bounds any part of its own sum with the same figure
+            if named <= on:
+                return (f"the constraint {label} is on {_names(on)}; a sentence about only {_names(named)} is "
+                        "another rule (only a limit on a sum with no negative term bounds a part of it, with "
+                        "the same figure)")
+            return (f"the constraint {label} is on {_names(on) or 'no yes/no variable'}; a sentence about "
+                    f"{_names(named)} is not that constraint")
         if self.kind == "scheduling" and fld == "allowed_slots":
             return self.slots_cannot_carry(quote, named)
         if fld == self.info.rows_field:
@@ -295,6 +305,9 @@ class _AssistChecker:
         """A limit the text states with a figure is in the model only when
         the data holds that figure."""
         field_name = ref[len("base."):]
+        if field_name.startswith("constraint:"):
+            self.check_constraint_figure(path, r, field_name[len("constraint:"):])
+            return
         if field_name not in SCALAR_FIELDS[self.kind]:
             return
         value = self.ctx.data.get(field_name)
@@ -306,6 +319,25 @@ class _AssistChecker:
                  f"the quote {r.quote!r} states {_fmt_set(stated)}, but the data's {field_name} is "
                  f"{_fmt_value(value)}; the text and the data disagree: set {r.id} to conflicts_with_data and "
                  f"add a finding with issue contradicts_text pointing at {field_name}")
+
+    def check_constraint_figure(self, path: str, r: Any, label: str) -> None:
+        """A custom constraint carries a sentence's figure only when it is the
+        constraint's own: its rhs or k, or one of its coefficients (a
+        sentence may state what a row costs).  Any other figure is another
+        limit than the data's."""
+        view = generic_constraint(self.ctx, label) or {}
+        limit = {as_fraction(view[k]) for k in ("rhs", "k") if view.get(k) is not None} - {None}
+        stated = self.figures(r.quote)
+        if not limit or not stated or limit & stated:
+            return
+        c = next((c for c in self.ctx.data.get("constraints") or [] if str(c.get("label")) == label), {})
+        coefs = {as_fraction(t.get("coef")) for t in c.get("terms") or []} - {None}
+        if stated <= coefs | {abs(v) for v in coefs}:
+            return
+        self.add("BASE_FIGURE_MISMATCH", path,
+                 f"the quote {r.quote!r} states {_fmt_set(stated)}, but the constraint {label}'s figure is "
+                 f"{_fmt_set(limit)}; the text and the data disagree: set {r.id} to conflicts_with_data and "
+                 f"add a finding with issue contradicts_text pointing at constraints, entity {label!r}")
 
     def check_added(self, p: str, r: Any) -> None:
         for j, ref in enumerate(r.model_refs):
@@ -331,20 +363,26 @@ class _AssistChecker:
         stated = self.figures(r.quote)
         if not stated:
             return
+        row_fix = "context (or covered by the requirement that uses it)"
         for f in findings:
             fld, entity = f.data.field, f.data.entity
             if fld in SCALAR_FIELDS[self.kind]:
-                value, what, fix = self.ctx.data.get(fld), f"the data's {fld}", f"in_model citing base.{fld}"
+                values, what, fix = [self.ctx.data.get(fld)], f"the data's {fld}", f"in_model citing base.{fld}"
             elif fld in self.info.attributes and entity is not None:
                 # a row's own figure (AF-3): "item C weighs 10 kg" when it does
-                value, what = resolve_pointer(self.ctx, fld, entity), f"the data's {fld} of {entity!r}"
-                fix = "context (or covered by the requirement that uses it)"
+                values, what, fix = [resolve_pointer(self.ctx, fld, entity)], f"the data's {fld} of {entity!r}", row_fix
+            elif fld == self.info.rows_field and entity is not None and self.info.attributes:
+                # the row itself: its own figures, whichever the sentence states
+                row = resolve_pointer(self.ctx, fld, entity)
+                row = row if isinstance(row, dict) else {}
+                values = [row.get(a) for a in self.info.attributes]
+                what, fix = f"the data's figures for {entity!r}", row_fix
             else:
                 continue
-            wanted = as_fraction(value)
-            if wanted is not None and stated <= {wanted, abs(wanted)}:
+            wanted = {v for v in map(as_fraction, values) if v is not None}
+            if wanted and stated <= wanted | {abs(v) for v in wanted}:
                 self.add("FALSE_CONFLICT", p,
-                         f"every figure in {r.quote!r} equals {what} ({_fmt(wanted)}); the text and the data "
+                         f"every figure in {r.quote!r} equals {what} ({_fmt_set(wanted)}); the text and the data "
                          f"agree here, so this requirement is {fix}, with no finding")
 
     # -- side constraints -----------------------------------------------------
@@ -447,22 +485,20 @@ class _AssistChecker:
 
     def check_data_facts(self) -> None:
         """Every data fact the brief lists is cited as in the model or named
-        in a finding -- the data -> text direction cannot be skipped."""
+        in a finding that reports it (``reports_fact``: at its field, about
+        the whole field or the fact's own row, so the review shows the fact
+        on that line) -- the data -> text direction cannot be skipped."""
         in_model = [r for r in self.c.requirements if r.status == "in_model"]
         for key, (fld, entity, what) in self.ctx.mandatory.items():
             ref = fact_ref(fld, entity)
             if any(ref in r.model_refs and self.accounts(r, ref, key) for r in in_model):
                 continue
-            named = any(
-                f.data.field == fld and (entity is None or f.data.entity in (None, entity))
-                for f in self.c.data_findings
-            )
-            if named:
+            if any(reports_fact((fld, entity), f.data.field, f.data.entity) for f in self.c.data_findings):
                 continue
             self.add("DATA_FACT_UNACCOUNTED", "data_findings",
                      f"<template> lists this fact to account for: {what}; cite it ({ref}) {self.how_cited(ref, key)}, "
-                     f"or add a finding pointing at data.field {fld!r}"
-                     + (f" (entity {entity!r})" if entity else "")
+                     f"or add a finding pointing at data.field {fld!r} and data.entity "
+                     + (repr(entity) if entity else "null")
                      + " with issue not_in_text (or contradicts_text when the text says otherwise)")
 
     def accounts(self, r: Any, ref: str, key: str) -> bool:
