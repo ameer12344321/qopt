@@ -119,7 +119,8 @@ def _page_helpers() -> str:
     fmt_num = _extract_js(["fmtNum"]) if "function fmtNum(" in HTML else "function fmtNum(v) { return String(v); }"
     nice = "function nice(k) { return String(k).replace(/_/g, ' '); }\n"
     return PRELUDE + _consts() + "\n" + fmt_num + "\n" + nice + _extract_js(
-        ["checkVerdict", "valueText", "dataLabel", "ruleText", "assistResultLine", "explanationByline"])
+        ["checkVerdict", "valueText", "dataLabel", "ruleText", "assistResultLine", "explanationByline",
+         "optimisesText", "findingValue", "carriedText"])
 
 
 def test_the_check_card_reads_a_real_check(assisted):
@@ -137,6 +138,26 @@ console.log(JSON.stringify({{v, rules: v.added.map(a => ruleText(a, 'knapsack', 
     assert got["values"] == [["capacity = 100"]]  # the data's value, as the server resolved it
     assert got["rules"] == ["Never taken: Frozen durian", "At most 3 items are taken"]
     assert v["restatement"] and v["background"][0]["quote"] == "Delivery is on Monday."
+
+
+def test_the_card_says_what_is_optimised_and_what_carries_each_rule(assisted):
+    """The server's own words beside the customer's (audit AF-7 and AF-1):
+    what the model optimises, and what already enforces each sentence."""
+    from tests.assist_fakes import READY_TEXT, ready_answer
+
+    assisted.answers = [ready_answer()]
+    res = formulate(assisted, body(READY_TEXT)).json()
+    assert res["status"] == "ready", res
+    script = _page_helpers() + f"""
+const res = {json.dumps(res)};
+const v = checkVerdict(res);
+console.log(JSON.stringify({{goal: optimisesText(v.optimises), inModel: v.inModel.map(r => r.quote + ': ' + r.carried_by.map(carriedText).join('; ')),
+  count: findingValue({{field: 'cities', value: {{cities: 5}}}}), row: findingValue({{field: 'weight', value: 40}})}}));"""
+    got = _run_js(script)
+    assert got["goal"] == "Maximise the total value of the items taken."
+    assert got["inModel"] == ["The truck can carry 100 kg: the limit the total weight of the chosen items must stay "
+                              "within (100)"]  # the objective sentence is the line above, not repeated here
+    assert got["count"] == "" and got["row"] == " = 40"
 
 
 def test_rule_wording_for_every_pattern():

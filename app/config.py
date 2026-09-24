@@ -58,6 +58,12 @@ class Settings(BaseSettings):
     # timeout, because the console runs it in the background
     # (POST /v1/formulations) where no proxy cuts the request at 60 s.
     assist_timeout_s: float = 180.0
+    # The key a check is signed with when POST /v1/formulate issues it, and
+    # verified with when POST /v1/jobs takes it back (honesty audit AF-5).
+    # Unset: a random key is made once in data_dir (assist_signing.key, mode
+    # 0600) and kept.  Servers that must accept each other's checks share one
+    # value; changing it refuses every check issued before.
+    assist_secret: Optional[str] = None
     # POST /v1/formulations: background dry runs, held in this process's
     # memory for formulation_ttl_s after they finish.
     formulation_workers: int = 2

@@ -107,6 +107,37 @@ def test_limit_nouns_do_not_outvote_the_objective_verb(text, expected):
     assert detect_sense(text) == expected, text
 
 
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        # AF-6: two "at least" bounds (2 + 2) used to outvote one "maximise" (3)
+        ("Maximise the value. Fund at least 2 projects. Fund at least one of alpha and beta.", MAXIMIZE),
+        ("Maximise value; load at least 3 items, at least 2 crates and at the least 1 box.", MAXIMIZE),
+        ("Minimise the cost; use at most 3 trucks.", MINIMIZE),
+        # Bahasa Melayu: "paling sedikit 3" is "at least 3", "paling banyak 3" is "at most 3"
+        ("Maksimumkan nilai. Muatkan paling sedikit 3 barang dan paling sedikit 2 kotak.", MAXIMIZE),
+        ("Maksimumkan nilai, paling sedikit dua barang, paling sedikit tiga kotak.", MAXIMIZE),
+        ("Minimumkan kos. Pilih paling banyak 3 pembekal, paling banyak 30 lori.", MINIMIZE),
+    ],
+)
+def test_bound_phrases_do_not_outvote_the_objective_verb(text, expected):
+    assert detect_sense(text) == expected, text
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Choose the least total cost.", MINIMIZE),  # a superlative, not a bound
+        ("Pilih kos yang paling sedikit.", MINIMIZE),  # no number follows
+        ("Nilai paling banyak untung.", MAXIMIZE),
+        ("Load at least 3 items.", None),  # a bound alone states no goal
+        ("Muatkan paling banyak 3 barang.", None),
+    ],
+)
+def test_superlatives_still_count_and_a_bound_alone_is_no_goal(text, expected):
+    assert detect_sense(text) == expected, text
+
+
 @pytest.mark.parametrize("noun", ["maximum", "minimum", "max", "min"])
 def test_bare_limit_nouns_state_no_objective_at_all(noun):
     assert detect_sense(f"The {noun} load is 20 kg.") is None

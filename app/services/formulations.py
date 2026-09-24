@@ -219,8 +219,10 @@ class FormulationRunner:
             entry.error = error
             entry.finished_at = _utc_now()
             entry.finished_mono = self._clock()
+        issue_codes = sorted({str(e.get("code")) for e in (error or {}).get("errors") or [] if isinstance(e, dict)})
         log_event("formulation_check_finished", tenant_id=entry.tenant_id, formulation_id=entry.id,
-                  status=entry.status, error_code=(error or {}).get("error_code"))
+                  status=entry.status, error_code=(error or {}).get("error_code"),
+                  issue_codes=issue_codes[:12] or None)
 
 
 def get_runner(app: Any) -> FormulationRunner:

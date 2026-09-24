@@ -243,7 +243,7 @@ def _js_sense_patterns() -> dict[str, list[list]]:
     end = html.index("};", start) + 2
     body = html[start:end]
     out: dict[str, list[list]] = {}
-    for key in ("minimize", "maximize"):
+    for key in ("minimize", "maximize", "bounds"):
         m = re.search(rf"{key}:\s*(\[.*?\]),?\n", body, re.S)
         assert m, f"{key} row missing from SENSE_PATTERNS"
         out[key] = json.loads(m.group(1))
@@ -258,11 +258,12 @@ def test_dashboard_sense_patterns_match_the_server_reader():
     Pinned as text rather than by behaviour because the page cannot import the
     Python module: the JS literal is generated from these exact tuples.
     """
-    from app.ir.sense import _MAXIMIZE_PATTERNS, _MINIMIZE_PATTERNS
+    from app.ir.sense import _BOUND_PATTERNS, _MAXIMIZE_PATTERNS, _MINIMIZE_PATTERNS
 
     expected = {
         "minimize": [[p.pattern, w] for p, w in _MINIMIZE_PATTERNS],
         "maximize": [[p.pattern, w] for p, w in _MAXIMIZE_PATTERNS],
+        "bounds": [p.pattern for p in _BOUND_PATTERNS],
     }
     assert _js_sense_patterns() == expected
 
@@ -277,10 +278,12 @@ def test_every_catalog_example_text_reads_as_that_templates_direction():
     for template in REGISTRY.values():
         text = template.example_text
         assert read_sense(text).sense == template.sense, template.id
+        for src in js["bounds"]:  # blanked first, as both readers do
+            text = re.sub(src, " ", text, flags=re.I)
         scores = {}
-        for key, rows in js.items():
+        for key in ("minimize", "maximize"):
             scores[key] = sum(
-                w * len(re.findall(src, text, re.I)) for src, w in rows
+                w * len(re.findall(src, text, re.I)) for src, w in js[key]
             )
         winner = max(scores, key=lambda k: scores[k])
         assert scores["minimize"] != scores["maximize"], (template.id, scores)
@@ -386,6 +389,45 @@ def _run_js(script: str) -> Any:
     proc = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)
+
+
+#: sentences the two readers must agree on, bounds included (AF-6: two "at
+#: least" bounds used to outvote one "maximise")
+SENSE_SENTENCES = (
+    "Maximise the value. Fund at least 2 projects. Fund at least one of alpha and beta.",
+    "Minimise the cost; use at most 3 trucks and at least 2 drivers.",
+    "Maksimumkan nilai. Muatkan paling sedikit 3 barang dan paling sedikit 2 kotak.",
+    "Minimumkan kos. Pilih paling banyak 3 pembekal, paling banyak 30 lori.",
+    "Pilih kos yang paling sedikit.",
+    "Nilai paling banyak untung.",
+    "Choose the least total cost.",
+    "Load at least 3 items.",
+    "Minimise the weight and maximise the value.",
+    "Maximise value subject to a maximum capacity of 100 kg.",
+)
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed; JS behaviour not executed")
+def test_the_page_reads_the_direction_exactly_as_the_server_does():
+    from app.ir.sense import read_sense
+
+    script = (
+        _extract_js(["senseScore", "readSense"]).replace("function senseScore", _sense_literal() + "\nfunction senseScore", 1)
+        + "\nconsole.log(JSON.stringify(" + json.dumps(list(SENSE_SENTENCES)) + ".map(readSense)));"
+    )
+    page = _run_js(script)
+    server = []
+    for text in SENSE_SENTENCES:
+        r = read_sense(text)
+        server.append(r.sense or ("ambiguous" if r.ambiguous else "none"))
+    assert page == server
+    assert server[:4] == ["maximize", "minimize", "maximize", "minimize"]  # bounds are not goals
+
+
+def _sense_literal() -> str:
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    start = html.index("const SENSE_PATTERNS = {")
+    return html[start:html.index("};", start) + 2]
 
 
 def _dataset(columns, rows):

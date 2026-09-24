@@ -23,6 +23,9 @@ shown; solving anyway solves the data's model plus the rules added.
 
 from __future__ import annotations
 
+import functools
+import os
+import secrets
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -40,8 +43,10 @@ from app.llm.assist import (
     MISMATCH,
     ConfirmedAssist,
     assist_status,
+    mismatch_topics,
     mismatches,
     parse_assist,
+    signature_valid,
     stamp,
     unstamped,
 )
@@ -60,6 +65,8 @@ from app.llm.formulator import FormulationOutcome, formulate_from_template, pars
 from app.templates.registry import TEMPLATE_IDS
 
 ASSIST_KIND_IDS: tuple[str, ...] = tuple(TEMPLATE_IDS) + ("generic",)
+#: where the signing key is kept when no assist_secret is configured
+ASSIST_KEY_FILE = "assist_signing.key"
 
 
 @dataclass
@@ -82,6 +89,46 @@ class AssistConfirmed:
     review: dict[str, Any]
     outcome: FormulationOutcome
     n_mismatches: int
+
+
+def assist_signing_key(settings: Settings) -> bytes:
+    """The key checks are signed and verified with: ``assist_secret`` when it
+    is set, otherwise a random key kept in ``data_dir`` (made on first use)."""
+    secret = getattr(settings, "assist_secret", None)
+    if secret:
+        return str(secret).encode("utf-8")
+    return _key_file(os.path.abspath(os.path.join(settings.data_dir, ASSIST_KEY_FILE)))
+
+
+@functools.lru_cache(maxsize=16)
+def _key_file(path: str) -> bytes:
+    """Read the key at ``path``, or make it: written to a private temporary
+    file (mode 0600) and linked into place, so two processes starting at once
+    never end up with different keys (the second one reads the first's)."""
+    try:
+        with open(path, "rb") as fh:
+            key = fh.read().strip()
+        if len(key) >= 32:
+            return key
+    except FileNotFoundError:
+        pass
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    key = secrets.token_hex(32).encode("ascii")
+    tmp = f"{path}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.write(fd, key)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    try:
+        os.link(tmp, path)  # atomic, and never replaces a key another process made first
+    except FileExistsError:
+        with open(path, "rb") as fh:
+            key = fh.read().strip()
+    finally:
+        os.unlink(tmp)
+    return key
 
 
 def require_llm(settings: Settings, llm_option: str) -> None:
@@ -171,7 +218,8 @@ def assist_dry_run(
     try:
         check = llm.check
         confirmed = stamp(check, prompt_version=ASSIST_PROMPT_VERSION, kind=problem_type,
-                          data_sha256=ctx.data_sha256, text_sha256=ctx.text_sha256)
+                          data_sha256=ctx.data_sha256, text_sha256=ctx.text_sha256,
+                          key=assist_signing_key(settings))
         entries, notes, issues = resolve_assist(ctx, check)
         if issues:  # pragma: no cover - the checks ran the same resolver
             raise FormulationInvalidError("the added rules do not resolve against the data",
@@ -250,10 +298,19 @@ def confirm_assist(
             stage="formulating",
             errors=[{**issue, "path": f"confirmed_assist.{issue['path']}"} for issue in issues],
         )
+    # after the checks, so an edit that breaks the check is named by what it
+    # breaks; a self-consistent edit (AF-5) is refused here
+    if not signature_valid(confirmed, assist_signing_key(settings)):
+        raise _invalid(
+            "the signature does not match this check", "ASSIST_SIGNATURE", "server_mac",
+            "This check was changed after the server issued it, or another server issued it. Send it "
+            "exactly as POST /v1/formulate returned it, or run the check again.",
+        )
     found = mismatches(check)
+    topics = mismatch_topics(check)
     if found and not acknowledge_mismatches:
         raise MismatchNotAcknowledgedError(
-            f"The check found {len(found)} thing(s) where the text and the data do not match, and they "
+            f"The check found {topics} thing(s) where the text and the data do not match, and they "
             "were not acknowledged. Show them to the customer; to solve anyway, send "
             "acknowledge_mismatches: true (the model then uses the data, plus the rules added).",
             stage="formulating",
@@ -273,12 +330,12 @@ def confirm_assist(
     warnings = assist_scope_warnings(check, ctx)
     if found:
         warnings.append(
-            f"solved with {len(found)} mismatch(es) between the text and the data, acknowledged before "
+            f"solved with {topics} mismatch(es) between the text and the data, acknowledged before "
             "solving; the model uses the data, plus the rules added from the text"
         )
     outcome = _outcome(lowered, ir, added=bool(entries), usage={}, warnings=warnings,
                        confirmed=confirmed, review=review)
-    return AssistConfirmed(bundle=bundle, review=review, outcome=outcome, n_mismatches=len(found))
+    return AssistConfirmed(bundle=bundle, review=review, outcome=outcome, n_mismatches=topics)
 
 
 def status_is_mismatch(status: str) -> bool:
@@ -290,6 +347,7 @@ __all__ = [
     "AssistConfirmed",
     "AssistDryRun",
     "assist_dry_run",
+    "assist_signing_key",
     "base_model",
     "confirm_assist",
     "refuse_reserved_tags",

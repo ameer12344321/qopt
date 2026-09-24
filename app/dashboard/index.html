@@ -1195,6 +1195,7 @@ const OBJECTIVE_DEFAULTS = {
 const SENSE_PATTERNS = {
   minimize: [["\\bminimi[sz](?:e|es|ed|ing)\\b", 3], ["\\bminimum[ck]an\\b|\\bminimakan\\b", 3], ["\\bkurangkan\\b|\\bmengurangkan\\b", 3], ["\\bjimatkan\\b|\\bmenjimatkan\\b", 3], ["\\bshortest\\b|\\bcheapest\\b|\\bfastest\\b|\\bquickest\\b", 2], ["\\blowest\\b|\\bsmallest\\b|\\bleast\\b", 2], ["\\bterpendek\\b|\\btermurah\\b|\\bterendah\\b|\\btersingkat\\b", 2], ["\\bpaling\\s+(?:pendek|murah|rendah|singkat|sedikit|cepat)\\b", 2], ["\\bas\\s+(?:short|cheap|low|small|fast)\\s+as\\s+possible\\b", 2], ["\\breduc(?:e|es|ed|ing|tion)\\b", 1], ["\\bdecreas(?:e|es|ed|ing)\\b", 1], ["\\bcut\\s+(?:down|back)\\b", 1]],
   maximize: [["\\bmaximi[sz](?:e|es|ed|ing)\\b", 3], ["\\bmaksimum[ck]an\\b|\\bmaksimakan\\b", 3], ["\\btingkatkan\\b|\\bmeningkatkan\\b", 3], ["\\bbanyakkan\\b", 3], ["\\bhighest\\b|\\blargest\\b|\\bbiggest\\b|\\bgreatest\\b", 2], ["\\btertinggi\\b|\\bterbanyak\\b|\\bterbesar\\b", 2], ["\\bpaling\\s+(?:tinggi|banyak|besar|untung)\\b", 2], ["\\bas\\s+(?:high|large|big|many|much)\\s+as\\s+possible\\b", 2], ["\\bincreas(?:e|es|ed|ing)\\b", 1], ["\\bboost(?:s|ed|ing)?\\b", 1], ["\\bmaximis?ation\\b|\\bmaximiz?ation\\b", 1]],
+  bounds: ["\\bat\\s+(?:the\\s+)?(?:least|most)\\b", "\\bpaling\\s+(?:sedikit|banyak)\\s+(?=\\d|(?:satu|dua|tiga|empat|lima|enam|tujuh|lapan|sembilan|sepuluh|sebelas|seratus|seribu)\\b)"],
 };
 
 function senseScore(text, rows) {
@@ -1207,8 +1208,11 @@ function senseScore(text, rows) {
 }
 
 function readSense(text) {
-  const mn = senseScore(text, SENSE_PATTERNS.minimize);
-  const mx = senseScore(text, SENSE_PATTERNS.maximize);
+  // bound phrases ("at least 3") are blanked first, as app/ir/sense.py does
+  let t = String(text || '');
+  for (const src of SENSE_PATTERNS.bounds) t = t.replace(new RegExp(src, 'gi'), ' ');
+  const mn = senseScore(t, SENSE_PATTERNS.minimize);
+  const mx = senseScore(t, SENSE_PATTERNS.maximize);
   if (!mn && !mx) return 'none';
   if (mn === mx) return 'ambiguous';
   return mn > mx ? 'minimize' : 'maximize';
@@ -2671,7 +2675,29 @@ function checkVerdict(res) {
     background: rv.background || [],
     restatement: rv.restatement || '',
     mappings: (rv.entity_mappings || []).filter(m => m.translated),
+    optimises: rv.optimises || null,
+    inModel: (rv.in_model || []).filter(r => r.kind !== 'objective'),
   };
+}
+// What the model optimises, in the server's words, e.g. "Maximise the total value of the items taken."
+function optimisesText(o) {
+  if (!o || !o.what) return '';
+  const verb = o.direction === 'maximize' ? 'Maximise' : o.direction === 'minimize' ? 'Minimise' : '';
+  return verb ? verb + ' ' + o.what + '.' : '';
+}
+// The server's value for a finding, or '' where it says no more than the name
+// (a bare count such as "cities: 5"); the fact the finding reports is shown instead.
+function findingValue(f) {
+  const v = f.value;
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'object' && !Array.isArray(v)) {
+    const keys = Object.keys(v);
+    if (keys.length === 1 && keys[0] === f.field) return '';
+  }
+  return ' = ' + valueText(v);
+}
+function carriedText(c) {
+  return c.what + (c.value === undefined || c.value === null ? '' : ' (' + valueText(c.value) + ')');
 }
 function valueText(v) {
   if (v === null || v === undefined) return '—';
@@ -2711,7 +2737,10 @@ function checkListNodes(v) {
   const q = (text) => h('span', {class: 'check-quote'}, '“' + text + '”');
   if (v.textVsData.length) out.push(h('h4', null, 'Your text and your data do not match'), h('ul', {class: 'check-list'}, v.textVsData.map(t => h('li', null, q(t.quote), ' — ', t.reason || MISMATCH_WORDS[t.status] || t.status,
     (t.data || []).length ? h('span', {class: 'muted'}, ' (your data: ' + t.data.map(d => dataLabel(d) + ' = ' + valueText(d.value)).join('; ') + ')') : null))));
-  if (v.dataOnly.length) out.push(h('h4', null, 'Your data sets something your text does not say'), h('ul', {class: 'check-list'}, v.dataOnly.map(f => h('li', null, h('b', null, dataLabel(f) + ' = ' + valueText(f.value)), ' — ', f.note))));
+  if (v.dataOnly.length) out.push(h('h4', null, 'Your data sets something your text does not say'), h('ul', {class: 'check-list'}, v.dataOnly.map(f => {
+    const shown = findingValue(f);
+    return h('li', null, h('b', null, dataLabel(f) + shown), !shown && f.fact ? ' (' + f.fact + ')' : null, ' — ', f.note);
+  })));
   if (v.notAdded.length) out.push(h('h4', null, 'Not added to the model'), h('ul', {class: 'check-list'}, v.notAdded.map(n => h('li', null, q(n.quote), ' — ', n.reason || ''))));
   if (v.questions.length) out.push(h('h4', null, 'Questions'), h('ul', {class: 'check-list'}, v.questions.map(x => h('li', null, x.question))));
   return out;
@@ -2727,7 +2756,11 @@ function renderCheck(res) {
   const head = v.status === 'ready'
     ? h('div', {class: 'note ok'}, h('b', null, 'Your text and your data agree.'), ' ', n ? rules + ' from your text will be added to the model.' : 'No rule needs to be added.')
     : h('div', {class: 'note warn'}, h('b', null, v.count + (v.count === 1 ? ' thing' : ' things') + ' to look at before solving.'), ' If you solve anyway, the model uses your data, plus the rules added from your text.');
-  const parts = [head, checkListNodes(v)];
+  const parts = [head];
+  const goal = optimisesText(v.optimises);
+  if (goal) parts.push(h('p', {style: 'margin:8px 0 0'}, h('b', null, 'What the model optimises: '), goal));
+  parts.push(checkListNodes(v));
+  if (v.inModel.length) parts.push(h('h4', null, 'Already in the model'), h('ul', {class: 'check-list'}, v.inModel.map(r => h('li', null, h('span', {class: 'check-quote'}, '“' + r.quote + '”'), ' — carried by ' + (r.carried_by || []).map(carriedText).join('; ')))));
   if (n) parts.push(h('h4', null, 'Rules added from your text'), h('ul', {class: 'check-list'}, v.added.map(a => h('li', null, h('b', null, ruleText(a, kind, total)), ' ', h('span', {class: 'muted'}, '— from “' + (a.quote || '') + '”')))));
   if (v.mappings.length) parts.push(h('p', {class: 'muted'}, 'Names read from your words: ' + v.mappings.map(m => '“' + m.quote + '” → ' + m.entity).join('; ') + '.'));
   if (v.restatement) parts.push(h('h4', null, 'What will be solved'), h('p', {style: 'white-space:pre-wrap;margin:0'}, v.restatement));

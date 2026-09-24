@@ -4,6 +4,7 @@ confirmed check.  Everything but the model is real."""
 
 from __future__ import annotations
 
+import contextlib
 import copy
 from types import SimpleNamespace
 from typing import Any
@@ -267,6 +268,54 @@ def test_a_confirmation_that_changed_is_refused(assisted):
     assert refused(check, body(EXAMPLE_TEXT + " Also load quickly.")) == {"ASSIST_TEXT_CHANGED"}
     r = submit(assisted, body(problem_type="generic"), check, acknowledge_mismatches=True)
     assert r.status_code == 422  # another kind: the schema's data check or ASSIST_KIND refuses it
+
+
+def test_a_self_consistent_edit_is_refused_by_the_signature(assisted):
+    """AF-5: an edit every other check accepts (here the restatement, which
+    only has to mention the rules) is still not what the server issued."""
+    payload = body()
+    check = formulate(assisted, payload).json()["assist"]
+    edited = copy.deepcopy(check)
+    edited["restatement"] = edited["restatement"] + " Nothing else changes."
+    r = submit(assisted, payload, edited, acknowledge_mismatches=True)
+    assert r.status_code == 422 and r.json()["error_code"] == "FORMULATION_INVALID", r.text
+    assert [(e["code"], e["path"]) for e in r.json()["errors"]] == [("ASSIST_SIGNATURE", "confirmed_assist.server_mac")]
+    assert submit(assisted, payload, check, acknowledge_mismatches=True).status_code == 202
+
+
+@contextlib.contextmanager
+def _other_server(tmp_path, name: str, **overrides: Any):
+    settings = Settings(
+        _env_file=None, ANTHROPIC_API_KEY="sk-ant-fake-for-tests", db_path=str(tmp_path / f"{name}.db"),
+        data_dir=str(tmp_path / name), admin_key="test-admin", worker_concurrency=1, default_time_limit_s=10,
+        log_level="WARNING", llm_fallbacks=False, gpu_watchdog_enabled=False, **overrides,
+    )
+    with TestClient(create_app(settings), raise_server_exceptions=False) as client:
+        tenant = tenants_repo.create_tenant(name, db_path=settings.db_path)
+        yield SimpleNamespace(client=client, key=tenant["api_key"], settings=settings)
+
+
+def test_the_signing_key_is_private_and_kept_and_a_shared_secret_carries_across_servers(assisted, tmp_path):
+    import os
+
+    payload = body()
+    check = formulate(assisted, payload).json()["assist"]
+    key_file = os.path.join(assisted.settings.data_dir, "assist_signing.key")
+    assert os.stat(key_file).st_mode & 0o777 == 0o600
+    key = open(key_file, "rb").read()
+    assert len(key) == 64 and check["server_mac"] != "0" * 64
+    # another server with its own key refuses the check
+    with _other_server(tmp_path, "other") as other:
+        r = submit(other, payload, check, acknowledge_mismatches=True)
+        assert [e["code"] for e in r.json().get("errors", [])] == ["ASSIST_SIGNATURE"], r.text
+    # servers that share a secret accept each other's checks; the key file is then unused
+    secret = "one-secret-for-both-servers"
+    with _other_server(tmp_path, "a", assist_secret=secret) as a, _other_server(tmp_path, "b", assist_secret=secret) as b:
+        shared = formulate(a, payload).json()["assist"]
+        assert submit(b, payload, shared, acknowledge_mismatches=True).status_code == 202
+        assert submit(b, payload, check, acknowledge_mismatches=True).status_code == 422
+    assert not os.path.exists(os.path.join(a.settings.data_dir, "assist_signing.key"))
+    assert open(key_file, "rb").read() == key  # the first server's key never changed
 
 
 def test_the_request_shape_rules(assisted):

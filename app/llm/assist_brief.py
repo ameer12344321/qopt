@@ -21,13 +21,15 @@ server checks its answer against:
 
 Everything rendered here is deterministic for the same text and data, so
 the check re-run at ``POST /v1/jobs`` (no model call) sees exactly what the
-model saw.  A change to what is rendered is a prompt-version change.
+model saw.  A change to what is rendered is a prompt-version change
+(see ``ASSIST_PROMPT_VERSION`` for when the version is bumped).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any, Optional
@@ -85,6 +87,9 @@ class KindInfo:
     enforces: str
     #: what "chosen" means for a row, for the rules
     chosen: str = ""
+    #: what the objective adds up, in plain words: the server's own line on
+    #: what is optimised, shown beside the customer's sentence (audit AF-7)
+    objective: str = ""
 
 
 KIND_INFO: dict[str, KindInfo] = {
@@ -102,6 +107,7 @@ KIND_INFO: dict[str, KindInfo] = {
         attributes=(),
         patterns=(),
         enforces="every city is visited exactly once, in one closed route",
+        objective="the total distance of the closed route",
     ),
     "knapsack": KindInfo(
         kind="knapsack",
@@ -120,6 +126,7 @@ KIND_INFO: dict[str, KindInfo] = {
         patterns=ASSIST_PATTERNS,
         enforces="the total weight of the chosen items is at most the capacity",
         chosen="an item is chosen when it is taken",
+        objective="the total value of the items taken",
     ),
     "maxcut": KindInfo(
         kind="maxcut",
@@ -135,6 +142,7 @@ KIND_INFO: dict[str, KindInfo] = {
         attributes=(),
         patterns=(),
         enforces="every node is in exactly one of the two groups; group sizes are not limited",
+        objective="the total weight of the links between the two groups",
     ),
     "portfolio": KindInfo(
         kind="portfolio",
@@ -154,6 +162,7 @@ KIND_INFO: dict[str, KindInfo] = {
         patterns=ASSIST_PATTERNS,
         enforces="exactly budget_k assets are held",
         chosen="an asset is chosen when it is held",
+        objective="the expected return of the assets held, minus risk_aversion times their variance (the risk)",
     ),
     "scheduling": KindInfo(
         kind="scheduling",
@@ -172,6 +181,7 @@ KIND_INFO: dict[str, KindInfo] = {
         patterns=(),
         enforces="every task is in exactly one of its allowed slots; a conflicting pair in one "
                  "slot is penalised, not forbidden",
+        objective="the number of conflicting pairs that share a slot; among equal counts, earlier slots",
     ),
     "generic": KindInfo(
         kind="generic",
@@ -191,6 +201,7 @@ KIND_INFO: dict[str, KindInfo] = {
         patterns=SELECTION_PATTERNS,
         enforces="every constraint the customer built",
         chosen="a variable is chosen when it is 1",
+        objective="the model's own objective, with the coefficients it was built with",
     ),
 }
 assert tuple(KIND_INFO) == ASSIST_KINDS
@@ -294,20 +305,20 @@ def text_sha256(text: str) -> str:
     return hashlib.sha256(canonical_text(text).encode("utf-8")).hexdigest()
 
 
-def _plain(value: Any) -> Any:
+def plain(value: Any) -> Any:
     """Whole numbers as the customer wrote them (100, not 100.0)."""
     if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
         return int(value)
     if isinstance(value, list):
-        return [_plain(v) for v in value]
+        return [plain(v) for v in value]
     if isinstance(value, dict):
-        return {k: _plain(v) for k, v in value.items()}
+        return {k: plain(v) for k, v in value.items()}
     return value
 
 
 def _json(value: Any) -> str:
     """Data as JSON, with ``<`` escaped so no cell can close a tag."""
-    return json.dumps(_plain(value), ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")
+    return json.dumps(plain(value), ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")
 
 
 def _num(value: Any) -> str:
@@ -442,7 +453,12 @@ def _tsp(data: dict[str, Any]) -> dict[str, Any]:
             f"distance_matrix: {n} x {n}, {'symmetric' if symmetric else 'not symmetric'}; distances "
             f"between different cities from {_num(min(off))} to {_num(max(off))} (not listed)"
         )
-    return {"names": names, "brief": lines, "mandatory": {}}
+    lines.append("route: closed; it comes back to the city it starts from")
+    return {
+        "names": names,
+        "brief": lines,
+        "mandatory": {"closed_route": ("cities", None, "a closed route, one that comes back to the city it starts from")},
+    }
 
 
 def _maxcut(data: dict[str, Any]) -> dict[str, Any]:
@@ -555,6 +571,12 @@ assert tuple(_BUILDERS) == ASSIST_KINDS
 # ---------------------------------------------------------------------------
 
 
+def _column(ctx: AssistContext, attr: str) -> dict[str, Any]:
+    """A per-row attribute as a whole: its range over every row."""
+    values = ctx.attribute_values.get(attr) or []
+    return {"rows": len(values), "min": min(values), "max": max(values)} if values else {"rows": 0}
+
+
 def _row(ctx: AssistContext, entity: Optional[str]) -> Optional[int]:
     if entity is None:
         return None
@@ -572,7 +594,9 @@ def resolve_pointer(ctx: AssistContext, field_name: str, entity: Optional[str]) 
     i = _row(ctx, entity)
     if kind == "knapsack":
         if i is None:
-            return {"items": len(d["items"])} if field_name == "items" and entity is None else None
+            if entity is not None:
+                return None
+            return {"items": len(d["items"])} if field_name == "items" else _column(ctx, field_name)
         item = d["items"][i]
         return item if field_name == "items" else item.get(field_name)
     if kind == "portfolio":
@@ -582,7 +606,9 @@ def resolve_pointer(ctx: AssistContext, field_name: str, entity: Optional[str]) 
                 return {"shape": [n, n]} if entity is None else None
             return {"variance": d["covariance"][i][i]}
         if i is None:
-            return {"assets": len(d["assets"])} if field_name == "assets" and entity is None else None
+            if entity is not None:
+                return None
+            return {"assets": len(d["assets"])} if field_name == "assets" else _column(ctx, field_name)
         asset = d["assets"][i]
         return asset if field_name == "assets" else asset.get(field_name)
     if kind == "tsp":
@@ -641,6 +667,35 @@ def resolve_pointer(ctx: AssistContext, field_name: str, entity: Optional[str]) 
     return None
 
 
+def rows_named(ctx: AssistContext, quote: str) -> set[str]:
+    """The rows ``quote`` names, as whole words in any case.  One-letter
+    names are skipped: "a" is a word before it is a row."""
+    folded = quote.casefold()
+    found: set[str] = set()
+    for name in ctx.rows_by_name:
+        key = name.strip().casefold()
+        if len(key) >= 2 and key in folded and re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", folded):
+            found.add(name)
+    return found
+
+
+def generic_constraint(ctx: AssistContext, label: str) -> Optional[dict[str, Any]]:
+    """A custom model's constraint by its label, as the brief shows it."""
+    for c in ctx.data.get("constraints") or []:
+        if str(c.get("label")) == label:
+            return _constraint_view(c)
+    return None
+
+
+def fact_for(ctx: AssistContext, field_name: str, entity: Optional[str]) -> Optional[str]:
+    """The data fact a finding at ``{field, entity}`` reports, in the
+    server's words (``ctx.mandatory``), or None."""
+    for fld, fact_entity, what in ctx.mandatory.values():
+        if fld == field_name and (fact_entity is None or entity in (None, fact_entity)):
+            return what
+    return None
+
+
 def pointer_resolves(ctx: AssistContext, field_name: str, entity: Optional[str]) -> bool:
     return resolve_pointer(ctx, field_name, entity) is not None
 
@@ -664,9 +719,13 @@ __all__ = [
     "build_assist_context",
     "canonical_json",
     "data_sha256",
+    "fact_for",
     "fields_of",
+    "generic_constraint",
+    "plain",
     "pointer_resolves",
     "resolve_pointer",
+    "rows_named",
     "template_sense",
     "text_sha256",
 ]

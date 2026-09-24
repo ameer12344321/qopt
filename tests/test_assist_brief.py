@@ -48,7 +48,7 @@ def test_every_template_example_gets_names_facts_and_hashes(kind):
     assert all(ctx.index.has_value(info.entity, n) for n in ctx.names)
     assert len(ctx.data_sha256) == 64 and len(ctx.text_sha256) == 64
     expected_facts = {
-        "tsp": set(), "maxcut": set(), "knapsack": {"capacity"},
+        "tsp": {"closed_route"}, "maxcut": set(), "knapsack": {"capacity"},
         "portfolio": {"budget_k", "risk_aversion"},
         "scheduling": {"n_slots", "allowed_slots", "conflicts"},  # the example restricts slots and has conflicts
     }[kind]
@@ -143,3 +143,16 @@ def test_every_kind_is_described():
             assert ref.startswith("base.") and ref[5:] in info.fields, (kind, ref)
     with pytest.raises(ValueError):
         build_assist_context("auto", {}, "x")
+
+
+def test_a_whole_column_resolves_to_its_range():
+    """From the second live run: a finding about every item's weight points at
+    {weight, null}, as the prompt says; it resolves (it used to be refused,
+    and the repair round could not fix it)."""
+    ks = context("knapsack", "x")
+    assert resolve_pointer(ks, "weight", None) == {"rows": 6, "min": 15.0, "max": 40.0}
+    assert resolve_pointer(ks, "value", None) == {"rows": 6, "min": 200.0, "max": 650.0}
+    pf = context("portfolio", "x")
+    got = resolve_pointer(pf, "expected_return", None)
+    assert got["rows"] == len(pf.names) and got["min"] <= got["max"]
+    assert resolve_pointer(ks, "weight", "No such item") is None  # an unknown row still does not

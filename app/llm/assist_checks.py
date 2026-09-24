@@ -18,10 +18,22 @@ customer one click.
 * ``in_model`` must cite what really does it: a hard rule cites a field the
   template enforces (never the objective, never a penalised field), and a
   limit whose sentence states a figure must match the data's figure.
+* a cited field must be able to carry THAT rule (honesty audit AF-1).  Code
+  cannot read the rule, so it refuses the citations that cannot be right: a
+  whole-model figure (capacity, budget_k, n_slots, a custom constraint) for
+  a sentence about particular rows that states no figure; the template's
+  structure (every city, task or node) for a sentence about some of its
+  rows; a task's allowed slots that neither keep it to the slots the
+  sentence states nor keep it out of them.
 * ``conflicts_with_data`` must point at the data with a finding, and a
-  "conflict" whose figures all equal the data's is refused.
+  "conflict" whose figures all equal the data's is refused -- a whole-model
+  figure or a row's own (AF-3).
 * every data fact the brief lists (capacity, budget_k, a custom constraint,
-  ...) must be cited as in the model or named in a finding.
+  the closed route, ...) must be cited as in the model or named in a
+  finding.  A whole-model figure counts as cited only from a sentence that
+  states that same figure (AF-2): "within the capacity" or an objective
+  sentence citing it does not tell the customer the data's 100, so the
+  figure is shown in a finding instead.
 * a finding points at a field of this template and a row that exists.
 """
 
@@ -32,7 +44,16 @@ from fractions import Fraction
 from typing import Any
 
 from app.llm.assist import AssistCheck
-from app.llm.assist_brief import ENTITY_FIELDS, SCALAR_FIELDS, AssistContext, fields_of, pointer_resolves
+from app.llm.assist_brief import (
+    ENTITY_FIELDS,
+    SCALAR_FIELDS,
+    AssistContext,
+    fields_of,
+    generic_constraint,
+    pointer_resolves,
+    resolve_pointer,
+    rows_named,
+)
 from app.llm.assist_lowering import resolve_assist
 from app.llm.trace_checks import (
     Issue,
@@ -61,6 +82,12 @@ GENERIC_MAX_CONSTRAINTS = 512
 
 _NO_REFS = ("conflicts_with_data", "missing_from_data", "not_added", "needs_answer")
 _NEEDS_REASON = ("conflicts_with_data", "missing_from_data", "not_added")
+#: words that say a route comes back to where it started: a sentence citing
+#: base.cities accounts for the tsp closed-route fact only when it says so
+RETURN_WORDS = re.compile(
+    r"\b(?:return(?:s|ed|ing)?|back|round[\s-]?trip|loop|circuit|kembali|balik|pulang|pusingan)\b",
+    re.IGNORECASE,
+)
 
 
 def check_assist(check: AssistCheck, ctx: AssistContext) -> list[Issue]:
@@ -83,6 +110,7 @@ class _AssistChecker:
         self.constraint_owner = {sc.id: sc.requirement_id for sc in reversed(check.side_constraints)}
         self.questioned = {q.requirement_id for q in check.questions}
         self.req_spans = {r.id: occurrences(self.text, r.quote) for r in check.requirements}
+        self._named: dict[str, set[str]] = {}
 
     def add(self, code: str, path: str, message: str) -> None:
         issue = {"code": code, "path": path, "message": message}
@@ -160,6 +188,7 @@ class _AssistChecker:
 
     def check_in_model(self, p: str, r: Any) -> None:
         enforced = False
+        cannot: list[str] = []
         for j, ref in enumerate(r.model_refs):
             path = f"{p}.model_refs[{j}]"
             if ref in self.constraint_ids:
@@ -173,16 +202,94 @@ class _AssistChecker:
                 self.add("REF_INVALID", path,
                          f"{ref!r} is not objective or a field of this {self.kind} model ({allowed})")
                 continue
-            if ref in self.ctx.enforcing:
-                enforced = True
+            if ref in self.ctx.enforcing and r.kind == "hard":
+                why = self.cannot_carry(r.quote, ref)
+                if why is None:
+                    enforced = True
+                else:
+                    cannot.append(why)
             self.check_base_figure(path, r, ref)
         if r.kind == "hard" and not enforced:
             enforcing = ", ".join(sorted(self.ctx.enforcing)[:12]) or "nothing: this template enforces no extra limit"
+            detail = "".join(f" {why}." for why in cannot)
             self.add("HARD_IN_MODEL_NOT_ENFORCED", f"{p}.model_refs",
-                     f"{r.id} is a hard rule marked in_model, but nothing in {r.model_refs} enforces it. "
-                     f"Only these do: {enforcing}. The objective never enforces a rule, and a penalised "
+                     f"{r.id} is a hard rule marked in_model, but nothing in {r.model_refs} enforces it.{detail} "
+                     f"Only these can: {enforcing}. The objective never enforces a rule, and a penalised "
                      "field only discourages. If the template does not already do it, add it as a rule "
                      "(status added) or give the reason it is not_added")
+
+    def cannot_carry(self, quote: str, ref: str) -> str | None:
+        """Why citing enforcing ``ref`` cannot make the rule in ``quote``
+        hold, or None when it can.  Code cannot read the rule; it refuses
+        only the citations that cannot be right (honesty audit AF-1)."""
+        fld = ref[len("base."):]
+        named = self.rows_named(quote)
+        entity = self.info.entity
+        if fld in SCALAR_FIELDS[self.kind]:
+            if self.figures(quote) or not named:
+                return None  # a stated figure is compared with the data's by check_base_figure
+            return (f"{ref} is one figure for the whole model ({_fmt_value(self.ctx.data.get(fld))}); a sentence "
+                    f"about particular {entity}s ({_names(named)}) that states no figure is not that limit")
+        if fld.startswith("constraint:"):
+            label = fld[len("constraint:"):]
+            view = generic_constraint(self.ctx, label) or {}
+            wanted = {as_fraction(view[k]) for k in ("rhs", "k") if view.get(k) is not None} - {None}
+            on = self.constraint_rows(label)
+            if (wanted & self.figures(quote)) or not named or named == on:
+                return None
+            return (f"the constraint {label} is on {_names(on) or 'no yes/no variable'}"
+                    + (f" with the figure {_fmt_set(wanted)}" if wanted else "")
+                    + f"; a sentence about {_names(named)} that does not state that figure is not that constraint")
+        if self.kind == "scheduling" and fld == "allowed_slots":
+            return self.slots_cannot_carry(quote, named)
+        if fld == self.info.rows_field:
+            if not named or len(named) == len(self.ctx.rows_by_name):
+                return None
+            return (f"{ref} is the template's own structure ({self.info.enforces}); it carries no rule about "
+                    f"particular {entity}s ({_names(named)})")
+        return None
+
+    def slots_cannot_carry(self, quote: str, named: set[str]) -> str | None:
+        """allowed_slots carries a slot rule only if, for the tasks the
+        sentence names (every task when it names none), the data keeps them
+        to the slots it states or keeps them out of all of them."""
+        stated = {int(v) for v in self.figures(quote) if v.denominator == 1 and v >= 0}
+        if not stated:
+            return ("base.allowed_slots carries a slot rule only when the sentence states the slots; this one "
+                    "states none")
+        tasks = self.ctx.data.get("tasks") or []
+        allowed = {
+            name: set().union(*(set(tasks[i]["allowed_slots"]) for i in self.ctx.rows_by_name[name]))
+            for name in (named or set(self.ctx.rows_by_name))
+        }
+        if all(a <= stated for a in allowed.values()) or all(not (a & stated) for a in allowed.values()):
+            return None
+        shown = "; ".join(f"{name}: {sorted(a)}" for name, a in sorted(allowed.items())[:6])
+        return (f"the data's allowed slots ({shown}) neither keep {'these tasks' if named else 'every task'} to "
+                f"slots {sorted(stated)} nor keep them out of those slots, so base.allowed_slots does not "
+                "carry this rule")
+
+    def rows_named(self, quote: str) -> set[str]:
+        found = self._named.get(quote)
+        if found is None:
+            found = self._named[quote] = rows_named(self.ctx, quote)
+        return found
+
+    def figures(self, quote: str) -> set[Fraction]:
+        """The numbers ``quote`` states, not counting the ones inside the
+        row names it uses ("Crate 77")."""
+        text = quote
+        for name in sorted(self.rows_named(quote), key=len, reverse=True):
+            text = re.sub(r"(?<!\w)" + re.escape(name.strip()) + r"(?!\w)", " ", text, flags=re.IGNORECASE)
+        return numbers_in(text)
+
+    def constraint_rows(self, label: str) -> set[str]:
+        """The yes/no variables a custom constraint is on."""
+        for c in self.ctx.data.get("constraints") or []:
+            if str(c.get("label")) == label:
+                on = {str(t["var"]) for t in c.get("terms") or []} | {str(v) for v in c.get("group") or []}
+                return {name for name in self.ctx.rows_by_name if name in on}
+        return set()
 
     def check_base_figure(self, path: str, r: Any, ref: str) -> None:
         """A limit the text states with a figure is in the model only when
@@ -192,13 +299,13 @@ class _AssistChecker:
             return
         value = self.ctx.data.get(field_name)
         wanted = as_fraction(value)
-        stated = numbers_in(r.quote)
+        stated = self.figures(r.quote)
         if wanted is None or not stated or wanted in stated:
             return
         self.add("BASE_FIGURE_MISMATCH", path,
                  f"the quote {r.quote!r} states {_fmt_set(stated)}, but the data's {field_name} is "
-                 f"{value}; the text and the data disagree: set {r.id} to conflicts_with_data and add a "
-                 f"finding with issue contradicts_text pointing at {field_name}")
+                 f"{_fmt_value(value)}; the text and the data disagree: set {r.id} to conflicts_with_data and "
+                 f"add a finding with issue contradicts_text pointing at {field_name}")
 
     def check_added(self, p: str, r: Any) -> None:
         for j, ref in enumerate(r.model_refs):
@@ -221,18 +328,24 @@ class _AssistChecker:
                      f"{r.id} says the data contradicts the text; add a data finding with issue "
                      f"contradicts_text, requirement_id {r.id}, pointing at what the data holds")
             return
-        stated = numbers_in(r.quote)
+        stated = self.figures(r.quote)
         if not stated:
             return
         for f in findings:
-            if f.data.field not in SCALAR_FIELDS[self.kind]:
+            fld, entity = f.data.field, f.data.entity
+            if fld in SCALAR_FIELDS[self.kind]:
+                value, what, fix = self.ctx.data.get(fld), f"the data's {fld}", f"in_model citing base.{fld}"
+            elif fld in self.info.attributes and entity is not None:
+                # a row's own figure (AF-3): "item C weighs 10 kg" when it does
+                value, what = resolve_pointer(self.ctx, fld, entity), f"the data's {fld} of {entity!r}"
+                fix = "context (or covered by the requirement that uses it)"
+            else:
                 continue
-            wanted = as_fraction(self.ctx.data.get(f.data.field))
+            wanted = as_fraction(value)
             if wanted is not None and stated <= {wanted, abs(wanted)}:
                 self.add("FALSE_CONFLICT", p,
-                         f"every figure in {r.quote!r} equals the data's {f.data.field} ({_fmt(wanted)}); "
-                         "the text and the data agree here, so this requirement is in_model citing "
-                         f"base.{f.data.field}, with no finding")
+                         f"every figure in {r.quote!r} equals {what} ({_fmt(wanted)}); the text and the data "
+                         f"agree here, so this requirement is {fix}, with no finding")
 
     # -- side constraints -----------------------------------------------------
 
@@ -319,8 +432,8 @@ class _AssistChecker:
             elif not pointer_resolves(self.ctx, fld, entity):
                 self.add("DATA_ENTITY_UNKNOWN", f"{p}.data.entity",
                          f"{entity!r} is not a row of this data for {fld}; copy the name exactly from "
-                         "<entity_index> (a custom model's constraint by its label), or use null for the "
-                         "field as a whole")
+                         "<entity_index> (a custom model's constraint by its label)"
+                         + ("" if entity is None else ", or use null for the field as a whole"))
             if f.issue == "contradicts_text":
                 req = self.requirements.get(f.requirement_id or "")
                 if req is None:
@@ -335,10 +448,10 @@ class _AssistChecker:
     def check_data_facts(self) -> None:
         """Every data fact the brief lists is cited as in the model or named
         in a finding -- the data -> text direction cannot be skipped."""
-        cited = {ref for r in self.c.requirements if r.status == "in_model" for ref in r.model_refs}
+        in_model = [r for r in self.c.requirements if r.status == "in_model"]
         for key, (fld, entity, what) in self.ctx.mandatory.items():
-            ref = f"base.constraint:{entity}" if fld == "constraints" else f"base.{fld}"
-            if ref in cited:
+            ref = fact_ref(fld, entity)
+            if any(ref in r.model_refs and self.accounts(r, ref, key) for r in in_model):
                 continue
             named = any(
                 f.data.field == fld and (entity is None or f.data.entity in (None, entity))
@@ -347,10 +460,36 @@ class _AssistChecker:
             if named:
                 continue
             self.add("DATA_FACT_UNACCOUNTED", "data_findings",
-                     f"the data sets {what}; cite it ({ref}) from an in_model requirement whose sentence "
-                     f"states it, or add a finding pointing at data.field {fld!r}"
+                     f"<template> lists this fact to account for: {what}; cite it ({ref}) {self.how_cited(ref, key)}, "
+                     f"or add a finding pointing at data.field {fld!r}"
                      + (f" (entity {entity!r})" if entity else "")
                      + " with issue not_in_text (or contradicts_text when the text says otherwise)")
+
+    def accounts(self, r: Any, ref: str, key: str) -> bool:
+        """Whether in_model requirement ``r`` citing ``ref`` tells the
+        customer the fact ``key``.  A whole-model figure only when the
+        sentence states that same figure (AF-2: an objective sentence, or
+        "within the capacity", must not stand in for the data's 100)."""
+        fld = ref[len("base."):]
+        if fld in SCALAR_FIELDS[self.kind]:
+            wanted = as_fraction(self.ctx.data.get(fld))
+            return wanted is not None and wanted in self.figures(r.quote)
+        if key == "closed_route":
+            return bool(RETURN_WORDS.search(r.quote))
+        if ref in self.ctx.enforcing:
+            return r.kind == "hard" and self.cannot_carry(r.quote, ref) is None
+        return True  # a penalised field (the conflicts) may be cited by the objective sentence
+
+    def how_cited(self, ref: str, key: str) -> str:
+        fld = ref[len("base."):]
+        if fld in SCALAR_FIELDS[self.kind]:
+            return (f"from an in_model requirement whose sentence states the data's figure "
+                    f"({_fmt_value(self.ctx.data.get(fld))})")
+        if key == "closed_route":
+            return "from an in_model requirement whose sentence says the route comes back to its start"
+        if ref in self.ctx.enforcing:
+            return "from a hard in_model requirement that it enforces"
+        return "from an in_model requirement whose sentence states it"
 
     def check_questions(self) -> None:
         for i, q in enumerate(self.c.questions):
@@ -387,8 +526,24 @@ class _WithMentions:
         return getattr(self._sc, name)
 
 
+def fact_ref(fld: str, entity: str | None) -> str:
+    """The ref that cites a data fact (``ctx.mandatory``'s field and entity)."""
+    return f"base.constraint:{entity}" if fld == "constraints" else f"base.{fld}"
+
+
 def _fmt(value: Fraction) -> str:
     return str(int(value)) if value.denominator == 1 else f"{float(value):g}"
+
+
+def _fmt_value(value: Any) -> str:
+    """A data figure as the customer wrote it (100, not 100.0)."""
+    as_frac = as_fraction(value)
+    return _fmt(as_frac) if as_frac is not None else str(value)
+
+
+def _names(names: set[str]) -> str:
+    shown = sorted(names)
+    return ", ".join(repr(n) for n in shown[:6]) + (f" and {len(shown) - 6} more" if len(shown) > 6 else "")
 
 
 def _fmt_set(values: set[Fraction]) -> str:
@@ -396,4 +551,4 @@ def _fmt_set(values: set[Fraction]) -> str:
     return ", ".join(_fmt(v) for v in shown)
 
 
-__all__ = ["ASSIST_ID_TOKEN", "check_assist"]
+__all__ = ["ASSIST_ID_TOKEN", "RETURN_WORDS", "check_assist", "fact_ref"]

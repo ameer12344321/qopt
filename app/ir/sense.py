@@ -24,6 +24,11 @@ they almost always introduce a limit, not a goal.  Imperative verbs score 3,
 superlatives 2, softer directional verbs 1; the higher total wins, and a real
 tie is reported as ambiguous rather than guessed at.
 
+Bound phrases are blanked before scoring, for the same reason: "at least 3
+items" and "paling sedikit 3 barang" state a limit, and the superlative
+inside them is not a goal.  Without this, two "at least" bounds (2 + 2)
+outvoted one "maximise" (3).
+
 English and Bahasa Melayu are both recognised.
 """
 
@@ -70,6 +75,19 @@ _MAXIMIZE_PATTERNS: tuple[tuple[re.Pattern[str], int], ...] = (
     (re.compile(r"\bincreas(?:e|es|ed|ing)\b", re.I), 1),
     (re.compile(r"\bboost(?:s|ed|ing)?\b", re.I), 1),
     (re.compile(r"\bmaximis?ation\b|\bmaximiz?ation\b", re.I), 1),
+)
+
+#: Bound phrases, blanked before scoring (see the module docstring): English
+#: "at least" / "at most", and Bahasa Melayu "paling sedikit" / "paling banyak"
+#: when a number follows ("paling sedikit 3" = at least 3).  Without a number
+#: they are superlatives and still score ("kos paling sedikit").
+_BOUND_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bat\s+(?:the\s+)?(?:least|most)\b", re.I),
+    re.compile(
+        r"\bpaling\s+(?:sedikit|banyak)\s+(?=\d|(?:satu|dua|tiga|empat|lima|enam|tujuh|lapan|sembilan"
+        r"|sepuluh|sebelas|seratus|seribu)\b)",
+        re.I,
+    ),
 )
 
 #: Shown to the customer whenever the direction cannot be read.
@@ -130,6 +148,8 @@ def read_sense(problem_text: Optional[str]) -> SenseReading:
     if not isinstance(problem_text, str) or not problem_text.strip():
         return SenseReading(None, False, 0, 0, (), ())
     text = problem_text
+    for bound in _BOUND_PATTERNS:
+        text = bound.sub(" ", text)
     min_score, min_terms = _score(text, _MINIMIZE_PATTERNS)
     max_score, max_terms = _score(text, _MAXIMIZE_PATTERNS)
     if min_score == 0 and max_score == 0:

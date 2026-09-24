@@ -21,6 +21,7 @@ nothing here sets a weight.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Optional
 
@@ -28,7 +29,16 @@ from app.errors import DatasetInvalidError, FormulationInvalidError
 from app.ir.model import IR, Provenance
 from app.ir.validate import validate_ir
 from app.llm.assist import AssistCheck, mismatch_topics
-from app.llm.assist_brief import SCALAR_FIELDS, AssistContext, resolve_pointer, template_sense
+from app.llm.assist_brief import (
+    SCALAR_FIELDS,
+    AssistContext,
+    fact_for,
+    generic_constraint,
+    plain,
+    resolve_pointer,
+    rows_named,
+    template_sense,
+)
 from app.llm.formulator import parse_formulation
 from app.llm.trace import PATTERN_MEANINGS
 from app.llm.trace_lowering import (
@@ -261,6 +271,7 @@ def build_assist_review(
             "field": f.data.field,
             "entity": f.data.entity,
             "value": value,
+            "fact": fact_for(ctx, f.data.field, f.data.entity),
             "requirement_id": f.requirement_id,
             "note": f.note,
         }
@@ -273,7 +284,8 @@ def build_assist_review(
     for r in check.requirements:
         if r.status == "in_model":
             in_model.append({"requirement_id": r.id, "kind": r.kind, "quote": r.quote,
-                             "model_refs": list(r.model_refs)})
+                             "model_refs": list(r.model_refs),
+                             "carried_by": [_carried_by(ctx, ref, r.quote) for ref in r.model_refs]})
         elif r.status in ("conflicts_with_data", "missing_from_data", "needs_answer"):
             text_vs_data.append({"requirement_id": r.id, "kind": r.kind, "status": r.status,
                                  "quote": r.quote, "reason": r.reason, "data": by_requirement.get(r.id, [])})
@@ -284,6 +296,9 @@ def build_assist_review(
         "prompt_version": prompt_version,
         "kind": ctx.kind,
         "status": status,
+        # what the model optimises, in the server's words (AF-7): the customer
+        # compares it with their own sentence
+        "optimises": {"direction": template_sense(ctx.kind, ctx.data), "what": ctx.info.objective},
         "data": {"sha256": ctx.data_sha256, **(data_source or {})},
         "added": added,
         "entity_mappings": entity_mappings,
@@ -302,12 +317,44 @@ def build_assist_review(
     return review
 
 
-def _value_text(value: Any) -> str:
-    if isinstance(value, float) and value.is_integer():
-        return str(value)
+def _carried_by(ctx: AssistContext, ref: str, quote: str) -> dict[str, Any]:
+    """What a model_ref is, in the server's words, with the data's value
+    where there is one: what the customer checks an in_model claim against."""
+    if ref == "objective":
+        return {"ref": ref, "what": f"the objective: {ctx.info.objective}"}
+    field_name = ref[len("base."):] if ref.startswith("base.") else ref
+    if field_name.startswith("constraint:"):
+        label = field_name[len("constraint:"):]
+        return {"ref": ref, "what": f"your model's constraint {label}", "value": generic_constraint(ctx, label)}
+    out: dict[str, Any] = {"ref": ref, "what": ctx.info.fields.get(field_name, field_name)}
+    if field_name in SCALAR_FIELDS[ctx.kind]:
+        out["value"] = plain(ctx.data.get(field_name))
+    elif ctx.kind == "scheduling" and field_name == "allowed_slots":
+        named = sorted(rows_named(ctx, quote))[:10]
+        if named:
+            out["value"] = {name: resolve_pointer(ctx, field_name, name) for name in named}
+    return out
+
+
+def _shown(field_name: str, value: Any) -> str:
+    """The server's value in a warning line; '' when it would add nothing."""
+    value = plain(value)
+    if value is None or isinstance(value, bool):
+        return ""
     if isinstance(value, (int, float, str)):
-        return str(value)
-    return re.sub(r"\s+", " ", str(value))[:120]
+        return f" = {value}"
+    if isinstance(value, list):
+        text = json.dumps(value, ensure_ascii=False)
+        return f" = {text}" if len(text) <= 120 else ""
+    if isinstance(value, dict) and set(value) != {field_name}:  # {"items": 6} says no more than the name
+        parts = [f"{k} {v}" for k, v in value.items() if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        if parts and len(parts) == len(value) <= 4:
+            return f" ({', '.join(parts)})"
+    return ""
+
+
+def _where(field_name: str, entity: Optional[str]) -> str:
+    return field_name + (f" of {entity!r}" if entity else "")
 
 
 def assist_scope_warnings(check: AssistCheck, ctx: AssistContext) -> list[str]:
@@ -319,8 +366,14 @@ def assist_scope_warnings(check: AssistCheck, ctx: AssistContext) -> list[str]:
     for r in check.requirements:
         why = (r.reason or "").strip().rstrip(".")
         if r.status == "conflicts_with_data":
+            # the data's side in the server's words (AF-4), whatever the reason says
+            held = "".join(
+                f"; the data holds {_where(f.data.field, f.data.entity)}"
+                + (_shown(f.data.field, resolve_pointer(ctx, f.data.field, f.data.entity)) or " as the review shows")
+                for f in check.data_findings if f.requirement_id == r.id and f.issue == "contradicts_text"
+            )
             out.append(f"the text and the data disagree ({r.kind} requirement {r.id}): \"{r.quote}\" - "
-                       f"{why or 'the data holds something else'}; the model uses the data")
+                       f"{why or 'the data holds something else'}{held}; the model uses the data")
         elif r.status == "missing_from_data":
             out.append(f"not in the data ({r.kind} requirement {r.id}): \"{r.quote}\" - {why or 'the data has no such thing'}")
         elif r.status == "needs_answer":
@@ -331,10 +384,10 @@ def assist_scope_warnings(check: AssistCheck, ctx: AssistContext) -> list[str]:
     for f in check.data_findings:
         if f.issue != "not_in_text":
             continue
-        where = f.data.field + (f" of {f.data.entity!r}" if f.data.entity else "")
-        value = resolve_pointer(ctx, f.data.field, f.data.entity)
-        shown = f" = {_value_text(value)}" if f.data.field in SCALAR_FIELDS[ctx.kind] else ""
-        out.append(f"the data sets {where}{shown}, which the text does not state: {f.note}")
+        shown = _shown(f.data.field, resolve_pointer(ctx, f.data.field, f.data.entity))
+        fact = fact_for(ctx, f.data.field, f.data.entity) if not shown and f.data.entity is None else None
+        out.append(f"the data sets {_where(f.data.field, f.data.entity)}{shown}"
+                   + (f" ({fact})" if fact else "") + f", which the text does not state: {f.note}")
     for q in check.questions:
         out.append(f"open question {q.id} for {q.requirement_id}: {q.question}")
     return out

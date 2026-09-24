@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from app.llm.assist import assist_status, parse_assist
 from app.llm.assist_checks import check_assist
 from app.llm.assist_prompts import example_context
@@ -179,6 +181,8 @@ def test_rules_only_where_the_template_takes_them():
     # the honest reading: not added, with its reason
     a["requirements"][1].update(status="not_added", model_refs=[], reason="a route model here takes no start rule")
     a["side_constraints"] = []
+    a["data_findings"] = [{"id": "D1", "issue": "not_in_text", "data": {"field": "cities", "entity": None},
+                           "requirement_id": None, "note": "The route comes back to the city it starts from."}]
     a["restatement"] = "Visit every city once on the shortest route; starting at Melaka is not added."
     assert issues(a, ctx) == []
     assert assist_status(parse_assist(a)) == "mismatch"
@@ -293,3 +297,176 @@ def test_ids_are_unique_across_every_list():
     a = example_answer()
     a["data_findings"].append(dict(a["data_findings"][0]))
     assert "DUPLICATE_ID" in codes(a)
+
+
+def test_a_finding_about_a_whole_column_is_accepted_and_messages_never_offer_a_refused_null():
+    ctx = context("knapsack", "Pick the items with the highest total value for the van.")
+    a = {
+        "requirements": [{"id": "R1", "quote": "Pick the items with the highest total value for the van",
+                          "kind": "objective", "status": "in_model", "model_refs": ["objective"], "reason": None}],
+        "side_constraints": [],
+        "data_findings": [
+            {"id": "D1", "issue": "not_in_text", "data": {"field": "capacity", "entity": None},
+             "requirement_id": None, "note": "The data limits the total weight; the text gives no limit."},
+            {"id": "D2", "issue": "not_in_text", "data": {"field": "weight", "entity": None},
+             "requirement_id": None, "note": "Every item has a weight in the data; the text never mentions weight."},
+        ],
+        "questions": [], "restatement": "Choose items to maximise their value within the data's capacity.",
+    }
+    assert issues(a, ctx) == []
+    a["data_findings"][1]["data"]["entity"] = "Laptop"
+    found = [i for i in issues(a, ctx) if i["code"] == "DATA_ENTITY_UNKNOWN"]
+    assert found and "or use null for the field as a whole" in found[0]["message"]
+
+
+# -- a cited field must be able to carry THAT rule (honesty audit AF-1) --------
+
+
+def _answer(requirements: list[tuple], findings: list[tuple] = (), restatement: str = "As the data says.") -> dict:
+    """Requirements as (id, quote, kind, status, refs); findings as (id, issue, field, entity)."""
+    return {
+        "requirements": [{"id": i, "quote": q, "kind": k, "status": s, "model_refs": list(refs),
+                          "reason": None if s in ("in_model", "added") else "Background."}
+                         for i, q, k, s, refs in requirements],
+        "side_constraints": [],
+        "data_findings": [{"id": i, "issue": issue, "data": {"field": f, "entity": e}, "requirement_id": None,
+                           "note": "Not in the text."} for i, issue, f, e in findings],
+        "questions": [],
+        "restatement": restatement,
+    }
+
+
+def _not_enforced(found: list[dict[str, str]], index: int) -> list[str]:
+    return [i["message"] for i in found
+            if i["code"] == "HARD_IN_MODEL_NOT_ENFORCED" and i["path"] == f"requirements[{index}].model_refs"]
+
+
+OBJ = "Choose items to load to maximise the total value"
+
+
+def test_a_whole_model_figure_never_carries_a_rule_about_particular_rows():
+    text = f"{OBJ}. The truck can carry 100 kg. Never load the Textiles and the Frozen durian together."
+    a = _answer([("R1", OBJ, "objective", "in_model", ["objective"]),
+                 ("R2", "The truck can carry 100 kg", "hard", "in_model", ["base.capacity"]),
+                 ("R3", "Never load the Textiles and the Frozen durian together", "hard", "in_model",
+                  ["base.capacity"])])
+    found = issues(a, context("knapsack", text))
+    msg = _not_enforced(found, 2)
+    assert msg and "one figure for the whole model (100)" in msg[0] and "'Textiles'" in msg[0], found
+    assert not _not_enforced(found, 1)  # the capacity sentence itself is carried
+    # a sentence about no row in particular may still be carried by the limit
+    text = f"{OBJ}. The truck can carry 100 kg. Never overload the truck."
+    a["requirements"][2]["quote"] = "Never overload the truck"
+    assert not _not_enforced(issues(a, context("knapsack", text)), 2)
+
+
+def test_a_number_inside_a_row_name_is_not_a_stated_figure():
+    data = {"items": [{"name": "Crate 100", "weight": 30, "value": 10}, {"name": "Crate 5", "weight": 20, "value": 9}],
+            "capacity": 100}
+    text = f"{OBJ}. The truck can carry 100 kg. Never load Crate 100 and Crate 5 together."
+    a = _answer([("R1", OBJ, "objective", "in_model", ["objective"]),
+                 ("R2", "The truck can carry 100 kg", "hard", "in_model", ["base.capacity"]),
+                 ("R3", "Never load Crate 100 and Crate 5 together", "hard", "in_model", ["base.capacity"])])
+    assert _not_enforced(issues(a, context("knapsack", text, data)), 2)
+
+
+def test_the_templates_structure_carries_no_rule_about_some_of_its_rows():
+    text = "Find the shortest round trip. Visit Seremban before Melaka."
+    a = _answer([("R1", "Find the shortest round trip", "objective", "in_model", ["objective", "base.cities"]),
+                 ("R2", "Visit Seremban before Melaka", "hard", "in_model", ["base.cities"])])
+    msg = _not_enforced(issues(a, context("tsp", text)), 1)
+    assert msg and "the template's own structure" in msg[0]
+    every = "Visit Kuala Lumpur, Seremban, Melaka, Johor Bahru and Kuantan"
+    text = f"Find the shortest round trip. {every}."
+    a["requirements"][1]["quote"] = every
+    assert issues(a, context("tsp", text)) == []  # every city: the structure itself
+
+
+@pytest.mark.parametrize("sentence, carried", [
+    ("Forklift certification must not run in slot 2", False),  # the data allows slots 0, 1 and 2
+    ("Safety briefing must run in slot 0", True),               # the data keeps it to slot 0
+    ("Warehouse stocktake must not run in slot 2", True),       # the data keeps it out of slot 2
+    ("Cold room maintenance must not run in slot 0", True),
+    ("Safety briefing has a fixed slot", False),                # no slot stated: nothing to compare
+])
+def test_allowed_slots_carry_a_slot_rule_only_where_the_data_does_it(sentence, carried):
+    text = f"Minimise the conflicts. {sentence}."
+    a = _answer([("R1", "Minimise the conflicts", "objective", "in_model", ["objective", "base.conflicts"]),
+                 ("R2", sentence, "hard", "in_model", ["base.allowed_slots"])],
+                findings=[("D1", "not_in_text", "n_slots", None), ("D2", "not_in_text", "allowed_slots", None)])
+    assert bool(_not_enforced(issues(a, context("scheduling", text)), 1)) is not carried
+
+
+@pytest.mark.parametrize("sentence, carried", [
+    ("Never fund alpha and beta together", False),       # the budget is on alpha, beta and gamma
+    ("Stay within the budget", True),                     # no variable in particular
+    ("Keep alpha, beta and gamma within the budget", True),
+    ("Spend at most 5 on alpha and beta", True),          # the constraint's own figure
+])
+def test_a_custom_constraint_carries_a_rule_on_its_rows_or_with_its_figure(sentence, carried):
+    text = f"Maximise the value. {sentence}."
+    a = _answer([("R1", "Maximise the value", "objective", "in_model", ["objective"]),
+                 ("R2", sentence, "hard", "in_model", ["base.constraint:budget"])])
+    assert bool(_not_enforced(issues(a, context("generic", text, GENERIC)), 1)) is not carried
+
+
+# -- a whole-model figure is accounted for only where the text states it (AF-2) --
+
+
+def _unaccounted(found: list[dict[str, str]]) -> list[str]:
+    return [i["message"] for i in found if i["code"] == "DATA_FACT_UNACCOUNTED"]
+
+
+def test_a_figure_the_text_does_not_state_is_shown_in_a_finding():
+    capacity = ("D1", "not_in_text", "capacity", None)
+    # the objective sentence citing the capacity does not tell the customer the data's 100
+    text = f"{OBJ} within the capacity."
+    a = _answer([("R1", f"{OBJ} within the capacity", "objective", "in_model", ["objective", "base.capacity"])])
+    msg = _unaccounted(issues(a, context("knapsack", text)))
+    assert msg and "states the data's figure (100)" in msg[0]
+    a["data_findings"] = _answer([], [capacity])["data_findings"]
+    assert issues(a, context("knapsack", text)) == []
+    # "stay within the capacity" is carried by the limit, but its figure is still shown
+    text = f"{OBJ}. Stay within the truck's capacity."
+    a = _answer([("R1", OBJ, "objective", "in_model", ["objective"]),
+                 ("R2", "Stay within the truck's capacity", "hard", "in_model", ["base.capacity"])])
+    found = issues(a, context("knapsack", text))
+    assert not _not_enforced(found, 1) and _unaccounted(found)
+    a["data_findings"] = _answer([], [capacity])["data_findings"]
+    assert issues(a, context("knapsack", text)) == []
+    assert assist_status(parse_assist(a)) == "mismatch"  # the customer is shown the 100 before solving
+    # the sentence that states the data's figure accounts for it: a clean reading stays ready
+    assert issues(ready_answer(), ready_context()) == [] and assist_status(parse_assist(ready_answer())) == "ready"
+
+
+@pytest.mark.parametrize("sentence, says_it", [
+    ("Find the shortest round trip", True),
+    ("Find the shortest route that comes back to Kuala Lumpur", True),
+    ("Cari laluan terpendek yang kembali ke Kuala Lumpur", True),
+    ("Find the shortest route", False),
+])
+def test_the_closed_route_is_accounted_for_only_where_the_text_says_it_comes_back(sentence, says_it):
+    ctx = context("tsp", f"{sentence}.")
+    a = _answer([("R1", sentence, "objective", "in_model", ["objective", "base.cities"])])
+    assert bool(_unaccounted(issues(a, ctx))) is not says_it
+    if not says_it:
+        a["data_findings"] = _answer([], [("D1", "not_in_text", "cities", None)])["data_findings"]
+        assert issues(a, ctx) == [] and assist_status(parse_assist(a)) == "mismatch"
+
+
+# -- a row's own figure (AF-3) --------------------------------------------------
+
+
+def test_a_row_conflict_whose_figure_equals_the_rows_own_is_refused():
+    def answer(weight: int) -> tuple[dict, Any]:
+        text = f"{OBJ}. The truck can carry 100 kg. The Textiles weigh {weight} kg."
+        a = _answer([("R1", OBJ, "objective", "in_model", ["objective"]),
+                     ("R2", "The truck can carry 100 kg", "hard", "in_model", ["base.capacity"]),
+                     ("R3", f"The Textiles weigh {weight} kg", "hard", "conflicts_with_data", [])])
+        a["data_findings"] = [{"id": "D1", "issue": "contradicts_text", "data": {"field": "weight", "entity": "Textiles"},
+                               "requirement_id": "R3", "note": "The data disagrees."}]
+        return a, context("knapsack", text)
+
+    found = issues(*answer(40))  # the data's Textiles weigh 40
+    assert [i for i in found if i["code"] == "FALSE_CONFLICT" and "'Textiles'" in i["message"]], found
+    assert "FALSE_CONFLICT" not in codes(*answer(60))

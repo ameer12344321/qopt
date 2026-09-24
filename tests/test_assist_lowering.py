@@ -166,6 +166,70 @@ def test_the_review_shows_the_datas_value_and_the_warnings_say_what_the_model_us
     warnings = assist_scope_warnings(check, ctx)
     assert any("the model uses the data" in w for w in warnings)
     assert not any("Delivery" in w for w in warnings)  # background stays in the review
+    # the data's side in the server's words, whole numbers as written (audit AF-4)
+    line = next(w for w in warnings if w.startswith("the text and the data disagree"))
+    assert "the data holds capacity = 100;" in line and "100.0" not in line, line
+
+
+def test_the_review_says_in_the_servers_words_what_is_optimised_and_what_carries_each_rule():
+    """AF-7 and AF-1: the customer compares their own sentences with the
+    server's account of the model, not with the model's labels alone."""
+    ctx = ready_context()
+    check, entries, _ir = lowered(ctx, ready_answer())
+    review = build_assist_review(ctx, check, prompt_version="ASSIST_V1", status="ready", entries=entries)
+    assert review["optimises"] == {"direction": "maximize", "what": "the total value of the items taken"}
+    objective, capacity = review["in_model"]
+    assert objective["carried_by"] == [{"ref": "objective", "what": "the objective: the total value of the items taken"}]
+    assert capacity["carried_by"] == [{"ref": "base.capacity", "value": 100,
+                                       "what": "the limit the total weight of the chosen items must stay within"}]
+    for kind, direction in (("tsp", "minimize"), ("portfolio", "maximize"), ("scheduling", "minimize"),
+                            ("maxcut", "maximize")):
+        objective_only = {**ready_answer(), "side_constraints": [], "requirements": [
+            {"id": "R1", "quote": "x", "kind": "objective", "status": "in_model", "model_refs": ["objective"],
+             "reason": None}]}
+        other = build_assist_review(context(kind, "x"), parse_assist(objective_only), prompt_version="ASSIST_V1",
+                                    status="ready")
+        assert other["optimises"]["direction"] == direction and other["optimises"]["what"], kind
+
+
+def test_a_slot_rule_in_the_model_shows_the_named_tasks_slots():
+    text = "Minimise the conflicts. Safety briefing must run in slot 0."
+    ctx = context("scheduling", text)
+    answer = {
+        "requirements": [
+            {"id": "R1", "quote": "Minimise the conflicts", "kind": "objective", "status": "in_model",
+             "model_refs": ["objective", "base.conflicts"], "reason": None},
+            {"id": "R2", "quote": "Safety briefing must run in slot 0", "kind": "hard", "status": "in_model",
+             "model_refs": ["base.allowed_slots"], "reason": None}],
+        "side_constraints": [], "questions": [],
+        "data_findings": [{"id": "D1", "issue": "not_in_text", "data": {"field": "n_slots", "entity": None},
+                           "requirement_id": None, "note": "The text gives no slot count."}],
+        "restatement": "Minimise the conflicts; the Safety briefing runs in slot 0.",
+    }
+    check, entries, _ir = lowered(ctx, answer)
+    review = build_assist_review(ctx, check, prompt_version="ASSIST_V1", status="mismatch", entries=entries)
+    assert review["in_model"][1]["carried_by"][0]["value"] == {"Safety briefing": [0]}
+    assert review["data_vs_text"][0]["fact"] == "n_slots, the number of slots"
+
+
+def test_a_finding_line_carries_the_servers_value_or_the_fact_it_reports():
+    """AF-4: a row's figure is the data's, whatever the model's note says;
+    a field-wide fact (the closed route) is named in the server's words."""
+    ctx = ready_context()
+    answer = ready_answer()
+    answer["data_findings"] = [{"id": "D1", "issue": "not_in_text", "data": {"field": "weight", "entity": "Textiles"},
+                                "requirement_id": None, "note": "The Textiles weigh 25."}]
+    line = next(w for w in assist_scope_warnings(parse_assist(answer), ctx) if "Textiles" in w)
+    assert line.startswith("the data sets weight of 'Textiles' = 40, which the text does not state"), line
+    tsp = context("tsp", "Find the shortest route.")
+    route = {"requirements": [{"id": "R1", "quote": "Find the shortest route", "kind": "objective",
+                               "status": "in_model", "model_refs": ["objective"], "reason": None}],
+             "side_constraints": [], "questions": [], "restatement": "The shortest route through every city.",
+             "data_findings": [{"id": "D1", "issue": "not_in_text", "data": {"field": "cities", "entity": None},
+                                "requirement_id": None, "note": "It comes back to where it starts."}]}
+    line = assist_scope_warnings(parse_assist(route), tsp)[0]
+    assert line.startswith("the data sets cities (a closed route, one that comes back to the city it starts "
+                           "from), which the text does not state"), line
 
 
 def test_a_bundle_from_another_version_is_refused():

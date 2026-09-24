@@ -7,13 +7,14 @@ from __future__ import annotations
 import json
 
 from app.llm.assist import (
-    TOOL_NAME,
     AssistCheck,
     ConfirmedAssist,
+    TOOL_NAME,
     assist_status,
     build_emit_assist_tool,
     mismatches,
     parse_assist,
+    signature_valid,
     stamp,
     unstamped,
 )
@@ -116,12 +117,21 @@ def test_input_tags_are_reserved():
 def test_stamp_binds_version_kind_and_hashes_and_unstamped_drops_them():
     ctx = example_context()
     check = parse_assist(example_answer())
+    key = b"k" * 64
     confirmed = stamp(check, prompt_version=ASSIST_PROMPT_VERSION, kind="knapsack",
-                      data_sha256=ctx.data_sha256, text_sha256=ctx.text_sha256)
+                      data_sha256=ctx.data_sha256, text_sha256=ctx.text_sha256, key=key)
     assert isinstance(confirmed, ConfirmedAssist) and confirmed.kind == "knapsack"
     again = parse_assist(confirmed.model_dump(mode="json"), ConfirmedAssist)
     assert again == confirmed
     assert parse_assist(unstamped(confirmed)) == check
+    # signed (AF-5): the JSON round trip keeps the signature; any edit or another key breaks it
+    assert signature_valid(again, key) and not signature_valid(again, b"x" * 64)
+    edited = confirmed.model_dump(mode="json")
+    edited["restatement"] += " "
+    assert not signature_valid(parse_assist(edited, ConfirmedAssist), key)
+    k = confirmed.model_dump(mode="json")
+    k["side_constraints"][1]["k"]["value"] = 3.0  # the same number, written as a float
+    assert signature_valid(parse_assist(k, ConfirmedAssist), key)
     body = confirmed.model_dump(mode="json")
     body["data_sha256"] = "not-a-hash"
     try:

@@ -24,12 +24,14 @@ and field descriptions are part of the tool schema the model reads.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 from typing import Annotated, Any, Literal, Optional, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.errors import FormulationInvalidError
-from app.llm.assist_brief import ASSIST_KINDS, ASSIST_PATTERNS
+from app.llm.assist_brief import ASSIST_KINDS, ASSIST_PATTERNS, canonical_json
 from app.llm.strict_schema import strict_node
 from app.llm.trace import Count, Figure, Mention, schema_issues
 
@@ -148,13 +150,21 @@ class AssistCheck(_Strict):
 class ConfirmedAssist(AssistCheck):
     """A check as ``POST /v1/formulate`` returned it, stamped by the server
     with the prompt version that produced it, the template, and hashes of
-    the text and the data it was made against.  ``POST /v1/jobs`` takes it
-    back as ``confirmed_assist`` and re-checks it before solving."""
+    the text and the data it was made against, and signed (``server_mac``,
+    an HMAC-SHA256 with the server's key over everything else).
+    ``POST /v1/jobs`` takes it back as ``confirmed_assist``, re-checks it and
+    verifies the signature before solving: a check edited after it was
+    issued is refused even when the edit is self-consistent (audit AF-5)."""
 
     prompt_version: str = Field(..., min_length=1, max_length=40)
     kind: Literal["tsp", "knapsack", "maxcut", "portfolio", "scheduling", "generic"]
     data_sha256: str = Field(..., pattern=r"^[0-9a-f]{64}$")
     text_sha256: str = Field(..., pattern=r"^[0-9a-f]{64}$")
+    server_mac: str = Field(..., pattern=r"^[0-9a-f]{64}$")
+
+
+#: the server's own fields on a confirmed check (the model never writes them)
+STAMP_FIELDS: tuple[str, ...] = ("prompt_version", "kind", "data_sha256", "text_sha256", "server_mac")
 
 
 assert get_args(ConfirmedAssist.model_fields["kind"].annotation) == ASSIST_KINDS
@@ -193,25 +203,36 @@ def parse_assist(payload: Any, model: type[AssistCheck] = AssistCheck) -> Assist
         ) from None
 
 
+def assist_mac(confirmed: ConfirmedAssist, key: bytes) -> str:
+    """The signature of a confirmed check: HMAC-SHA256 with ``key`` over the
+    canonical JSON of every field but ``server_mac`` itself."""
+    body = canonical_json(confirmed.model_dump(mode="json", exclude={"server_mac"}))
+    return hmac.new(key, body.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def signature_valid(confirmed: ConfirmedAssist, key: bytes) -> bool:
+    return hmac.compare_digest(assist_mac(confirmed, key), confirmed.server_mac)
+
+
 def stamp(check: AssistCheck, *, prompt_version: str, kind: str, data_sha256: str,
-          text_sha256: str) -> ConfirmedAssist:
-    """What the customer confirms: the check plus what it was made against."""
-    body = check.model_dump(mode="json")
-    for key in ("prompt_version", "kind", "data_sha256", "text_sha256"):
-        body.pop(key, None)
-    return ConfirmedAssist.model_validate({
-        **body,
+          text_sha256: str, key: bytes) -> ConfirmedAssist:
+    """What the customer confirms: the check plus what it was made against,
+    signed with the server's ``key``."""
+    unsigned = ConfirmedAssist.model_validate({
+        **unstamped(check),
         "prompt_version": prompt_version,
         "kind": kind,
         "data_sha256": data_sha256,
         "text_sha256": text_sha256,
+        "server_mac": "0" * 64,
     })
+    return unsigned.model_copy(update={"server_mac": assist_mac(unsigned, key)})
 
 
 def unstamped(check: AssistCheck) -> dict[str, Any]:
     """The check alone, without the server's stamp (for re-checking)."""
     body = check.model_dump(mode="json")
-    for key in ("prompt_version", "kind", "data_sha256", "text_sha256"):
+    for key in STAMP_FIELDS:
         body.pop(key, None)
     return body
 
@@ -260,6 +281,9 @@ __all__ = [
     "AssistRequirement",
     "AssistSideConstraint",
     "ConfirmedAssist",
+    "STAMP_FIELDS",
+    "assist_mac",
+    "signature_valid",
     "DataFinding",
     "DataPointer",
     "MISMATCH",

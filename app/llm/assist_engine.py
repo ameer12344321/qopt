@@ -34,6 +34,7 @@ from app.llm.client import (
     zero_usage,
 )
 from app.llm.formulator import MAX_REPAIR_ROUNDS, _block_id, _tool_result_turn
+from app.observability import log_event
 
 
 @dataclass
@@ -112,6 +113,8 @@ def formulate_assist(
             final.usage = dict(total)  # type: ignore[attr-defined]
             raise final from None
         warnings.append(f"the check failed the server's checks ({len(issues)} issue(s)); one repair round was used")
+        log_event("assist_repair_round", kind=ctx.kind, n_issues=len(issues),
+                  codes=sorted({str(i.get("code")) for i in issues})[:12])
         block = find_tool_use(raw, TOOL_NAME)
         tool_use_id = str(_block_id(block) or "toolu_repair")
         messages = messages + [
