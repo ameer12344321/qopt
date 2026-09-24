@@ -2707,6 +2707,9 @@ function valueText(v) {
   if (v === null || v === undefined) return '—';
   if (typeof v === 'number') return fmtNum(v);
   if (Array.isArray(v)) return v.map(valueText).join(', ');
+  // a whole column, as the server reads it: its range over the rows
+  const keys = typeof v === 'object' ? Object.keys(v).sort().join() : '';
+  if (keys === 'max,min,rows') return fmtNum(v.min) + ' to ' + fmtNum(v.max) + ' (' + v.rows + ' rows)';
   if (typeof v === 'object') return Object.entries(v).map(([k, x]) => nice(k) + ' ' + valueText(x)).join(', ');
   return String(v);
 }

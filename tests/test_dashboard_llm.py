@@ -152,8 +152,10 @@ def test_the_card_says_what_is_optimised_and_what_carries_each_rule(assisted):
 const res = {json.dumps(res)};
 const v = checkVerdict(res);
 console.log(JSON.stringify({{goal: optimisesText(v.optimises), inModel: v.inModel.map(r => r.quote + ': ' + r.carried_by.map(carriedText).join('; ')),
-  count: findingValue({{field: 'cities', value: {{cities: 5}}}}), row: findingValue({{field: 'weight', value: 40}})}}));"""
+  count: findingValue({{field: 'cities', value: {{cities: 5}}}}), row: findingValue({{field: 'weight', value: 40}}),
+  column: findingValue({{field: 'weight', value: {{rows: 6, min: 15, max: 40}}}})}}));"""
     got = _run_js(script)
+    assert got["column"] == " = 15 to 40 (6 rows)"  # a whole column: its range
     assert got["goal"] == "Maximise the total value of the items taken."
     assert got["inModel"] == ["The truck can carry 100 kg: the limit the total weight of the chosen items must stay "
                               "within (100)"]  # the objective sentence is the line above, not repeated here
