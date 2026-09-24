@@ -57,6 +57,13 @@ hr{border:0;border-top:1px solid var(--border-soft);margin:12px 0}
 #hdr-mode.warn::before{background:var(--warn);box-shadow:0 0 0 3px var(--warn-bg)}
 #hdr-mode.bad::before{background:var(--bad);box-shadow:0 0 0 3px var(--bad-bg)}
 #hdr-session{max-width:min(30vw,260px);overflow:hidden;text-overflow:ellipsis;display:inline-block}
+#btn-llm::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--faint)}
+#btn-llm[aria-pressed="true"]{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-light)}
+#btn-llm[aria-pressed="true"]::before{background:var(--ok);box-shadow:0 0 0 3px var(--ok-bg)}
+.llm-privacy{padding:6px 20px;font-size:12px;color:var(--muted);background:var(--panel2);border-bottom:1px solid var(--border-soft)}
+.check-list{margin:4px 0 0 18px;padding:0}
+.check-list li{margin:3px 0}
+.check-quote{font-style:italic}
 
 /* layout */
 .layout{display:grid;grid-template-columns:232px minmax(0,1fr) 400px;min-height:calc(100vh - 56px)}
@@ -355,8 +362,10 @@ details.tech > summary{color:var(--faint);font-size:12.5px}
     <span class="pill" id="hdr-access" hidden></span>
     <span class="pill" id="hdr-key" hidden></span>
   </div>
+  <button class="btn sm" id="btn-llm" type="button" aria-pressed="false" disabled title="Connecting to the server…">Language model</button>
   <button class="btn sm" id="btn-drawer" type="button" title="Show the request this page will send">API request</button>
 </header>
+<div class="llm-privacy" id="llm-privacy" hidden></div>
 
 <div class="layout">
   <nav class="sidenav" id="sidenav">
@@ -597,8 +606,10 @@ details.tech > summary{color:var(--faint);font-size:12.5px}
           <span class="muted">Source: <b id="pv-source">template</b></span>
         </div>
         <div id="pv-empty" class="muted">No preview yet. Run one to validate the current problem before solving.</div>
+        <div id="pv-check-status"></div>
       </div>
       <div id="pv-out" hidden>
+        <div class="card" id="pv-check-card" hidden><h3>Your text and your data <span class="muted">checked by the language model</span></h3><div id="pv-check"></div></div>
         <div class="card">
           <div id="pv-badge"></div>
           <div id="pv-why"></div>
@@ -654,6 +665,8 @@ details.tech > summary{color:var(--faint);font-size:12.5px}
           </div>
         </details>
       </div>
+
+      <div class="card" id="solve-gate" hidden></div>
 
       <div class="card" id="job-card" hidden>
         <div class="row"><b>Run</b> <code id="job-id"></code> <span class="pill" id="job-status">—</span> <span class="muted" id="job-times"></span></div>
@@ -740,7 +753,10 @@ details.tech > summary{color:var(--faint);font-size:12.5px}
 'use strict';
 /* ==========================================================================
    QOPT testing dashboard - vanilla JS, no build step, no network beyond the
-   same-origin /v1 API.  Every job and dry run sets options.llm = "offline".
+   same-origin /v1 API.  The language-model switch in the header sets
+   options.llm on every job and dry run: off sends "offline" (no model call
+   anywhere); on sends "auto", previews through the assisted check
+   (POST /v1/formulations) and solves only a check of exactly this problem.
    ========================================================================== */
 
 // ---------------------------------------------------------------- constants
@@ -751,6 +767,7 @@ const LS_KEY = 'qopt.dashboard.apiKey';
 const LS_OPTS = 'qopt.dashboard.options';
 const LS_SESSIONS = 'qopt.dashboard.sessions';   // every session's workspace, this browser only
 const LS_ACTIVE = 'qopt.dashboard.activeSession';
+const LS_LLM = 'qopt.dashboard.llm';             // the language-model switch: 'on' (default) or 'off', this browser only
 const DEFAULT_API_KEY = 'qopt_sk_H4p2HU4kPxrR7GKsCoTuXU1mZuLHomRRwXtYLmD0Hmw';   // the key issued for this console
 const MAX_SESSIONS = 40;
 const MAX_DS_BYTES = 400000;                     // a bigger upload stays in memory, out of localStorage
@@ -762,6 +779,10 @@ const DEFAULT_OPTIONS = {solver: 'auto', seed: 42, time_limit_s: 30, num_reads: 
 // options.* keys that belong to one backend: sent only while that backend is selected
 const SOLVER_KNOBS = {sqa: ['sqa_trotter', 'sqa_num_sweeps', 'sqa_beta', 'sqa_gamma0']};
 const POLL_MS = 1000;                       // never faster than 1 s
+const CHECK_POLL_MS = 1500;                 // the language-model check runs on the server; the page polls for it
+const CHECK_MAX_MS = 15 * 60 * 1000;        // and gives up waiting after this long
+const LLM_PRIVACY = 'Language model on: your objective sentence and your problem data (summarised when large) are sent to Anthropic\'s Claude to check them against each other, and each run\'s results are sent so it can write the explanation. Switch it off at the top to keep everything on this server.';
+const PV_EMPTY_TEXT = 'No preview yet. Run one to validate the current problem before solving.';
 const POLL_GATEWAY_MAX_FAILURES = 20;  // ~11 min of dropped polls (each after api()'s own retries) before giving up
 const JOB_STATUSES = ['queued','formulating','compiling','solving','postprocessing','explaining','succeeded','failed','cancelled'];
 const TERMINAL = ['succeeded','failed','cancelled'];
@@ -777,6 +798,9 @@ const S = {
   dry: null, dryFor: null,
   jobId: null, job: null, result: null, artifacts: null, pollTimer: null, pollGen: 0,
   runs: [], pendingRun: null,                    // solver runs of this session, oldest first; the run awaiting its result
+  llmPref: 'on', llmOn: false,                   // the header switch, and whether it is in effect (the server has a model)
+  check: null, checkRef: null, checkRunning: false, checkError: null, checkGen: 0, checkTimer: null, checkStarted: 0,
+  solveAfterCheck: false, checkForRun: false, gateOpen: false,
   jobsCursor: null, jobsRows: [], usage: null,
   sessions: [], sessionId: null, sessionLoading: false, renamingId: null,
 };
@@ -979,7 +1003,7 @@ $('btn-drawer-curl').addEventListener('click', () => copyText(curlFor('/v1/jobs'
 
 // ---------------------------------------------------------------- request building
 function cleanOptions() {
-  const o = S.options; const out = {solver: o.solver || 'auto', llm: 'offline'};   // LLM is never triggered
+  const o = S.options; const out = {solver: o.solver || 'auto', llm: S.llmOn ? 'auto' : 'offline'};   // the header switch; off = never triggered
   if (isFiniteNum(o.seed)) out.seed = o.seed;
   if (isFiniteNum(o.time_limit_s) && o.time_limit_s > 0) out.time_limit_s = o.time_limit_s;
   if (isFiniteNum(o.num_reads) && o.num_reads >= 1) out.num_reads = o.num_reads;
@@ -1003,7 +1027,7 @@ function withProblem(p, options) {
   return req;
 }
 function currentRequest() { return withProblem(currentProblem(), cleanOptions()); }
-function dryRunRequest() { return withProblem(currentProblem(), {llm: 'offline'}); }
+function dryRunRequest() { return withProblem(currentProblem(), S.llmOn ? {llm: 'auto', assist: true} : {llm: 'offline'}); }
 function curlFor(path, body) {
   const origin = location.origin;
   const json = JSON.stringify(body).replace(/'/g, "'\\''");
@@ -1042,12 +1066,12 @@ async function loadHealth() {
   clearTimeout(healthRetry); healthRetry = null;
   try {
     S.health = await api('GET', '/healthz', undefined, {quiet: true});
-    // mode "offline" means the server runs without a language model; it is never a connection state
-    const withLlm = S.health.mode !== 'offline';
-    $('hdr-mode').textContent = 'Connected'; $('hdr-mode').className = 'pill ok'; $('hdr-mode').title = withLlm ? 'Connected (language model enabled)' : 'Connected';
+    // the server's mode is whether it has a language model; it is never a connection state
+    $('hdr-mode').textContent = 'Connected'; $('hdr-mode').className = 'pill ok'; $('hdr-mode').title = 'Connected';
     $('hdr-version').textContent = 'v' + S.health.version;
+    syncLlm();
   } catch (e) {
-    S.health = null;
+    S.health = null; syncLlm();
     $('hdr-mode').textContent = 'Server unreachable'; $('hdr-mode').className = 'pill bad';
     setContent($('connect-status'), h('div', {class: 'note bad'}, 'Cannot reach the QOPT server. Retrying every 5 seconds…'));
     healthRetry = setTimeout(() => loadHealth().then(() => { if (S.health && S.key) testConnection(); }), 5000);
@@ -2096,6 +2120,7 @@ function preflight() {
   return true;
 }
 async function runDryRun() {
+  if (S.llmOn) { startCheck(false); return; }   // with the language model on, a preview is the assisted check
   if (!preflight()) return;
   const btn = $('btn-pv-run'); busy(btn, true);
   try {
@@ -2448,6 +2473,7 @@ function renderEquation(m) {
 }
 function renderPreview(res) {
   $('pv-empty').hidden = true; $('pv-out').hidden = false;
+  renderCheck(res);
   const cp = res.compile_preview || {}; const v = cp.verification || {}; const pr = cp.penalty_report || [];
   setContent($('pv-badge'), certBadge(v, true));
   const why = [];
@@ -2476,6 +2502,275 @@ function renderPreview(res) {
     v.integer_variables && v.integer_variables.length ? details('Amounts (' + v.integer_variables.length + ')', [table([{key: 'variable', render: r => h('code', null, r.variable)}, {key: 'lower', num: true}, {key: 'upper', num: true}, {key: 'bits', num: true}, {key: 'levels', num: true}, {key: 'resolution', num: true}, {key: 'coarse', render: r => pill(fmt(r.coarse), r.coarse ? 'warn' : 'ok')}, {key: 'penalty_terms', num: true}], v.integer_variables), h('p', {class: 'muted'}, 'resolution = (upper − lower) / (2ᵏ − 1). A coarse grid (resolution > 1) means amounts between grid points cannot be chosen, so the discrete optimum may miss the continuous one — raise the bit width for a finer grid.')], true) : null,
     v.tight_penalty && v.tight_penalty.length ? details('Penalty weights: proven vs tight (' + v.tight_penalty.length + ')', [table([{key: 'constraint'}, {key: 'compiler_bound', num: true}, {key: 'compiler_bound_method'}, {key: 'tight_bound', num: true}, {key: 'bound_ratio', num: true}, {key: 'separates', render: r => pill(fmt(r.separates), r.separates ? 'ok' : 'bad')}], v.tight_penalty), h('p', {class: 'muted'}, 'compiler_bound is the weight actually used: α·(UB − LB + 1), proven at every size. tight_bound is the smallest weight that still separates on THIS instance, computable only by enumeration (small models). The compiler reports both and changes nothing: an oversized penalty inflates the matrix dynamic range, an undersized one is a correctness bug, and the choice stays explicit.')]) : null);
   setContent($('pv-ir'), h('p', {class: 'muted'}, 'Check each variable\'s meaning and the assumptions: that is where a misunderstanding would show.'), details('Variables (' + res.ir.variables.length + ')', table([{key: 'name', render: r => h('code', null, r.name)}, {key: 'meaning', wrap: true}], res.ir.variables, {maxHeight: '300px'})), details('Constraints (' + res.ir.constraints.length + ')', table([{key: 'label'}, {key: 'type'}, {key: 'terms', render: r => r.terms ? r.terms.map(t => t.coef + '·' + t.var).join(' + ') : '—', wrap: true}, {key: 'group', render: r => r.group ? r.group.join(', ') : '—', wrap: true}, {key: 'rhs', num: true}, {key: 'k', num: true}, {key: 'penalty_hint', num: true}], res.ir.constraints, {maxHeight: '300px'})), details('Full model JSON', jsonPre(res.ir)), details('Formulation (as normalised by the server)', jsonPre(res.formulation)));
+}
+
+// ================================================================ E2. THE LANGUAGE MODEL CHECK
+// With the switch on, a preview is a check: the language model reads the
+// objective sentence against the data both ways and adds the rules the text
+// asks for.  It runs on the server in the background (POST /v1/formulations),
+// so the tunnel's 60 s cut never sees it, and the page polls for the result.
+// A run needs a check of exactly this problem, and asks before solving when the
+// check found something that does not match.
+const RULE_WORDS = {knapsack: {verb: 'taken', noun: 'item', nouns: 'items'}, portfolio: {verb: 'held', noun: 'asset', nouns: 'assets'}, generic: {verb: 'chosen', noun: 'variable', nouns: 'variables'}};
+const MISMATCH_WORDS = {conflicts_with_data: 'your data holds something else', missing_from_data: 'your data does not have this', needs_answer: 'the meaning is unclear'};
+function llmState(pref, health) {
+  if (!health) return {on: false, label: 'Language model', pressed: false, disabled: true, title: 'Connecting to the server…'};
+  if (health.mode !== 'llm') return {on: false, label: 'Language model: unavailable', pressed: false, disabled: true, title: 'This server has no language model set up. The console works without one: the model is built from your data alone and explanations come from the standard template.'};
+  const on = pref !== 'off';
+  return {on: on, label: 'Language model: ' + (on ? 'On' : 'Off'), pressed: on, disabled: false,
+    title: on ? 'On: the language model checks your objective sentence against your data, adds the rules your text asks for, and writes each explanation. Click to switch it off.'
+      : 'Off: the model is built from your data alone and nothing is sent to the language model. Click to switch it on.'};
+}
+function loadLlmPref() { try { S.llmPref = localStorage.getItem(LS_LLM) === 'off' ? 'off' : 'on'; } catch (e) { S.llmPref = 'on'; } }
+function syncLlm() {
+  const st = llmState(S.llmPref, S.health);
+  S.llmOn = st.on;
+  const b = $('btn-llm'); b.textContent = st.label; b.title = st.title; b.disabled = st.disabled; b.setAttribute('aria-pressed', st.pressed ? 'true' : 'false');
+  const p = $('llm-privacy'); p.textContent = LLM_PRIVACY; p.hidden = !st.on;
+  refreshDrawer();
+  if (st.on) resumeCheck();
+}
+function setLlmPref(pref) {
+  const before = S.llmOn;
+  S.llmPref = pref === 'off' ? 'off' : 'on';
+  try { localStorage.setItem(LS_LLM, S.llmPref); } catch (e) {}
+  syncLlm();
+  if (before === S.llmOn) return;
+  // a preview made in the other mode no longer describes what a run would solve
+  stopCheck(); S.dry = null; S.dryFor = null; S.gateOpen = false; S.checkError = null; S.checkForRun = false;
+  $('pv-out').hidden = true; $('pv-empty').hidden = false;
+  $('pv-empty').textContent = 'The language model was switched ' + (S.llmOn ? 'on' : 'off') + ': run the preview again.';
+  renderCheck(null); renderCheckStatus(); renderSolveGate(); renderPreviewHeader(); saveSession();
+  toast(S.llmOn ? 'Language model on' : 'Language model off');
+}
+$('btn-llm').addEventListener('click', () => setLlmPref(S.llmOn ? 'off' : 'on'));
+function currentFingerprint() { try { return problemFingerprint(dryRunRequest()); } catch (e) { return null; } }
+// What a run does with the language model on: check first, ask first, or submit the confirmed check.
+function solveDecision(check, fp, acknowledged) {
+  if (!check || !fp || check.fp !== fp || !check.res || !check.res.assist) return {action: 'check'};
+  if (check.res.status === 'mismatch' && !acknowledged) return {action: 'gate'};
+  return {action: 'submit', check: check.res.assist, acknowledge: check.res.status === 'mismatch'};
+}
+function stopCheck() { S.checkGen++; if (S.checkTimer) { clearTimeout(S.checkTimer); S.checkTimer = null; } S.checkRunning = false; S.solveAfterCheck = false; busy($('btn-pv-run'), false); }
+async function startCheck(thenSolve) {
+  if (!preflight()) return;
+  const req = dryRunRequest(); const fp = problemFingerprint(req);
+  if (S.checkRunning && S.checkRef && S.checkRef.fp === fp) { if (thenSolve) { S.solveAfterCheck = true; S.checkForRun = true; } renderCheckStatus(); renderSolveGate(); return; }
+  stopCheck();
+  const gen = S.checkGen;
+  S.checkRunning = true; S.checkError = null; S.checkStarted = Date.now(); S.solveAfterCheck = !!thenSolve; S.checkForRun = !!thenSolve; S.gateOpen = false;
+  busy($('btn-pv-run'), true); renderCheckStatus(); renderSolveGate();
+  let sub = null;
+  try { sub = await postCheck(req); }
+  catch (e) { if (gen === S.checkGen) onCheckFailed(e.body || {detail: e.message}); return; }
+  if (gen !== S.checkGen) return;
+  S.checkRef = {id: sub.formulation_id, fp: fp, startedAt: new Date().toISOString()};
+  saveSession();
+  pollCheck(sub.formulation_id, fp, gen, req, false);
+}
+async function postCheck(req) {
+  // api() never replays a POST; this one may be resent once: the server hands
+  // back the same check for the same request, so a dropped connection costs nothing
+  try { return await api('POST', '/v1/formulations', req, {quiet: true}); }
+  catch (e) {
+    if (!isGatewayError(e)) { showError(e, 'POST /v1/formulations'); throw e; }
+    await sleep(1500);
+    return await api('POST', '/v1/formulations', req);
+  }
+}
+function pollCheck(id, fp, gen, req, resent) {
+  let failures = 0;
+  const tick = async () => {
+    if (gen !== S.checkGen) return;
+    let delay = CHECK_POLL_MS;
+    try {
+      const st = await api('GET', '/v1/formulations/' + id, undefined, {quiet: true});
+      if (gen !== S.checkGen) return;
+      failures = 0;
+      if (st.status === 'done') { onCheckDone(st.result, fp); return; }
+      if (st.status === 'failed') { onCheckFailed(st.error || {detail: 'The check failed.'}); return; }
+      if (Date.now() - S.checkStarted > CHECK_MAX_MS) { onCheckFailed({error_code: 'CHECK_TIMEOUT', detail: 'The check took longer than ' + Math.round(CHECK_MAX_MS / 60000) + ' minutes.'}); return; }
+      renderCheckStatus(); renderSolveGate();
+    } catch (e) {
+      if (gen !== S.checkGen) return;
+      if (e.status === 404) {
+        // the server restarted, or the check expired: ask once more, or let it go quietly on a reload
+        if (!req) { S.checkRunning = false; S.checkRef = null; busy($('btn-pv-run'), false); renderCheckStatus(); saveSession(); return; }
+        if (!resent) {
+          try { const sub = await postCheck(req); if (gen !== S.checkGen) return; S.checkRef = {id: sub.formulation_id, fp: fp, startedAt: new Date().toISOString()}; saveSession(); pollCheck(sub.formulation_id, fp, gen, req, true); }
+          catch (e2) { if (gen === S.checkGen) onCheckFailed(e2.body || {detail: e2.message}); }
+          return;
+        }
+      }
+      if (e.status === 429) delay = Math.max(CHECK_POLL_MS, (e.retryAfter || 1) * 1000);
+      else if (isGatewayError(e) && ++failures <= POLL_GATEWAY_MAX_FAILURES) delay = Math.min(30000, CHECK_POLL_MS * 2 ** Math.min(failures, 5));
+      else { onCheckFailed(e.body || {detail: e.message}); return; }
+    }
+    if (gen === S.checkGen) S.checkTimer = setTimeout(tick, delay);
+  };
+  S.checkTimer = setTimeout(tick, 300);
+}
+// After a reload only the check's id is left; the server keeps a finished check for an hour.
+function resumeCheck() {
+  const ref = S.checkRef;
+  if (!S.llmOn || !S.key || !ref || !ref.id || S.check || S.checkRunning) return;
+  stopCheck(); const gen = S.checkGen;
+  S.checkRunning = true; S.checkStarted = Date.parse(ref.startedAt) || Date.now();
+  renderCheckStatus();
+  pollCheck(ref.id, ref.fp, gen, null, true);
+}
+function onCheckDone(res, fp) {
+  S.checkRunning = false; S.checkError = null; busy($('btn-pv-run'), false);
+  S.check = {fp: fp, res: res};
+  S.dry = res; S.dryFor = (res.formulation && res.formulation.kind) || (S.source === 'generic' ? 'generic' : S.tplId);
+  renderPreview(res); renderPreviewHeader(); renderCheckStatus();
+  const go = S.solveAfterCheck && currentFingerprint() === fp;
+  S.solveAfterCheck = false; S.checkForRun = false;
+  saveSession();
+  if (go) submitJob(); else renderSolveGate();
+}
+function onCheckFailed(err) {
+  S.checkRunning = false; S.solveAfterCheck = false; S.checkError = err || {}; busy($('btn-pv-run'), false);
+  renderCheckStatus(); renderSolveGate();
+}
+function renderCheckStatus() {
+  const el = $('pv-check-status'); if (!el) return;
+  if (!S.llmOn) { clear(el); return; }
+  if (S.checkRunning) {
+    const s = Math.max(0, Math.round((Date.now() - S.checkStarted) / 1000));
+    setContent(el, h('div', {class: 'note info'}, h('b', null, 'Checking your text against your data… '), s + ' s. The language model reads both, then the server checks its reading; this can take a minute. You can keep working.'));
+    return;
+  }
+  if (S.checkError) {
+    setContent(el, h('div', {class: 'note bad'}, h('b', null, 'The check could not be completed' + (S.checkError.error_code ? ' (' + S.checkError.error_code + ')' : '') + '. '), cleanText(S.checkError.detail || ''), ' ',
+      h('button', {class: 'btn sm', type: 'button', onclick: () => startCheck(false)}, 'Try again'), ' or switch the language model off to preview without it.'));
+    return;
+  }
+  clear(el);
+}
+// Everything the check card and the Solve gate show, from a check's response.
+function checkVerdict(res) {
+  const rv = (res && res.review) || {};
+  return {
+    status: res && res.status === 'ready' ? 'ready' : 'mismatch',
+    count: isFiniteNum(rv.mismatch_count) ? rv.mismatch_count : 0,
+    textVsData: rv.text_vs_data || [],
+    dataOnly: (rv.data_vs_text || []).filter(f => f.issue === 'not_in_text'),
+    added: rv.added || [],
+    notAdded: rv.not_added || [],
+    questions: rv.questions || [],
+    background: rv.background || [],
+    restatement: rv.restatement || '',
+    mappings: (rv.entity_mappings || []).filter(m => m.translated),
+  };
+}
+function valueText(v) {
+  if (v === null || v === undefined) return '—';
+  if (typeof v === 'number') return fmtNum(v);
+  if (Array.isArray(v)) return v.map(valueText).join(', ');
+  if (typeof v === 'object') return Object.entries(v).map(([k, x]) => nice(k) + ' ' + valueText(x)).join(', ');
+  return String(v);
+}
+function dataLabel(d) { return nice(d.field) + (d.entity ? ' of ' + d.entity : ''); }
+// One added rule in plain words, e.g. "Never taken: Frozen durian" or "At most 3 items are taken".
+function ruleText(a, kind, total) {
+  const w = RULE_WORDS[kind] || RULE_WORDS.generic;
+  const names = Array.isArray(a.rows) ? a.rows : [];
+  const n = isFiniteNum(a.n_rows) ? a.n_rows : names.length;
+  const every = isFiniteNum(total) && total > 2 && n === total;
+  const shown = names.slice(0, 6);
+  const list = shown.join(', ') + (n > shown.length ? ' and ' + (n - shown.length) + ' more' : '');
+  const k = a.k; const one = k === 1;
+  const of = every ? (one ? w.noun : w.nouns) : 'of ' + list;
+  const is = one ? 'is' : 'are';
+  switch (a.pattern) {
+    case 'include': return 'Always ' + w.verb + ': ' + list;
+    case 'exclude': return 'Never ' + w.verb + ': ' + list;
+    case 'not_together': return 'At most one is ' + w.verb + ' of ' + list;
+    case 'requires': return 'If ' + (names[0] || '?') + ' is ' + w.verb + ', ' + (names[1] || '?') + ' is ' + w.verb + ' too';
+    case 'at_least_k': return 'At least ' + k + ' ' + of + ' ' + is + ' ' + w.verb;
+    case 'at_most_k': return 'At most ' + k + ' ' + of + ' ' + is + ' ' + w.verb;
+    case 'exactly_k': return 'Exactly ' + k + ' ' + of + ' ' + is + ' ' + w.verb;
+    case 'at_least_one': return 'At least one ' + (every ? w.noun : 'of ' + list) + ' is ' + w.verb;
+    case 'linear_le': return 'The total ' + (a.coef_column || '') + ' of the ' + w.nouns + ' ' + w.verb + (every ? '' : ' among ' + list) + ' is at most ' + fmtNum(a.rhs);
+    case 'linear_ge': return 'The total ' + (a.coef_column || '') + ' of the ' + w.nouns + ' ' + w.verb + (every ? '' : ' among ' + list) + ' is at least ' + fmtNum(a.rhs);
+    default: return a.pattern + ': ' + list;
+  }
+}
+function checkListNodes(v) {
+  const out = [];
+  const q = (text) => h('span', {class: 'check-quote'}, '“' + text + '”');
+  if (v.textVsData.length) out.push(h('h4', null, 'Your text and your data do not match'), h('ul', {class: 'check-list'}, v.textVsData.map(t => h('li', null, q(t.quote), ' — ', t.reason || MISMATCH_WORDS[t.status] || t.status,
+    (t.data || []).length ? h('span', {class: 'muted'}, ' (your data: ' + t.data.map(d => dataLabel(d) + ' = ' + valueText(d.value)).join('; ') + ')') : null))));
+  if (v.dataOnly.length) out.push(h('h4', null, 'Your data sets something your text does not say'), h('ul', {class: 'check-list'}, v.dataOnly.map(f => h('li', null, h('b', null, dataLabel(f) + ' = ' + valueText(f.value)), ' — ', f.note))));
+  if (v.notAdded.length) out.push(h('h4', null, 'Not added to the model'), h('ul', {class: 'check-list'}, v.notAdded.map(n => h('li', null, q(n.quote), ' — ', n.reason || ''))));
+  if (v.questions.length) out.push(h('h4', null, 'Questions'), h('ul', {class: 'check-list'}, v.questions.map(x => h('li', null, x.question))));
+  return out;
+}
+function renderCheck(res) {
+  const card = $('pv-check-card'); if (!card) return;
+  if (!res || !res.assist) { card.hidden = true; clear($('pv-check')); return; }
+  card.hidden = false;
+  const v = checkVerdict(res);
+  const kind = (res.formulation && res.formulation.kind) || res.assist.kind;
+  const total = ((res.ir || {}).variables || []).length;
+  const n = v.added.length; const rules = n + (n === 1 ? ' rule' : ' rules');
+  const head = v.status === 'ready'
+    ? h('div', {class: 'note ok'}, h('b', null, 'Your text and your data agree.'), ' ', n ? rules + ' from your text will be added to the model.' : 'No rule needs to be added.')
+    : h('div', {class: 'note warn'}, h('b', null, v.count + (v.count === 1 ? ' thing' : ' things') + ' to look at before solving.'), ' If you solve anyway, the model uses your data, plus the rules added from your text.');
+  const parts = [head, checkListNodes(v)];
+  if (n) parts.push(h('h4', null, 'Rules added from your text'), h('ul', {class: 'check-list'}, v.added.map(a => h('li', null, h('b', null, ruleText(a, kind, total)), ' ', h('span', {class: 'muted'}, '— from “' + (a.quote || '') + '”')))));
+  if (v.mappings.length) parts.push(h('p', {class: 'muted'}, 'Names read from your words: ' + v.mappings.map(m => '“' + m.quote + '” → ' + m.entity).join('; ') + '.'));
+  if (v.restatement) parts.push(h('h4', null, 'What will be solved'), h('p', {style: 'white-space:pre-wrap;margin:0'}, v.restatement));
+  if (v.background.length) parts.push(details('Background, not rules (' + v.background.length + ')', h('ul', {class: 'check-list'}, v.background.map(b => h('li', null, '“' + b.quote + '”'))), false, 'tech'));
+  parts.push(h('p', {class: 'muted', style: 'margin:8px 0 0'}, 'The rules were read from your text by the language model and checked by the server against your data. Check them before solving: each one is enforced by the compiler with its own proven penalty weight, listed below.'));
+  setContent($('pv-check'), parts);
+}
+function renderSolveGate() {
+  const el = $('solve-gate'); if (!el) return;
+  if (!S.llmOn) { el.hidden = true; clear(el); return; }
+  if (S.checkRunning && S.solveAfterCheck) {
+    const s = Math.max(0, Math.round((Date.now() - S.checkStarted) / 1000));
+    el.hidden = false;
+    setContent(el, h('div', {class: 'note info'}, h('b', null, 'Checking your text against your data before the run… '), s + ' s. The run starts on its own if they match; if not, you decide here.'),
+      h('div', {class: 'row'}, h('button', {class: 'btn sm', type: 'button', onclick: () => { S.solveAfterCheck = false; S.checkForRun = false; renderSolveGate(); }}, 'Do not start the run')));
+    return;
+  }
+  if (S.checkError && S.checkForRun && !S.checkRunning) {
+    el.hidden = false;
+    setContent(el, h('div', {class: 'note bad'}, h('b', null, 'The run did not start: the check could not be completed. '), cleanText(S.checkError.detail || ''), ' Try again, or switch the language model off to solve without it.'),
+      h('div', {class: 'row'}, h('button', {class: 'btn sm', type: 'button', onclick: () => submitJob()}, 'Try again')));
+    return;
+  }
+  const fp = currentFingerprint();
+  const check = S.check && S.check.fp === fp ? S.check.res : null;
+  if (S.gateOpen && check && check.status === 'mismatch') {
+    const v = checkVerdict(check); const n = v.added.length;
+    el.hidden = false;
+    setContent(el, h('h3', null, 'Your text and your data do not fully match'),
+      h('p', {class: 'muted'}, 'The language model found ' + v.count + (v.count === 1 ? ' thing' : ' things') + ' to look at. If you solve anyway, the model uses your data, plus ' + (n ? n + (n === 1 ? ' rule' : ' rules') + ' added from your text' : 'no added rule') + '.'),
+      checkListNodes(v),
+      h('div', {class: 'row'}, h('button', {class: 'btn primary', type: 'button', id: 'btn-solve-anyway', onclick: () => { S.gateOpen = false; submitJob(undefined, false, true); }}, 'Solve anyway'),
+        h('button', {class: 'btn', type: 'button', onclick: () => showView('preview')}, 'Review on Preview')));
+    return;
+  }
+  el.hidden = true; clear(el);
+}
+// The result's own record of the check, and who wrote the explanation.
+function assistResultLine(res) {
+  const f = (res && res.formulation) || {}; if (!f.assist) return null;
+  const rv = f.review || {}; const n = (rv.added || []).length; const m = isFiniteNum(rv.mismatch_count) ? rv.mismatch_count : 0;
+  let s = n ? n + (n === 1 ? ' rule' : ' rules') + ' from your text ' + (n === 1 ? 'was' : 'were') + ' added to the model before solving.'
+    : 'The language model checked your text against your data before solving; no rule was added.';
+  if (rv.acknowledged) s += ' Solved anyway, with ' + m + (m === 1 ? ' thing' : ' things') + ' where your text and your data did not match; the model used your data.';
+  return s;
+}
+function explanationByline(res) {
+  const ex = (res && res.explanation) || {};
+  if (ex.generated_by === 'claude') return {cls: 'ok', text: 'Written by Claude (Anthropic); every number in it was checked against this result.'};
+  if (ex.generated_by !== 'template') return null;
+  if ((res.warnings || []).some(w => /^LLM explanation/.test(String(w)))) return {cls: 'warn', text: 'Written from the standard template: the language model\'s text was not used on this run (the reason is under Technical details).'};
+  return {cls: 'muted', text: 'Written from the standard template; the language model did not write this one.'};
 }
 
 // ================================================================ F. SOLVE
@@ -2538,10 +2833,20 @@ $('btn-exp-art').addEventListener('click', () => { if (S.artifacts) download('qo
 $('btn-curl').addEventListener('click', () => copyText(curlFor('/v1/jobs', currentRequest())));
 
 function stopPolling() { S.pollGen++; if (S.pollTimer) { clearTimeout(S.pollTimer); S.pollTimer = null; } }
-async function submitJob(overrides, silent) {
+async function submitJob(overrides, silent, acknowledged) {
   readOptions();
   if (!preflight()) return null;
-  const req = currentRequest(); if (overrides) Object.assign(req.options, overrides); req.options.llm = 'offline';
+  const req = currentRequest(); if (overrides) Object.assign(req.options, overrides); req.options.llm = S.llmOn ? 'auto' : 'offline';
+  if (S.llmOn) {
+    // a run solves exactly what a check of this problem showed: check first, ask
+    // first when it found a mismatch; the server re-checks the confirmation too
+    const d = solveDecision(S.check, problemFingerprint(req), !!acknowledged);
+    if (d.action === 'check') { S.gateOpen = false; startCheck(true); return null; }
+    if (d.action === 'gate') { S.gateOpen = true; renderSolveGate(); return null; }
+    req.confirmed_assist = d.check;
+    if (d.acknowledge) req.acknowledge_mismatches = true;
+  }
+  S.gateOpen = false; renderSolveGate();
   const btn = $('btn-submit'); busy(btn, true);
   try {
     const sub = await api('POST', '/v1/jobs', req);
@@ -2718,6 +3023,7 @@ function renderResult(res) {
   if (q.certificate === 'heuristic') honesty.push(h('div', null, 'This answer is heuristic: no exact reference certified or bounded it on this run, so how far it may be from the best possible answer is not reported.'));
   if (q.gap_vs_baseline === 0 && q.baseline_method && q.baseline_method !== 'exhaustive' && (sol.source === 'solver' || sol.source === 'repaired_solver') && q.certificate === 'heuristic') honesty.push(h('div', null, 'The solver and the classical baseline (' + nice(q.baseline_method) + ') scored the same, but neither is proven optimal.'));
   attributionLines(res).forEach((line, i) => honesty.push(h('div', null, i === 0 ? h('b', null, line) : line)));
+  const checked = assistResultLine(res); if (checked) honesty.push(h('div', null, h('b', null, 'Your text and your data: '), checked));
   if (res.kpis && typeof res.kpis.conflicts === 'number' && res.kpis.conflicts > 0) honesty.push(h('div', null, h('b', null, res.kpis.conflicts + ' conflict(s) remain: '), 'scheduling conflicts are soft, so this schedule breaks a rule you stated even though it is feasible.'));
   honesty.push(h('div', {class: 'muted'}, 'Every run on this deployment is classical computation: classical heuristics, or a quantum algorithm (QAOA, on request) simulated on a classical computer. No quantum hardware is used and no speedup is claimed.'));
   setContent($('res-honesty'), honesty);
@@ -2730,8 +3036,8 @@ function renderResult(res) {
     viol.length ? [h('h4', null, 'Violated constraints'), table([{key: 'label', label: 'Constraint'}, {key: 'type', label: 'Type', render: r => CON_LABELS[r.type] || r.type}, {key: 'lhs', label: 'Left side', num: true}, {key: 'rhs', label: 'Right side', num: true}, {key: 'slack', label: 'Slack', num: true}], viol)] : h('p', {class: 'muted'}, 'All constraints are satisfied.'),
     (sol.checks || []).length ? [h('h4', null, 'Every constraint, in your own units'), table([{key: 'label', label: 'Constraint'}, {key: 'type', label: 'Type', render: r => CON_LABELS[r.type] || r.type}, {key: 'relation', label: 'Relation', render: r => RELATION_LABELS[r.relation] || r.relation}, {key: 'lhs', label: 'Left side', num: true}, {key: 'rhs', label: 'Right side', num: true}, {key: 'slack', label: 'Slack', num: true}, {key: 'satisfied', label: 'Satisfied', render: r => pill(r.satisfied ? 'Yes' : 'No', r.satisfied ? 'ok' : 'bad')}], sol.checks)] : null,
     sol.repair_log && sol.repair_log.length ? details('Repair log (' + sol.repair_log.length + ')', table([{key: 'action', label: 'Action'}, {key: 'sample', label: 'Sample', num: true}, {key: 'success', label: 'Success', render: r => fmt(r.success)}, {key: 'violations_before', label: 'Violations before', num: true}, {key: 'violations_after', label: 'Violations after', num: true}, {key: 'message', label: 'Message', wrap: true}], sol.repair_log), false, 'tech') : null);
-  const ex = res.explanation || {};
-  setContent($('res-expl'), h('p', {style: 'white-space:pre-wrap'}, ex.text || '—'), (ex.caveat && !(ex.text || '').includes(ex.caveat)) ? h('div', {class: 'note info'}, h('b', null, 'Caveat: '), ex.caveat) : null);
+  const ex = res.explanation || {}; const by = explanationByline(res);
+  setContent($('res-expl'), by ? h('div', {class: by.cls === 'muted' ? 'muted' : 'note ' + by.cls, style: 'margin:0 0 8px'}, by.text) : null, h('p', {style: 'white-space:pre-wrap'}, ex.text || '—'), (ex.caveat && !(ex.text || '').includes(ex.caveat)) ? h('div', {class: 'note info'}, h('b', null, 'Caveat: '), ex.caveat) : null);
   setContent($('res-solver'), kv([['Solver', sv.backend], ['Binary variables', sv.n_binary_vars], ['Time (ms)', sv.wall_ms], ['Classical baseline time (ms)', q.baseline_wall_ms], ['Mode', sv.mode], ['Best energy (internal)', sv.best_energy]]), details('Parameters', jsonPre(sv.params || {})), details('Formulation', jsonPre(res.formulation || {})));
   setContent($('res-usage'), kv(Object.entries(res.usage || {}).filter(([k]) => !/token/i.test(k)).map(([k, v]) => [nice(k), v])), h('h4', null, 'Warnings (' + (res.warnings || []).length + ')'), (res.warnings || []).length ? h('ul', {style: 'margin:0 0 0 18px'}, res.warnings.map(w => h('li', null, w))) : h('span', {class: 'muted'}, 'none'));
   $('res-json').textContent = JSON.stringify(res, null, 2);
@@ -3018,7 +3324,7 @@ async function loadUsage() {
 // Results, dry runs and artifacts stay in memory for the life of the page, so
 // switching back and forth is instant and free; only the job id is persisted,
 // and a reload re-fetches it from /v1/jobs/{id}.
-const VOLATILE = ['dry', 'dryFor', 'job', 'result', 'artifacts'];
+const VOLATILE = ['dry', 'dryFor', 'job', 'result', 'artifacts', 'check'];
 
 function newSessionId() { return 's_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7); }
 
@@ -3032,6 +3338,7 @@ function blankSession() {
     gen: g, options: Object.assign({}, DEFAULT_OPTIONS),
     ds1: null, ds2: null, mapAssumptions: [], dataRef: null, jobId: null,
     runs: [], pendingRun: null,
+    check: null, checkRef: null,
     dry: null, dryFor: null, job: null, result: null, artifacts: null,
   };
 }
@@ -3082,6 +3389,7 @@ function captureSession(sess) {
   sess.jobId = S.jobId; sess.job = S.job; sess.result = S.result; sess.artifacts = S.artifacts;
   sess.dry = S.dry; sess.dryFor = S.dryFor;
   sess.runs = S.runs; sess.pendingRun = S.pendingRun;
+  sess.check = S.check; sess.checkRef = S.checkRef;
   sess.updatedAt = new Date().toISOString();
   if (sess.titleAuto) sess.title = autoTitle(sess);
 }
@@ -3099,6 +3407,7 @@ function applySession(sess) {
   S.jobId = sess.jobId || null; S.job = sess.job || null; S.result = sess.result || null; S.artifacts = sess.artifacts || null;
   S.dry = sess.dry || null; S.dryFor = sess.dryFor || null;
   S.runs = Array.isArray(sess.runs) ? sess.runs : []; S.pendingRun = sess.pendingRun || null;
+  stopCheck(); S.check = sess.check || null; S.checkRef = sess.checkRef || null; S.checkError = null; S.checkForRun = false; S.gateOpen = false;
 
   if (S.templates.length) {
     if (!S.templates.some(t => t.id === S.tplId)) S.tplId = S.templates[0].id;
@@ -3115,8 +3424,9 @@ function applySession(sess) {
   renderOptions();
 
   if (S.dry) renderPreview(S.dry);
-  else { $('pv-out').hidden = true; $('pv-empty').hidden = false; }
+  else { $('pv-out').hidden = true; $('pv-empty').hidden = false; $('pv-empty').textContent = PV_EMPTY_TEXT; renderCheck(null); }
   renderPreviewHeader();
+  renderCheckStatus(); renderSolveGate(); resumeCheck();
   restoreJobPanels();
   refreshDrawer();
 
@@ -3208,6 +3518,7 @@ function reviveSession(raw) {
   sess.jobId = raw.jobId || null;
   sess.runs = Array.isArray(raw.runs) ? raw.runs.filter(r => r && typeof r === 'object' && r.jobId).slice(-MAX_RUNS) : [];
   sess.pendingRun = (raw.pendingRun && typeof raw.pendingRun === 'object' && raw.pendingRun.jobId) ? raw.pendingRun : null;
+  sess.checkRef = (raw.checkRef && typeof raw.checkRef === 'object' && raw.checkRef.id && raw.checkRef.fp) ? raw.checkRef : null;
   for (const k of VOLATILE) sess[k] = null;
   return sess;
 }
@@ -3267,6 +3578,7 @@ function duplicateSession() {
   copy.createdAt = copy.updatedAt = new Date().toISOString();
   copy.jobId = null;
   copy.runs = []; copy.pendingRun = null;
+  copy.checkRef = null;
   S.sessions.splice(sessionIndex(S.sessionId), 0, copy);
   S.sessionId = copy.id;
   applySession(copy);
@@ -3376,6 +3688,7 @@ function initSessions() {
 // ================================================================ INIT
 (function init() {
   loadKey();
+  loadLlmPref();
   // LS_OPTS is the pre-session single set of solver options; it now seeds the
   // first session and every new one, while each session keeps its own copy.
   try { const o = JSON.parse(localStorage.getItem(LS_OPTS) || 'null'); if (o && typeof o === 'object') Object.assign(S.options, o); } catch (e) {}

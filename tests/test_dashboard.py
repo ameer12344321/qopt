@@ -65,15 +65,18 @@ def test_root_redirects_to_dashboard(client):
     assert followed.status_code == 200 and PAGE_TITLE in followed.text
 
 
-def test_dashboard_is_self_contained_and_offline_only(client):
+def test_dashboard_is_self_contained_and_the_language_model_is_a_switch(client):
     html = client.get("/dashboard").text
     # one static file: no external scripts, stylesheets or fonts
     assert not re.search(r'<script[^>]+src=', html)
     assert not re.search(r'<link[^>]+rel="?stylesheet', html)
     assert "https://" not in re.sub(r"https://qopt\.dev/\S*", "", html).replace("https://localhost", "")
-    # the page pins options.llm to "offline" on every request it builds
-    assert "llm: 'offline'" in html
-    assert html.count("'offline'") >= 3
+    # options.llm follows the header switch on every request the page builds:
+    # "offline" whenever it is off (or the server has no model), never pinned on
+    assert "llm: S.llmOn ? 'auto' : 'offline'" in html
+    assert "S.llmOn ? {llm: 'auto', assist: true} : {llm: 'offline'}" in html
+    assert "req.options.llm = S.llmOn ? 'auto' : 'offline';" in html
+    assert 'id="btn-llm"' in html and 'id="llm-privacy"' in html
     # both routes are outside the /v1 contract and the OpenAPI document
     paths = client.get("/openapi.json").json()["paths"]
     assert "/dashboard" not in paths and "/" not in paths

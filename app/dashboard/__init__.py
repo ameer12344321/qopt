@@ -1,9 +1,12 @@
 """The bundled testing dashboard: one static HTML file, served by the backend
 itself at ``GET /dashboard`` (see ``app/api/routes_dashboard.py``).
 
-The page is LLM-free by construction - every job and dry run it submits sets
-``options.llm: "offline"`` - and talks to the existing ``/v1`` routes from the
-same origin with the API key the user pastes into it.
+A language-model switch in its header decides ``options.llm`` on every job and
+dry run it submits: off sends ``"offline"`` (no model call anywhere); on sends
+``"auto"``, previews through the assisted check (``options.assist`` via
+``POST /v1/formulations``) and solves only a confirmed check of exactly the
+problem shown.  It talks to the existing ``/v1`` routes from the same origin
+with the API key the user pastes into it.
 """
 
 from __future__ import annotations
