@@ -697,3 +697,34 @@ def test_a_custom_model_has_room_for_the_rules_added(monkeypatch):
     monkeypatch.setattr(checks, "GENERIC_MAX_CONSTRAINTS", 1)  # the model already has its budget
     found = issues(a, ctx)
     assert [i for i in found if i["code"] == "TOO_MANY_CONSTRAINTS" and "limit of 1" in i["message"]], found
+
+
+# -- a sentence that sets a figure the objective uses (live QA, 2026-09-24) ------
+
+RISK_TEXT = ("Maximise the risk-adjusted return. Hold exactly 2 assets. Risk aversion is {}. "
+             "Do not hold the Borneo Plantation Trust.")
+
+
+def _risk_answer(kind: str, status: str, figure: str = "0.5") -> tuple[dict, Any]:
+    a = _answer([("R1", "Maximise the risk-adjusted return", "objective", "in_model", ["objective"]),
+                 ("R2", "Hold exactly 2 assets", "hard", "in_model", ["base.budget_k"]),
+                 ("R3", f"Risk aversion is {figure}", kind, status, ["base.risk_aversion"]),
+                 ("R4", "Do not hold the Borneo Plantation Trust", "hard", "added", ["C1"])],
+                restatement=f"Hold 2 assets for the best return against risk (risk aversion {figure}); "
+                            "the Borneo Plantation Trust is never held.")
+    a["side_constraints"] = [{"id": "C1", "pattern": "exclude", "requirement_id": "R4", "k": None,
+                              "coef_column": None, "rhs": None, "mentions": _mention("Borneo Plantation Trust")}]
+    return a, context("portfolio", RISK_TEXT.format(figure))
+
+
+def test_a_sentence_that_sets_the_risk_aversion_is_part_of_the_objective():
+    """The template's own example text states every fact; the model still
+    filed "Risk aversion is 0.5." as a hard rule after the repair round, and
+    the check failed.  The repair message now says where it goes."""
+    a, ctx = _risk_answer("objective", "in_model")
+    assert issues(a, ctx) == [] and assist_status(parse_assist(a), facts=ctx.facts) == "ready"
+    for kind, code in (("hard", "HARD_IN_MODEL_NOT_ENFORCED"), ("context", "STATUS_INVALID")):
+        found = [i for i in issues(*_risk_answer(kind, "in_model")) if i["code"] == code]
+        assert found and "is kind objective, status in_model, citing it" in found[0]["message"], (kind, found)
+    # the figure is still compared with the data's
+    assert "BASE_FIGURE_MISMATCH" in codes(*_risk_answer("objective", "in_model", "0.7"))

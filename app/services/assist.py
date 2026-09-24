@@ -217,13 +217,14 @@ def assist_dry_run(
     *,
     data_source: Optional[dict[str, Any]] = None,
     client: Any = None,
+    tenant_id: Optional[str] = None,
 ) -> AssistDryRun:
     """``POST /v1/formulate`` with ``options.assist``.  ``data`` is the data
     object (inline, or built from the customer's own mapping).  Every
     ``QoptError`` raised after the model call carries ``.usage``."""
     formulation, canonical = base_model(problem_type, data)
     ctx = build_assist_context(problem_type, canonical, problem_text)
-    llm = formulate_assist(ctx, settings=settings, client=client)
+    llm = formulate_assist(ctx, settings=settings, client=client, tenant_id=tenant_id)
     try:
         check = llm.check
         confirmed = stamp(check, prompt_version=ASSIST_PROMPT_VERSION, kind=problem_type,

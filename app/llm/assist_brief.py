@@ -90,6 +90,10 @@ class KindInfo:
     #: what the objective adds up, in plain words: the server's own line on
     #: what is optimised, shown beside the customer's sentence (audit AF-7)
     objective: str = ""
+    #: base.<field> refs the objective uses as a figure (portfolio's
+    #: risk_aversion): a sentence that sets one is kind objective, in_model,
+    #: citing it; nothing enforces it
+    tunes: tuple[str, ...] = ()
 
 
 KIND_INFO: dict[str, KindInfo] = {
@@ -163,6 +167,7 @@ KIND_INFO: dict[str, KindInfo] = {
         enforces="exactly budget_k assets are held",
         chosen="an asset is chosen when it is held",
         objective="the expected return of the assets held, minus risk_aversion times their variance (the risk)",
+        tunes=("base.risk_aversion",),
     ),
     "scheduling": KindInfo(
         kind="scheduling",

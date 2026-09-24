@@ -188,6 +188,16 @@ console.log(JSON.stringify([v.dataOnly.length, v.questions.length, v.dataNotes.l
     assert _run_js(script) == [1, 1, 0, 0]
 
 
+def test_a_sentence_that_sets_a_figure_of_the_objective_is_listed_with_it():
+    script = _page_helpers() + """
+const v = checkVerdict({status: 'ready', review: {in_model: [
+  {kind: 'objective', quote: 'Maximise the return', carried_by: [{ref: 'objective', what: 'the objective: x'}]},
+  {kind: 'objective', quote: 'Risk aversion is 0.5', carried_by: [{ref: 'base.risk_aversion', what: 'how much risk counts', value: 0.5}]},
+  {kind: 'hard', quote: 'Hold exactly 2 assets', carried_by: [{ref: 'base.budget_k', what: 'how many', value: 2}]}]}});
+console.log(JSON.stringify(v.inModel.map(r => r.quote + ': ' + r.carried_by.map(carriedText).join('; '))));"""
+    assert _run_js(script) == ["Risk aversion is 0.5: how much risk counts (0.5)", "Hold exactly 2 assets: how many (2)"]
+
+
 def test_rule_wording_for_every_pattern():
     script = _page_helpers() + """
 const rows = ['A', 'B', 'C', 'D'];

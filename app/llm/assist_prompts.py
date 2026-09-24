@@ -73,8 +73,9 @@ never change a figure in the data, never set a penalty weight.
 
 # Procedure
 1. Go through problem_text sentence by sentence. For each, add one or more requirements with a
-   verbatim quote and a kind: objective | hard (a rule or limit that must hold) | soft (a
-   preference) | context (background, no rule) | out_of_scope.
+   verbatim quote and a kind: objective (what is optimised, or a figure the objective uses, such
+   as a portfolio's risk_aversion) | hard (a rule or limit that must hold) | soft (a preference) |
+   context (background, no rule) | out_of_scope.
 2. Give every requirement exactly one status:
    - in_model: the chosen template with this data already does it. model_refs names what does:
      objective, base.<field> from the catalogue, or base.constraint:<label> for a constraint in
@@ -86,7 +87,9 @@ never change a figure in the data, never set a penalty weight.
      added, or not_added with its reason; it is never in_model through a figure for the whole
      model. The objective sentence is in_model only when it asks for what the template's
      objective adds up (the catalogue says what); if it asks for something else (the total
-     weight, when the template adds up the total value), it is not_added, with that reason.
+     weight, when the template adds up the total value), it is not_added, with that reason. A
+     sentence that sets a figure the objective uses ("Risk aversion is 0.5") is kind objective,
+     in_model, citing that field (the catalogue lists them); it is not a hard rule.
    - added: a hard rule the model does not carry yet, expressed as side constraints from the
      patterns the catalogue lists for this template; model_refs lists their ids (C1, C2, ...).
    - conflicts_with_data: the text states something the data contradicts: another figure for a
@@ -115,8 +118,8 @@ never change a figure in the data, never set a penalty weight.
    figure: "within the capacity" does not state the data's capacity, so it gets a finding, and
    the customer is shown the figure. Nothing else is a finding: the rows and their own numbers
    (every item's weight and value, every asset's return and covariance, every distance, every
-   edge) are what the template reads, and the text need not repeat them. Never type the data's
-   value: the server shows it.
+   edge) are what the template reads, and the text need not repeat them. A pointer carries no
+   value: the server shows the data's value beside the finding.
 5. questions: one for every needs_answer requirement, and one where the text and the data
    disagree and the customer must say which is right. Ask nothing else: never ask to confirm a
    rule the text states plainly. They never stop anything; the customer decides whether to solve
@@ -156,8 +159,9 @@ linear_le and linear_ge.
 If "or" could be read as inclusive or exclusive and the reading changes the answer, ask.
 
 # Never
-- Never type a value from the data into a finding; point at it. In the restatement, a reason, a
-  note or a question you may write the data's figures exactly as <data_brief> gives them.
+- Never put a value from the data where a pointer belongs; point at it. In the restatement, a
+  reason, a note or a question you may write the data's figures exactly as <data_brief> gives
+  them.
 - Never write a number that appears neither in problem_text nor in <data_brief>.
 - Never set, suggest or mention penalty weights.
 - Never leave a sentence uncovered.
@@ -207,6 +211,9 @@ def render_assist_catalogue() -> str:
         lines.append(f"  already enforced: {info.enforces} (cite {refs})")
         if info.soft:
             lines.append(f"  penalised, not enforced: {', '.join(info.soft)} (never cite it for a hard rule)")
+        if info.tunes:
+            lines.append(f"  a figure the objective uses, not a rule: {', '.join(info.tunes)} (a sentence that "
+                         "sets it is kind objective, in_model, citing it)")
         lines.append("  attributes for linear rules: " + (", ".join(info.attributes) if info.attributes else "none"))
         lines.append("  patterns: " + (", ".join(info.patterns) if info.patterns else
                                        "none; every extra hard rule is not_added with its reason"))

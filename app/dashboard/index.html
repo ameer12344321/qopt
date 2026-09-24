@@ -2680,7 +2680,9 @@ function checkVerdict(res) {
     restatement: rv.restatement || '',
     mappings: (rv.entity_mappings || []).filter(m => m.translated),
     optimises: rv.optimises || null,
-    inModel: (rv.in_model || []).filter(r => r.kind !== 'objective'),
+    // the objective sentence is the line above; one that sets a figure the
+    // objective uses (a risk aversion) is listed with the data's figure
+    inModel: (rv.in_model || []).filter(r => r.kind !== 'objective' || (r.carried_by || []).some(c => c.value !== undefined && c.value !== null)),
   };
 }
 // What the model optimises, in the server's words, e.g. "Maximise the total value of the items taken."

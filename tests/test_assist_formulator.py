@@ -58,6 +58,19 @@ def test_one_repair_round_then_the_checked_answer():
     assert "call emit_assist again" in body["instruction"] and "corrected check" in body["instruction"]
 
 
+def test_the_repair_rounds_log_line_names_the_tenant(monkeypatch):
+    """Live QA, 2026-09-24: the line had tenant_id null in the background worker."""
+    import app.llm.assist_engine as engine
+
+    lines = []
+    monkeypatch.setattr(engine, "log_event", lambda event, **kw: lines.append((event, kw)))
+    bad = example_answer()
+    bad["requirements"][2]["quote"] = "Do not load the Frozen Durian"
+    fake = FakeClient([answer_response(bad), answer_response(example_answer())])
+    formulate_assist(example_context(), settings=make_settings(llm_fallbacks=False), client=fake, tenant_id="t-1")
+    assert [(e, kw["tenant_id"]) for e, kw in lines] == [("assist_repair_round", "t-1")]
+
+
 def test_a_second_failure_is_refused_with_its_issues_and_its_tokens():
     bad = example_answer()
     bad["data_findings"] = []

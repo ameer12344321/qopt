@@ -160,7 +160,8 @@ class _AssistChecker:
         for i, r in enumerate(self.c.requirements):
             p = f"requirements[{i}]"
             if r.kind in ("context", "out_of_scope") and r.status != "not_added":
-                self.add("STATUS_INVALID", f"{p}.status", f"a {r.kind} requirement is not_added")
+                self.add("STATUS_INVALID", f"{p}.status", f"a {r.kind} requirement is not_added"
+                         + self.tunes_hint(r.model_refs))
             if r.status == "added" and r.kind != "hard":
                 code = "SOFT_AS_HARD" if r.kind == "soft" else "STATUS_INVALID"
                 self.add(code, f"{p}.status",
@@ -217,7 +218,17 @@ class _AssistChecker:
                      f"{r.id} is a hard rule marked in_model, but nothing in {r.model_refs} enforces it.{detail} "
                      f"Only these can: {enforcing}. The objective never enforces a rule, and a penalised "
                      "field only discourages. If the template does not already do it, add it as a rule "
-                     "(status added) or give the reason it is not_added")
+                     "(status added) or give the reason it is not_added" + self.tunes_hint(r.model_refs))
+
+    def tunes_hint(self, refs: Any) -> str:
+        """Where a sentence that sets a figure the objective uses belongs
+        (live QA, 2026-09-24: "Risk aversion is 0.5." was still filed as a
+        hard rule after the repair round, and the check failed)."""
+        tunes = [ref for ref in refs if ref in self.info.tunes]
+        if not tunes:
+            return ""
+        return (f". {', '.join(tunes)} is a figure the objective uses, not a rule: a sentence that sets it "
+                "is kind objective, status in_model, citing it")
 
     def cannot_carry(self, quote: str, ref: str) -> str | None:
         """Why citing enforcing ``ref`` cannot make the rule in ``quote``

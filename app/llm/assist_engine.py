@@ -61,6 +61,7 @@ def formulate_assist(
     *,
     settings: Optional[Settings] = None,
     client: Any = None,
+    tenant_id: Optional[str] = None,
 ) -> AssistLlmResult:
     """Read ``ctx.text`` against ``ctx``'s data; return the checked answer."""
     settings = settings if settings is not None else get_settings()
@@ -113,7 +114,7 @@ def formulate_assist(
             final.usage = dict(total)  # type: ignore[attr-defined]
             raise final from None
         warnings.append(f"the check failed the server's checks ({len(issues)} issue(s)); one repair round was used")
-        log_event("assist_repair_round", kind=ctx.kind, n_issues=len(issues),
+        log_event("assist_repair_round", tenant_id=tenant_id, kind=ctx.kind, n_issues=len(issues),
                   codes=sorted({str(i.get("code")) for i in issues})[:12])
         block = find_tool_use(raw, TOOL_NAME)
         tool_use_id = str(_block_id(block) or "toolu_repair")

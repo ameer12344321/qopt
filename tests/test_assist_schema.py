@@ -155,3 +155,11 @@ def test_schema_errors_come_back_in_the_issue_shape():
     else:  # pragma: no cover
         raise AssertionError("an unknown status was accepted")
     assert AssistCheck.model_validate(example_answer())
+
+
+def test_the_catalogue_says_which_figure_the_objective_uses():
+    from app.llm.assist_prompts import ASSIST_CATALOGUE_TEXT, ASSIST_SYSTEM_TEXT
+
+    assert ("a figure the objective uses, not a rule: base.risk_aversion (a sentence that sets it is kind "
+            "objective, in_model, citing it)") in ASSIST_CATALOGUE_TEXT
+    assert '"Risk aversion is 0.5") is kind objective' in ASSIST_SYSTEM_TEXT

@@ -199,6 +199,7 @@ def _assisted_dry_run(payload: schemas.FormulateRequest, tenant_id: str, setting
     try:
         result = assist_service.assist_dry_run(
             payload.problem_text, payload.problem_type, data, settings, data_source=data_source,
+            tenant_id=tenant_id,
         )
     except QoptError as exc:
         usage = getattr(exc, "usage", None)
