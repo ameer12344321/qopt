@@ -323,6 +323,305 @@ def unit_mismatch(quote: str, column: str) -> Optional[tuple[str, str]]:
 
 
 # ---------------------------------------------------------------------------
+# shared checks
+#
+# Pure functions returning ``[{code, path, message}]``: the traced
+# formulation's ``_Checker`` below calls them, and so does the assisted
+# check (``app/llm/assist_checks.py``), so a quote, a mention, a figure or a
+# sentence is judged by the same code on both routes.  A side constraint is
+# read by attribute (``pattern``, ``mentions``, ``group``, ``k``,
+# ``coef_column``, ``rhs``, ``value``), so any model carrying those works.
+# ---------------------------------------------------------------------------
+
+
+def _issue(code: str, path: str, message: str) -> Issue:
+    return {"code": code, "path": path, "message": message}
+
+
+def check_duplicate_ids(groups: Iterable[tuple[str, Iterable[Any]]]) -> list[Issue]:
+    """DUPLICATE_ID for every id used twice within one list."""
+    issues: list[Issue] = []
+    for label, items in groups:
+        seen: set[str] = set()
+        for i, item in enumerate(items):
+            if item.id in seen:
+                issues.append(_issue("DUPLICATE_ID", f"{label}[{i}].id",
+                                     f"id {item.id!r} is used twice; ids must be unique"))
+            seen.add(item.id)
+    return issues
+
+
+def check_quote_fields(text: str, fields: Iterable[tuple[str, str]]) -> list[Issue]:
+    """Every ``(path, quote)`` must be copied from ``text`` and must not cut a
+    number in two."""
+    issues: list[Issue] = []
+    folded = re.sub(r"\s+", " ", text).casefold()
+    for path, quote in fields:
+        spans = occurrences(text, quote)
+        if not spans:
+            hint = (
+                " It differs from the text only in case or spacing: copy it exactly."
+                if re.sub(r"\s+", " ", quote).casefold() in folded else ""
+            )
+            issues.append(_issue("QUOTE_NOT_VERBATIM", path,
+                                 f"{quote!r} is not copied character by character from problem_text.{hint}"))
+        elif all(_splits_number(text, s, e) for s, e in spans):
+            issues.append(_issue("QUOTE_SPLITS_NUMBER", path,
+                                 f"{quote!r} starts or ends in the middle of a number; quote the whole number"))
+    return issues
+
+
+def rule_quotes(p: str, sc: Any) -> list[tuple[str, str]]:
+    """``(path, quote)`` for every quote a side constraint carries."""
+    quoted: list[tuple[str, str]] = [
+        (f"{p}.mentions[{j}].quote", m.quote) for j, m in enumerate(sc.mentions)
+    ]
+    for attr in ("group", "k", "rhs", "value"):
+        obj = getattr(sc, attr, None)
+        if obj is not None:
+            quoted.append((f"{p}.{attr}.quote", obj.quote))
+    return quoted
+
+
+def check_rule_quotes_inside(text: str, p: str, sc: Any, requirement_id: str,
+                             spans: list[tuple[int, int]]) -> list[Issue]:
+    """A rule's own quotes lie inside the quote of the requirement it serves."""
+    issues: list[Issue] = []
+    for path, quote in rule_quotes(p, sc):
+        occ = occurrences(text, quote)
+        if occ and spans and not _overlap(occ, spans):
+            issues.append(_issue("QUOTE_OUTSIDE_REQUIREMENT", path,
+                                 f"{quote!r} must lie inside the quote of requirement {requirement_id}"))
+    return issues
+
+
+def check_pattern_fields(p: str, sc: Any) -> list[Issue]:
+    """PATTERN_FIELDS_INVALID when a pattern lacks a field it needs or
+    carries one it does not use."""
+    problems: list[str] = []
+    group = getattr(sc, "group", None)
+    value = getattr(sc, "value", None)
+    n_mentions = len(sc.mentions)
+    if sc.pattern in ("requires", "pair_bonus"):
+        if n_mentions != 2:
+            problems.append("needs exactly two mentions")
+        if group is not None:
+            problems.append("takes no group")
+    elif sc.pattern == "not_together":
+        if n_mentions < 2 and group is None:
+            problems.append("needs at least two rows (two mentions, or a group)")
+    elif sc.pattern in ("include", "exclude"):
+        if n_mentions == 0 and group is None:
+            problems.append("needs the rows it is about (mentions or a group)")
+    if (sc.k is None) == (sc.pattern in K_PATTERNS):
+        problems.append("needs k" if sc.k is None else "takes no k")
+    linear = sc.pattern in LINEAR_PATTERNS
+    if linear and (sc.coef_column is None or sc.rhs is None):
+        problems.append("needs coef_column and rhs")
+    if not linear and (sc.coef_column is not None or sc.rhs is not None):
+        problems.append("takes no coef_column or rhs")
+    if (value is None) == (sc.pattern in BONUS_PATTERNS):
+        problems.append("needs value" if value is None else "takes no value")
+    if problems:
+        return [_issue("PATTERN_FIELDS_INVALID", p, f"{sc.pattern} " + "; ".join(problems))]
+    return []
+
+
+def suggest_name(col: Any, entity: str, quote: str) -> str:
+    """`` (did you mean 'x'?)`` when a value differs only in case or spacing."""
+    if col is None:
+        return ""
+    wanted = {entity.casefold().strip(), quote.casefold().strip()}
+    for value in col.values:
+        if value.casefold() in wanted:
+            return f" (did you mean {value!r}?)"
+    return ""
+
+
+def check_mentions(p: str, sc: Any, index: EntityIndex, column: str,
+                   where: Optional[str] = None) -> list[Issue]:
+    """Every mentioned entity is exactly one row of ``column``.  ``where``
+    names the column in messages (default ``column 'x'``)."""
+    issues: list[Issue] = []
+    place = where if where is not None else f"column {column!r}"
+    col = index.column(column)
+    seen: set[str] = set()
+    for j, m in enumerate(sc.mentions):
+        path = f"{p}.mentions[{j}].entity"
+        if m.entity in seen:
+            issues.append(_issue("DUPLICATE_MENTION", path, f"{m.entity!r} is mentioned twice in {sc.id}"))
+        seen.add(m.entity)
+        known = index.has_value(column, m.entity)
+        if known is False:
+            issues.append(_issue("ENTITY_UNKNOWN", path,
+                                 f"{m.entity!r} is not a name in {place}{suggest_name(col, m.entity, m.quote)}. "
+                                 "Copy the name exactly from <entity_index>; if no row matches, set the "
+                                 "requirement to needs_answer and ask"))
+        elif known:
+            count = index.value_count(column, m.entity) or 0
+            if count > 1:
+                issues.append(_issue("ENTITY_AMBIGUOUS", path,
+                                     f"{m.entity!r} names {count} rows in {place}; set the "
+                                     "requirement to needs_answer and ask which one is meant"))
+    return issues
+
+
+def scope_bound(sc: Any, index: EntityIndex, n_rows: int) -> Optional[int]:
+    """An upper bound on how many rows a rule's scope holds (None = unknown)."""
+    group = getattr(sc, "group", None)
+    if not sc.mentions and group is None:
+        return n_rows if sc.pattern in ALL_ROWS_PATTERNS else 0
+    total = len({m.entity for m in sc.mentions})
+    if group is not None:
+        count = index.value_count(group.column, group.value.strip())
+        if count is None:
+            return None
+        total += count
+    return total
+
+
+def check_satisfiable(p: str, sc: Any, index: EntityIndex, n_rows: int) -> list[Issue]:
+    """Counts a scope can never meet, and a pair bonus that is not a bonus."""
+    issues: list[Issue] = []
+    if sc.k is not None and sc.pattern in ("at_least_k", "exactly_k"):
+        bound = scope_bound(sc, index, n_rows)
+        if bound is not None and sc.k.value > bound:
+            issues.append(_issue("CONSTRAINT_UNSATISFIABLE", f"{p}.k",
+                                 f"{sc.pattern} asks for {sc.k.value} rows, but its scope holds at most {bound}"))
+    value = getattr(sc, "value", None)
+    if sc.pattern in BONUS_PATTERNS and value is not None and not value.value > 0:
+        issues.append(_issue("NUMBER_OUT_OF_RANGE", f"{p}.value.value", "a pair_bonus value must be greater than 0"))
+    return issues
+
+
+def check_include_exclude(side_constraints: list[Any]) -> list[Issue]:
+    """A row one rule requires and another excludes."""
+    issues: list[Issue] = []
+    included: dict[str, str] = {}
+    for sc in side_constraints:
+        if sc.pattern == "include":
+            for m in sc.mentions:
+                included.setdefault(m.entity, sc.id)
+    for i, sc in enumerate(side_constraints):
+        if sc.pattern != "exclude":
+            continue
+        for j, m in enumerate(sc.mentions):
+            if m.entity in included:
+                issues.append(_issue("CONSTRAINT_CONFLICT", f"side_constraints[{i}].mentions[{j}]",
+                                     f"{m.entity!r} is required by {included[m.entity]} and excluded by {sc.id}; "
+                                     "no answer can satisfy both, so ask which rule holds"))
+    return issues
+
+
+def rule_figures(side_constraints: list[Any]) -> list[tuple[str, Any, str, bool]]:
+    """``(path, value, quote, implicit_one_ok)`` for every figure a rule carries."""
+    out: list[tuple[str, Any, str, bool]] = []
+    for i, sc in enumerate(side_constraints):
+        p = f"side_constraints[{i}]"
+        if sc.k is not None:
+            implicit = sc.pattern == "exactly_k" and sc.k.value == 1
+            out.append((f"{p}.k", sc.k.value, sc.k.quote, implicit))
+        for attr in ("rhs", "value"):
+            obj = getattr(sc, attr, None)
+            if obj is not None:
+                out.append((f"{p}.{attr}", obj.value, obj.quote, False))
+    return out
+
+
+def check_figures_in_quotes(figures: Iterable[tuple[str, Any, str, bool]]) -> list[Issue]:
+    """Every figure appears in its own quote ("not both" stands for 1)."""
+    issues: list[Issue] = []
+    for path, value, quote, implicit_ok in figures:
+        wanted = as_fraction(value)
+        if wanted is None:
+            continue
+        if wanted in numbers_in(quote):
+            continue
+        if implicit_ok and _NOT_BOTH.search(quote):
+            continue
+        issues.append(_issue("NUMBER_NOT_IN_QUOTE", f"{path}.value",
+                             f"{_fmt(value)} does not appear in its quote {quote!r}; quote the words that state "
+                             "the number, or leave the field null and ask for it"))
+    return issues
+
+
+def check_coverage(text: str, covered: list[tuple[int, int]]) -> list[Issue]:
+    """Every sentence and every figure of the text lies inside some
+    requirement quote."""
+    issues: list[Issue] = []
+    for s, e in split_sentences(text):
+        if not _overlap([(s, e)], covered):
+            issues.append(_issue("UNCOVERED_SENTENCE", "requirements",
+                                 f"the sentence {text[s:e]!r} is not covered by any requirement quote; "
+                                 "add a requirement for it (context if it states no rule)"))
+    for s, e, token, _sci in iter_number_spans(text):
+        if not any(rs <= s and e <= re_ for rs, re_ in covered):
+            issues.append(_issue("UNCOVERED_NUMBER", "requirements",
+                                 f"the figure {token!r} in the text lies outside every requirement quote"))
+    return issues
+
+
+def unsupported_numbers(prose: str, allowed: set[Fraction], id_token: re.Pattern = _ID_TOKEN) -> list[str]:
+    """The number tokens of ``prose`` that ``allowed`` does not hold (ids
+    matching ``id_token`` are labels, not figures)."""
+    cleaned = id_token.sub(" ", prose)
+    bad: list[str] = []
+    for _s, _e, token, _sci in iter_number_spans(cleaned):
+        value = _token_value(token)
+        if value is None or (value in allowed or abs(value) in allowed):
+            continue
+        if token not in bad:
+            bad.append(token)
+    return bad
+
+
+def check_prose_numbers(checks: Iterable[tuple[str, str, str]], allowed: set[Fraction],
+                        id_token: re.Pattern = _ID_TOKEN, *, source: str = "problem_text",
+                        rule: str = "never write a number the text does not state") -> list[Issue]:
+    """``(code, path, prose)``: every number the prose writes is allowed."""
+    issues: list[Issue] = []
+    for code, path, prose in checks:
+        bad = unsupported_numbers(prose, allowed, id_token)
+        if bad:
+            issues.append(_issue(code, path, f"{', '.join(bad[:5])} does not appear in {source}; {rule}"))
+    return issues
+
+
+def check_restatement(restatement: str, figures: Iterable[tuple[str, Any, str, bool]],
+                      side_constraints: list[Any]) -> list[Issue]:
+    """The restatement states every modelled figure and names every row (and
+    group) a rule is about, as the dataset names it."""
+    issues: list[Issue] = []
+    stated = numbers_in(restatement)
+    folded = restatement.casefold()
+    for path, value, quote, implicit_ok in figures:
+        wanted = as_fraction(value)
+        if wanted is None or wanted in stated:
+            continue
+        if implicit_ok and _NOT_BOTH.search(quote):
+            continue
+        issues.append(_issue("RESTATEMENT_MISSING_FIGURE", "restatement",
+                             f"the restatement never states {_fmt(value)} ({path}); it must say every modelled rule"))
+    # The row itself must be named, as the dataset names it: the customer's
+    # own words ("udang beku") cannot reveal a wrong mapping, the row name
+    # ("frozen prawns (udang beku)") can -- and a confirmation edited to
+    # point the same words at another row stops matching what was confirmed.
+    for i, sc in enumerate(side_constraints):
+        for j, m in enumerate(sc.mentions):
+            if m.entity.casefold() not in folded:
+                issues.append(_issue("RESTATEMENT_MISSING_ENTITY", "restatement",
+                                     f"the restatement never names the row {m.entity!r} "
+                                     f"(side_constraints[{i}].mentions[{j}]); name each row as <entity_index> "
+                                     f"does, with the customer's words beside it if they differ"))
+        group = getattr(sc, "group", None)
+        if group is not None and group.value.casefold() not in folded:
+            issues.append(_issue("RESTATEMENT_MISSING_ENTITY", "restatement",
+                                 f"the restatement never names the group {group.value!r} "
+                                 f"(side_constraints[{i}].group)"))
+    return issues
+
+
+# ---------------------------------------------------------------------------
 # the checks
 # ---------------------------------------------------------------------------
 
@@ -365,6 +664,10 @@ class _Checker:
         if issue not in self.issues:
             self.issues.append(issue)
 
+    def add_all(self, issues: Iterable[Issue]) -> None:
+        for issue in issues:
+            self.add(issue["code"], issue["path"], issue["message"])
+
     def run(self) -> None:
         self.check_ids()
         self.check_quotes()
@@ -382,16 +685,11 @@ class _Checker:
     # -- ids ------------------------------------------------------------------
 
     def check_ids(self) -> None:
-        for label, items in (
+        self.add_all(check_duplicate_ids((
             ("requirements", self.t.requirements),
             ("side_constraints", self.t.side_constraints),
             ("open_questions", self.t.open_questions),
-        ):
-            seen: set[str] = set()
-            for i, item in enumerate(items):
-                if item.id in seen:
-                    self.add("DUPLICATE_ID", f"{label}[{i}].id", f"id {item.id!r} is used twice; ids must be unique")
-                seen.add(item.id)
+        )))
 
     # -- quotes ---------------------------------------------------------------
 
@@ -403,29 +701,11 @@ class _Checker:
             if isinstance(bound, dict) and "quote" in bound:
                 fields.append((f"base.bindings.{name}.quote", bound["quote"]))
         for i, sc in enumerate(self.t.side_constraints):
-            p = f"side_constraints[{i}]"
-            for j, m in enumerate(sc.mentions):
-                fields.append((f"{p}.mentions[{j}].quote", m.quote))
-            for attr in ("group", "k", "rhs", "value"):
-                obj = getattr(sc, attr)
-                if obj is not None:
-                    fields.append((f"{p}.{attr}.quote", obj.quote))
+            fields.extend(rule_quotes(f"side_constraints[{i}]", sc))
         return fields
 
     def check_quotes(self) -> None:
-        folded = re.sub(r"\s+", " ", self.text).casefold()
-        for path, quote in self.quote_fields():
-            spans = occurrences(self.text, quote)
-            if not spans:
-                hint = (
-                    " It differs from the text only in case or spacing: copy it exactly."
-                    if re.sub(r"\s+", " ", quote).casefold() in folded else ""
-                )
-                self.add("QUOTE_NOT_VERBATIM", path,
-                         f"{quote!r} is not copied character by character from problem_text.{hint}")
-            elif all(_splits_number(self.text, s, e) for s, e in spans):
-                self.add("QUOTE_SPLITS_NUMBER", path,
-                         f"{quote!r} starts or ends in the middle of a number; quote the whole number")
+        self.add_all(check_quote_fields(self.text, self.quote_fields()))
 
     # -- direction ------------------------------------------------------------
 
@@ -536,7 +816,7 @@ class _Checker:
             self.add("PATTERN_NOT_SUPPORTED", f"{p}.pattern",
                      f"{sc.pattern} is not supported on {self.kind}; supported: {allowed}")
             return
-        self._check_pattern_fields(p, sc)
+        self.add_all(check_pattern_fields(p, sc))
 
         req = self.t.requirement(sc.requirement_id)
         if req is None:
@@ -556,18 +836,7 @@ class _Checker:
                          f"{sc.pattern} is a rule that must hold; it belongs to a hard requirement, "
                          f"not a {req.kind} one (a preference without a weight is not_modelled)")
             spans = self.req_spans.get(req.id) or []
-            quoted: list[tuple[str, str]] = [
-                (f"{p}.mentions[{j}].quote", m.quote) for j, m in enumerate(sc.mentions)
-            ]
-            for attr in ("group", "k", "rhs", "value"):
-                obj = getattr(sc, attr)
-                if obj is not None:
-                    quoted.append((f"{p}.{attr}.quote", obj.quote))
-            for path, quote in quoted:
-                occ = occurrences(self.text, quote)
-                if occ and spans and not _overlap(occ, spans):
-                    self.add("QUOTE_OUTSIDE_REQUIREMENT", path,
-                             f"{quote!r} must lie inside the quote of requirement {req.id}")
+            self.add_all(check_rule_quotes_inside(self.text, p, sc, req.id, spans))
 
         self._check_mentions(p, sc)
         if sc.group is not None:
@@ -578,33 +847,7 @@ class _Checker:
                          f"{sc.coef_column!r} is not a column of this dataset")
             else:
                 self._require_numeric(sc.coef_column, f"{p}.coef_column")
-        self._check_satisfiable(p, sc)
-
-    def _check_pattern_fields(self, p: str, sc: SideConstraint) -> None:
-        problems: list[str] = []
-        n_mentions = len(sc.mentions)
-        if sc.pattern in ("requires", "pair_bonus"):
-            if n_mentions != 2:
-                problems.append("needs exactly two mentions")
-            if sc.group is not None:
-                problems.append("takes no group")
-        elif sc.pattern == "not_together":
-            if n_mentions < 2 and sc.group is None:
-                problems.append("needs at least two rows (two mentions, or a group)")
-        elif sc.pattern in ("include", "exclude"):
-            if n_mentions == 0 and sc.group is None:
-                problems.append("needs the rows it is about (mentions or a group)")
-        if (sc.k is None) == (sc.pattern in K_PATTERNS):
-            problems.append("needs k" if sc.k is None else "takes no k")
-        linear = sc.pattern in LINEAR_PATTERNS
-        if linear and (sc.coef_column is None or sc.rhs is None):
-            problems.append("needs coef_column and rhs")
-        if not linear and (sc.coef_column is not None or sc.rhs is not None):
-            problems.append("takes no coef_column or rhs")
-        if (sc.value is None) == (sc.pattern in BONUS_PATTERNS):
-            problems.append("needs value" if sc.value is None else "takes no value")
-        if problems:
-            self.add("PATTERN_FIELDS_INVALID", p, f"{sc.pattern} " + "; ".join(problems))
+        self.add_all(check_satisfiable(p, sc, self.ctx.index, self.ctx.n_rows))
 
     def _check_mentions(self, p: str, sc: SideConstraint) -> None:
         if not sc.mentions:
@@ -613,35 +856,7 @@ class _Checker:
             self.add("ENTITY_NO_NAME_COLUMN", f"{p}.mentions",
                      "mentions name rows by the name column, so base.bindings.name must be bound")
             return
-        column = self.name_column
-        col = self.ctx.index.column(column)
-        seen: set[str] = set()
-        for j, m in enumerate(sc.mentions):
-            path = f"{p}.mentions[{j}].entity"
-            if m.entity in seen:
-                self.add("DUPLICATE_MENTION", path, f"{m.entity!r} is mentioned twice in {sc.id}")
-            seen.add(m.entity)
-            known = self.ctx.index.has_value(column, m.entity)
-            if known is False:
-                self.add("ENTITY_UNKNOWN", path,
-                         f"{m.entity!r} is not a name in column {column!r}{self._suggest(col, m.entity, m.quote)}. "
-                         "Copy the name exactly from <entity_index>; if no row matches, set the "
-                         "requirement to needs_answer and ask")
-            elif known:
-                count = self.ctx.index.value_count(column, m.entity) or 0
-                if count > 1:
-                    self.add("ENTITY_AMBIGUOUS", path,
-                             f"{m.entity!r} names {count} rows in column {column!r}; set the "
-                             "requirement to needs_answer and ask which one is meant")
-
-    def _suggest(self, col: Any, entity: str, quote: str) -> str:
-        if col is None:
-            return ""
-        wanted = {entity.casefold().strip(), quote.casefold().strip()}
-        for value in col.values:
-            if value.casefold() in wanted:
-                return f" (did you mean {value!r}?)"
-        return ""
+        self.add_all(check_mentions(p, sc, self.ctx.index, self.name_column))
 
     def _check_group(self, p: str, sc: SideConstraint) -> None:
         g = sc.group
@@ -657,43 +872,10 @@ class _Checker:
                 listing = "; its values are " + ", ".join(repr(v) for v in col.values)
             self.add("GROUP_VALUE_UNKNOWN", f"{p}.group.value",
                      f"{g.value!r} does not occur in column {g.column!r}"
-                     f"{self._suggest(col, g.value, g.quote)}{listing}")
-
-    def _scope_bound(self, sc: SideConstraint) -> Optional[int]:
-        """An upper bound on how many rows the scope holds (None = unknown)."""
-        if not sc.mentions and sc.group is None:
-            return self.ctx.n_rows if sc.pattern in ALL_ROWS_PATTERNS else 0
-        total = len({m.entity for m in sc.mentions})
-        if sc.group is not None:
-            count = self.ctx.index.value_count(sc.group.column, sc.group.value.strip())
-            if count is None:
-                return None
-            total += count
-        return total
-
-    def _check_satisfiable(self, p: str, sc: SideConstraint) -> None:
-        if sc.k is not None and sc.pattern in ("at_least_k", "exactly_k"):
-            bound = self._scope_bound(sc)
-            if bound is not None and sc.k.value > bound:
-                self.add("CONSTRAINT_UNSATISFIABLE", f"{p}.k",
-                         f"{sc.pattern} asks for {sc.k.value} rows, but its scope holds at most {bound}")
-        if sc.pattern in BONUS_PATTERNS and sc.value is not None and not sc.value.value > 0:
-            self.add("NUMBER_OUT_OF_RANGE", f"{p}.value.value", "a pair_bonus value must be greater than 0")
+                     f"{suggest_name(col, g.value, g.quote)}{listing}")
 
     def check_conflicts(self) -> None:
-        included: dict[str, str] = {}
-        for sc in self.t.side_constraints:
-            if sc.pattern == "include":
-                for m in sc.mentions:
-                    included.setdefault(m.entity, sc.id)
-        for i, sc in enumerate(self.t.side_constraints):
-            if sc.pattern != "exclude":
-                continue
-            for j, m in enumerate(sc.mentions):
-                if m.entity in included:
-                    self.add("CONSTRAINT_CONFLICT", f"side_constraints[{i}].mentions[{j}]",
-                             f"{m.entity!r} is required by {included[m.entity]} and excluded by {sc.id}; "
-                             "no answer can satisfy both, so ask which rule holds")
+        self.add_all(check_include_exclude(self.t.side_constraints))
 
     # -- requirements ---------------------------------------------------------
 
@@ -786,29 +968,10 @@ class _Checker:
         for name, bound in self.bindings.items():
             if isinstance(bound, dict) and "value" in bound:
                 out.append((f"base.bindings.{name}", bound["value"], bound["quote"], False))
-        for i, sc in enumerate(self.t.side_constraints):
-            p = f"side_constraints[{i}]"
-            if sc.k is not None:
-                implicit = sc.pattern == "exactly_k" and sc.k.value == 1
-                out.append((f"{p}.k", sc.k.value, sc.k.quote, implicit))
-            for attr in ("rhs", "value"):
-                obj = getattr(sc, attr)
-                if obj is not None:
-                    out.append((f"{p}.{attr}", obj.value, obj.quote, False))
-        return out
+        return out + rule_figures(self.t.side_constraints)
 
     def check_figures(self) -> None:
-        for path, value, quote, implicit_ok in self.figures():
-            wanted = as_fraction(value)
-            if wanted is None:
-                continue
-            if wanted in numbers_in(quote):
-                continue
-            if implicit_ok and _NOT_BOTH.search(quote):
-                continue
-            self.add("NUMBER_NOT_IN_QUOTE", f"{path}.value",
-                     f"{_fmt(value)} does not appear in its quote {quote!r}; quote the words that state "
-                     "the number, or leave the field null and ask for it")
+        self.add_all(check_figures_in_quotes(self.figures()))
         weight = self.bindings.get("weight")
         capacity = self.bindings.get("capacity")
         if self.kind == "knapsack" and isinstance(weight, dict) and isinstance(capacity, dict):
@@ -829,15 +992,7 @@ class _Checker:
 
     def check_coverage(self) -> None:
         covered = [span for spans in self.req_spans.values() for span in spans]
-        for s, e in split_sentences(self.text):
-            if not _overlap([(s, e)], covered):
-                self.add("UNCOVERED_SENTENCE", "requirements",
-                         f"the sentence {self.text[s:e]!r} is not covered by any requirement quote; "
-                         "add a requirement for it (context if it states no rule)")
-        for s, e, token, _sci in iter_number_spans(self.text):
-            if not any(rs <= s and e <= re_ for rs, re_ in covered):
-                self.add("UNCOVERED_NUMBER", "requirements",
-                         f"the figure {token!r} in the text lies outside every requirement quote")
+        self.add_all(check_coverage(self.text, covered))
 
     # -- honesty of the prose ---------------------------------------------------
 
@@ -853,59 +1008,16 @@ class _Checker:
         return allowed
 
     def check_text_numbers(self) -> None:
-        allowed = self.allowed_numbers()
-
-        def unsupported(prose: str) -> list[str]:
-            cleaned = _ID_TOKEN.sub(" ", prose)
-            bad: list[str] = []
-            for _s, _e, token, _sci in iter_number_spans(cleaned):
-                value = _token_value(token)
-                if value is None or (value in allowed or abs(value) in allowed):
-                    continue
-                if token not in bad:
-                    bad.append(token)
-            return bad
-
         checks: list[tuple[str, str, str]] = [("RESTATEMENT_NUMBER_UNSUPPORTED", "restatement", self.t.restatement)]
         checks += [("ASSUMPTION_SUPPLIES_NUMBER", f"assumptions[{i}]", a) for i, a in enumerate(self.t.assumptions)]
         checks += [("NUMBER_UNSUPPORTED", f"open_questions[{i}].question", q.question)
                    for i, q in enumerate(self.t.open_questions)]
         checks += [("NUMBER_UNSUPPORTED", f"requirements[{i}].reason", r.reason)
                    for i, r in enumerate(self.t.requirements) if r.reason]
-        for code, path, prose in checks:
-            bad = unsupported(prose)
-            if bad:
-                self.add(code, path,
-                         f"{', '.join(bad[:5])} does not appear in problem_text; never write a number the "
-                         "text does not state")
+        self.add_all(check_prose_numbers(checks, self.allowed_numbers()))
 
     def check_restatement(self) -> None:
-        restatement = self.t.restatement
-        stated = numbers_in(restatement)
-        folded = restatement.casefold()
-        for path, value, quote, implicit_ok in self.figures():
-            wanted = as_fraction(value)
-            if wanted is None or wanted in stated:
-                continue
-            if implicit_ok and _NOT_BOTH.search(quote):
-                continue
-            self.add("RESTATEMENT_MISSING_FIGURE", "restatement",
-                     f"the restatement never states {_fmt(value)} ({path}); it must say every modelled rule")
-        # The row itself must be named, as the dataset names it: the customer's
-        # own words ("udang beku") cannot reveal a wrong mapping, the row name
-        # ("frozen prawns (udang beku)") can -- and a confirmation edited to
-        # point the same words at another row stops matching what was confirmed.
-        for i, sc in enumerate(self.t.side_constraints):
-            for j, m in enumerate(sc.mentions):
-                if m.entity.casefold() not in folded:
-                    self.add("RESTATEMENT_MISSING_ENTITY", "restatement",
-                             f"the restatement never names the row {m.entity!r} "
-                             f"(side_constraints[{i}].mentions[{j}]); name each row as <entity_index> "
-                             f"does, with the customer's words beside it if they differ")
-            if sc.group is not None and sc.group.value.casefold() not in folded:
-                self.add("RESTATEMENT_MISSING_ENTITY", "restatement",
-                         f"the restatement never names the group {sc.group.value!r} "
-                         f"(side_constraints[{i}].group)")
+        self.add_all(check_restatement(self.t.restatement, self.figures(), self.t.side_constraints))
 
 
 __all__ = [
@@ -916,10 +1028,26 @@ __all__ = [
     "TraceContext",
     "as_fraction",
     "canonical_text",
+    "check_coverage",
+    "check_duplicate_ids",
+    "check_figures_in_quotes",
+    "check_include_exclude",
+    "check_mentions",
+    "check_pattern_fields",
+    "check_prose_numbers",
+    "check_quote_fields",
+    "check_restatement",
+    "check_rule_quotes_inside",
+    "check_satisfiable",
     "check_trace",
     "numbers_in",
     "occurrences",
+    "rule_figures",
+    "rule_quotes",
+    "scope_bound",
     "split_sentences",
+    "suggest_name",
     "trace_status",
     "unit_mismatch",
+    "unsupported_numbers",
 ]

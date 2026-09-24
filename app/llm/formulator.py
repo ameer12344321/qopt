@@ -227,13 +227,14 @@ def _block_id(block: Any) -> Optional[str]:
     return getattr(block, "id", None)
 
 
-def _tool_result_turn(tool_use_id: str, issues: list[dict[str, str]]) -> dict[str, Any]:
+def _tool_result_turn(tool_use_id: str, issues: list[dict[str, str]],
+                      tool_name: str = TOOL_NAME, what: str = "formulation") -> dict[str, Any]:
     body = {
         "errors": issues,
         "instruction": (
-            "The formulation was rejected. Fix exactly the issues listed "
-            "(the path says where) and call emit_formulation again with the "
-            "complete corrected formulation."
+            f"The {what} was rejected. Fix exactly the issues listed "
+            f"(the path says where) and call {tool_name} again with the "
+            f"complete corrected {what}."
         ),
     }
     return {

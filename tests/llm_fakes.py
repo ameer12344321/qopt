@@ -54,8 +54,8 @@ def usage(inp: int = 1200, out: int = 300, cache_creation: Any = None, cache_rea
 
 
 def tool_use_response(tool_input: Any, *, tool_use_id: str = "toolu_01", stop_reason: str = "tool_use",
-                      **usage_kw: Any) -> SimpleNamespace:
-    block = SimpleNamespace(type="tool_use", id=tool_use_id, name=TOOL_NAME, input=tool_input)
+                      name: str = TOOL_NAME, **usage_kw: Any) -> SimpleNamespace:
+    block = SimpleNamespace(type="tool_use", id=tool_use_id, name=name, input=tool_input)
     return SimpleNamespace(
         id="msg_01",
         model="claude-opus-5",
@@ -128,20 +128,31 @@ class FakeBetaClient:
 class RoutingMessages:
     """``messages.create`` for a whole app: a formulation call (``tools`` in
     the kwargs) gets the next canned trace, anything else (the explainer)
-    gets plain text.  ``tool_calls`` counts only the formulation calls."""
+    gets plain text.  ``tool_calls`` counts every tool call.  ``by_tool``
+    answers a call to another tool (``emit_assist``, ...) from its own
+    source, named after the tool the call forces."""
 
-    def __init__(self, traces: Callable[[], Any], prose: str = "The plan is ready.") -> None:
+    def __init__(self, traces: Callable[[], Any], prose: str = "The plan is ready.",
+                 by_tool: Optional[dict[str, Callable[[], Any]]] = None) -> None:
         self._traces = traces
         self.prose = prose
+        self.by_tool = dict(by_tool or {})
         self.calls: list[dict[str, Any]] = []
 
     @property
     def tool_calls(self) -> list[dict[str, Any]]:
         return [c for c in self.calls if "tools" in c]
 
+    def calls_to(self, name: str) -> list[dict[str, Any]]:
+        return [c for c in self.tool_calls if c["tools"][0].get("name") == name]
+
     def create(self, **kwargs: Any) -> Any:
         self.calls.append(kwargs)
         if "tools" in kwargs:
+            name = str(kwargs["tools"][0].get("name"))
+            source = self.by_tool.get(name)
+            if source is not None:
+                return tool_use_response(source(), tool_use_id=f"toolu_{len(self.calls)}", name=name)
             return tool_use_response(self._traces(), tool_use_id=f"toolu_{len(self.calls)}")
         return text_response(self.prose)
 

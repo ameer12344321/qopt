@@ -194,7 +194,7 @@ def resolve_trace(
     resolved = ResolvedTrace(
         bundle={}, mapping_assumptions=list(mapping_assumptions), names=names
     )
-    side = _resolve_side_constraints(trace, names, rows, resolved)
+    side = _resolve_side_constraints(trace.side_constraints, names, rows, resolved)
     resolved.bundle = {
         "trace_bundle": BUNDLE_VERSION,
         "kind": kind,
@@ -206,9 +206,12 @@ def resolve_trace(
 
 
 def _resolve_side_constraints(
-    trace: TracedFormulation, names: list[str], rows: RowSource, resolved: ResolvedTrace
+    scs: list[Any], names: list[str], rows: RowSource, resolved: ResolvedTrace
 ) -> list[dict[str, Any]]:
-    scs = trace.side_constraints
+    """Resolve every side constraint to its rows (by exact name, and by group
+    column value), with its coefficients and a verdict on arithmetic that
+    always or never holds.  ``scs`` is any list of side constraints read by
+    attribute; ``group`` and ``value`` may be absent."""
     if not scs:
         return []
     n = len(names)
@@ -217,7 +220,7 @@ def _resolve_side_constraints(
         by_name.setdefault(name, []).append(i)
 
     needed = sorted(
-        {sc.group.column for sc in scs if sc.group is not None}
+        {sc.group.column for sc in scs if getattr(sc, "group", None) is not None}
         | {sc.coef_column for sc in scs if sc.coef_column}
     )
     column_values: dict[str, list[Any]] = {c: [] for c in needed}
@@ -253,16 +256,17 @@ def _resolve_side_constraints(
             resolved.row_of[mention.entity] = hits[0]
             if hits[0] not in scope:
                 scope.append(hits[0])
-        if sc.group is not None:
-            target = sc.group.value.strip()
-            matched = [r for r, v in enumerate(column_values[sc.group.column]) if cell_text(v) == target]
+        group = getattr(sc, "group", None)
+        if group is not None:
+            target = group.value.strip()
+            matched = [r for r, v in enumerate(column_values[group.column]) if cell_text(v) == target]
             if not matched:
                 issues.append({
                     "code": "GROUP_VALUE_UNKNOWN", "path": f"{p}.group.value",
-                    "message": f"no row holds {target!r} in column {sc.group.column!r}",
+                    "message": f"no row holds {target!r} in column {group.column!r}",
                 })
             scope.extend(r for r in matched if r not in scope)
-        if not sc.mentions and sc.group is None:
+        if not sc.mentions and group is None:
             scope = list(range(n))
 
         coefs: Optional[list[float]] = None
@@ -304,7 +308,7 @@ def _resolve_side_constraints(
             "coefs": coefs,
             "k": k,
             "rhs": rhs,
-            "value": sc.value.value if sc.value is not None else None,
+            "value": sc.value.value if getattr(sc, "value", None) is not None else None,
             "always_satisfied": always,
         })
     for r, on_id in forced_on.items():
@@ -578,12 +582,26 @@ def trace_scope_warnings(trace: TracedFormulation) -> list[str]:
     return out
 
 
+#: Public names for the assisted route (``app/llm/assist_lowering.py``),
+#: which resolves and lowers its rules with exactly this code.
+side_constraint_label = _label
+row_names = _row_names
+classify = _classify
+resolve_side_constraints = _resolve_side_constraints
+side_ir = _side_ir
+
+
 __all__ = [
     "BUNDLE_VERSION",
     "ResolvedTrace",
     "VAR_NAMES",
     "build_review",
+    "classify",
     "lower_bundle",
+    "resolve_side_constraints",
     "resolve_trace",
+    "row_names",
+    "side_constraint_label",
+    "side_ir",
     "trace_scope_warnings",
 ]

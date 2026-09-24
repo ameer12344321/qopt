@@ -242,18 +242,23 @@ class LlmClient:
         *,
         messages: Optional[list[dict[str, Any]]] = None,
         stage: str = "formulating",
+        timeout_s: Optional[float] = None,
     ) -> tuple[dict[str, Any], dict[str, int], Any]:
         """One forced strict-tool call.  Returns ``(tool_input, usage, raw)``.
 
         ``messages`` (a full role/content list) overrides ``user_content`` —
         the repair round passes the assistant ``tool_use`` turn plus the
-        ``tool_result`` turn that way.
+        ``tool_result`` turn that way.  ``timeout_s`` overrides the client's
+        timeout for this request only (the SDK's per-request ``timeout``); it
+        is sent only when given, so every other call's keywords are unchanged.
         """
         if messages is None:
             messages = [{"role": "user", "content": user_content}]
         kwargs = self._base_kwargs(system_blocks, messages, max_tokens)
         kwargs["tools"] = [tool]
         kwargs["tool_choice"] = {"type": "tool", "name": tool["name"]}
+        if timeout_s is not None:
+            kwargs["timeout"] = float(timeout_s)
         response = self._create(kwargs, stage)
         self._guard_refusal(response, stage)
         block = find_tool_use(response, tool["name"])
