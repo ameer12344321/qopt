@@ -64,6 +64,13 @@ hr{border:0;border-top:1px solid var(--border-soft);margin:12px 0}
 .check-list{margin:4px 0 0 18px;padding:0}
 .check-list li{margin:3px 0}
 .check-quote{font-style:italic}
+@media (max-width:600px){
+  .brand span{display:none}
+  #btn-drawer{display:none}
+}
+@media (max-width:400px){
+  .brand{font-size:0;gap:0}
+}
 
 /* layout */
 .layout{display:grid;grid-template-columns:232px minmax(0,1fr) 400px;min-height:calc(100vh - 56px)}
@@ -800,7 +807,7 @@ const S = {
   runs: [], pendingRun: null,                    // solver runs of this session, oldest first; the run awaiting its result
   llmPref: 'on', llmOn: false,                   // the header switch, and whether it is in effect (the server has a model)
   check: null, checkRef: null, checkRunning: false, checkError: null, checkGen: 0, checkTimer: null, checkStarted: 0,
-  solveAfterCheck: false, checkForRun: false, gateOpen: false,
+  solveAfterCheck: false, checkForRun: false, gateOpen: false, checkResuming: false,
   jobsCursor: null, jobsRows: [], usage: null,
   sessions: [], sessionId: null, sessionLoading: false, renamingId: null,
 };
@@ -2551,7 +2558,7 @@ function solveDecision(check, fp, acknowledged) {
   if (check.res.status === 'mismatch' && !acknowledged) return {action: 'gate'};
   return {action: 'submit', check: check.res.assist, acknowledge: check.res.status === 'mismatch'};
 }
-function stopCheck() { S.checkGen++; if (S.checkTimer) { clearTimeout(S.checkTimer); S.checkTimer = null; } S.checkRunning = false; S.solveAfterCheck = false; busy($('btn-pv-run'), false); }
+function stopCheck() { S.checkGen++; if (S.checkTimer) { clearTimeout(S.checkTimer); S.checkTimer = null; } S.checkRunning = false; S.checkResuming = false; S.solveAfterCheck = false; busy($('btn-pv-run'), false); }
 async function startCheck(thenSolve) {
   if (!preflight()) return;
   const req = dryRunRequest(); const fp = problemFingerprint(req);
@@ -2589,6 +2596,7 @@ function pollCheck(id, fp, gen, req, resent) {
       failures = 0;
       if (st.status === 'done') { onCheckDone(st.result, fp); return; }
       if (st.status === 'failed') { onCheckFailed(st.error || {detail: 'The check failed.'}); return; }
+      S.checkResuming = false;   // still running on the server: say so
       if (Date.now() - S.checkStarted > CHECK_MAX_MS) { onCheckFailed({error_code: 'CHECK_TIMEOUT', detail: 'The check took longer than ' + Math.round(CHECK_MAX_MS / 60000) + ' minutes.'}); return; }
       renderCheckStatus(); renderSolveGate();
     } catch (e) {
@@ -2615,12 +2623,12 @@ function resumeCheck() {
   const ref = S.checkRef;
   if (!S.llmOn || !S.key || !ref || !ref.id || S.check || S.checkRunning) return;
   stopCheck(); const gen = S.checkGen;
-  S.checkRunning = true; S.checkStarted = Date.parse(ref.startedAt) || Date.now();
+  S.checkRunning = true; S.checkResuming = true; S.checkStarted = Date.parse(ref.startedAt) || Date.now();
   renderCheckStatus();
   pollCheck(ref.id, ref.fp, gen, null, true);
 }
 function onCheckDone(res, fp) {
-  S.checkRunning = false; S.checkError = null; busy($('btn-pv-run'), false);
+  S.checkRunning = false; S.checkResuming = false; S.checkError = null; busy($('btn-pv-run'), false);
   S.check = {fp: fp, res: res};
   S.dry = res; S.dryFor = (res.formulation && res.formulation.kind) || (S.source === 'generic' ? 'generic' : S.tplId);
   renderPreview(res); renderPreviewHeader(); renderCheckStatus();
@@ -2630,12 +2638,13 @@ function onCheckDone(res, fp) {
   if (go) submitJob(); else renderSolveGate();
 }
 function onCheckFailed(err) {
-  S.checkRunning = false; S.solveAfterCheck = false; S.checkError = err || {}; busy($('btn-pv-run'), false);
+  S.checkRunning = false; S.checkResuming = false; S.solveAfterCheck = false; S.checkError = err || {}; busy($('btn-pv-run'), false);
   renderCheckStatus(); renderSolveGate();
 }
 function renderCheckStatus() {
   const el = $('pv-check-status'); if (!el) return;
   if (!S.llmOn) { clear(el); return; }
+  if (S.checkRunning && S.checkResuming) { setContent(el, h('div', {class: 'note info'}, 'Restoring the last check of this problem…')); return; }
   if (S.checkRunning) {
     const s = Math.max(0, Math.round((Date.now() - S.checkStarted) / 1000));
     setContent(el, h('div', {class: 'note info'}, h('b', null, 'Checking your text against your data… '), s + ' s. The language model reads both, then the server checks its reading; this can take a minute. You can keep working.'));
