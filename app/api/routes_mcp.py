@@ -166,7 +166,11 @@ TOOLS: list[dict[str, Any]] = [
             "restatement to confirm, a review, any open questions and the `trace`. Show the "
             "restatement to the person who asked; once they confirm it, pass the trace to "
             "qopt_submit_job as confirmed_trace to solve exactly that. Any other request "
-            "(a named template with data or data_ref) is previewed the same way."
+            "(a named template with data or data_ref) is previewed the same way; add "
+            "options.assist to have the language model check the text against that data "
+            "both ways and add the text's extra rules, then pass its `assist` to "
+            "qopt_submit_job as confirmed_assist (with acknowledge_mismatches once the "
+            "person has seen any mismatch)."
         ),
         "inputSchema": {
             "type": "object",
@@ -201,6 +205,14 @@ TOOLS: list[dict[str, Any]] = [
                 "confirmed_trace": {
                     **_OBJ,
                     "description": "the trace qopt_formulate returned for this table, unchanged",
+                },
+                "confirmed_assist": {
+                    **_OBJ,
+                    "description": "the check qopt_formulate returned with options.assist, unchanged",
+                },
+                "acknowledge_mismatches": {
+                    "type": "boolean",
+                    "description": "true only after the person saw the check's mismatches and chose to solve anyway",
                 },
             },
             "required": ["problem_text"],
@@ -418,6 +430,10 @@ def _tool_submit_job(args: dict[str, Any], tenant: dict[str, Any], settings: Set
     }
     if args.get("confirmed_trace") is not None:
         body["confirmed_trace"] = args["confirmed_trace"]
+    if args.get("confirmed_assist") is not None:
+        body["confirmed_assist"] = args["confirmed_assist"]
+    if args.get("acknowledge_mismatches") is not None:
+        body["acknowledge_mismatches"] = args["acknowledge_mismatches"]
     payload = _validated(schemas.JobSubmit, body)
     return submit_job(payload, request, tenant)
 

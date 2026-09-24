@@ -82,6 +82,8 @@ class FormulationOutcome:
     #: the traced route only: the ConfirmedTrace (JSON) and its review
     trace: Optional[dict[str, Any]] = None
     review: Optional[dict[str, Any]] = None
+    #: the assisted route only: the ConfirmedAssist (JSON); its review is ``review``
+    assist: Optional[dict[str, Any]] = None
 
     @property
     def kind(self) -> str:

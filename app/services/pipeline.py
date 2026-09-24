@@ -38,6 +38,8 @@ from app.errors import (
     ValidationApiError,
 )
 from app.ir.sense import ACCEPTED_PHRASING, model_sense, read_sense
+from app.llm.assist import ConfirmedAssist, parse_assist
+from app.llm.assist_lowering import lower_assist_bundle
 from app.llm.explainer import explain
 from app.llm.formulator import (
     FormulationOutcome,
@@ -294,6 +296,22 @@ def _route_formulation(ctx: _Ctx) -> FormulationOutcome:
         ctx.log("formulation_route", route="traced")
         return _formulate_confirmed(ctx, confirmed, data)
 
+    # (0b) the customer's own template and data, checked against their words by
+    # the language model and confirmed through POST /v1/formulate: the model
+    # was built at submit time (routes_jobs.submit_job); no LLM
+    confirmed_assist = req.get("confirmed_assist")
+    if confirmed_assist is not None:
+        # only on the server's own marker: the submit route set it after
+        # re-checking the confirmation against the data and building the model
+        if ctx.intake.get("mode") != "assist":
+            raise ValidationApiError(
+                "a confirmed check is solved only from the model the server built when it was "
+                "confirmed; submit it again with the same problem_text and data",
+                stage=STAGE_FORMULATING,
+            )
+        ctx.log("formulation_route", route="assist")
+        return _formulate_assisted(ctx, confirmed_assist, data)
+
     # (a) fast path: named template + data -> zero LLM tokens
     if problem_type in TEMPLATE_IDS:
         _disclose_text_scope(ctx, "template")
@@ -344,6 +362,27 @@ def _formulate_confirmed(ctx: _Ctx, confirmed: Any, bundle: Any) -> FormulationO
         warnings=trace_scope_warnings(trace),
         trace=trace.model_dump(mode="json"),
         review=ctx.request.get("trace_review"),
+    )
+
+
+def _formulate_assisted(ctx: _Ctx, confirmed: Any, bundle: Any) -> FormulationOutcome:
+    """Lower the bundle the submit route built for a confirmed check: the
+    data's model plus the rules the check added, exactly as the customer was
+    shown it.  The confirmation was re-checked against the text and the data
+    at submit time."""
+    check = parse_assist(confirmed, ConfirmedAssist)
+    formulation, ir = lower_assist_bundle(bundle, prompt_version=check.prompt_version)
+    added = bool(bundle.get("side_constraints"))
+    ctx.skip_witness = added
+    return FormulationOutcome(
+        formulation=formulation,
+        ir=ir,
+        source="llm" if added else "template",
+        prompt_version=check.prompt_version if added else None,
+        assumptions=list(ir.assumptions),
+        warnings=list(ctx.request.get("assist_warnings") or []),
+        review=ctx.request.get("assist_review"),
+        assist=check.model_dump(mode="json"),
     )
 
 
@@ -712,6 +751,12 @@ def _assemble_result(ctx: _Ctx) -> dict[str, Any]:
     if trace is not None:
         # what the customer confirmed, and the review they confirmed it against
         formulation["trace"] = trace
+        formulation["review"] = getattr(ctx.outcome, "review", None)
+    assist = getattr(ctx.outcome, "assist", None)
+    if assist is not None:
+        # the check the customer confirmed, and its review (with the
+        # acknowledgement of any mismatch)
+        formulation["assist"] = assist
         formulation["review"] = getattr(ctx.outcome, "review", None)
     return {
         "job_id": ctx.job_id,

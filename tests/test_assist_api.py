@@ -177,3 +177,139 @@ def test_a_custom_model_can_be_checked(assisted):
                              "data": GENERIC, "options": {"assist": True}})
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "mismatch" and r.json()["review"]["data_vs_text"][0]["value"]["rhs"] == 5.0
+
+
+# ---------------------------------------------------------------------------
+# confirming: solve exactly what was shown, with no model call
+# ---------------------------------------------------------------------------
+
+from app.store import jobs as jobs_repo  # noqa: E402
+from tests.conftest import wait_for_job  # noqa: E402
+
+
+def submit(stack, payload: dict[str, Any], check: dict[str, Any], **extra: Any):
+    job = {k: v for k, v in payload.items() if k != "options"}
+    job["confirmed_assist"] = check
+    job["options"] = {"seed": 7, "llm": "auto"}
+    job.update(extra)
+    return stack.client.post("/v1/jobs", json=job, headers=h(stack))
+
+
+def run(stack, payload: dict[str, Any], check: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    r = submit(stack, payload, check, **extra)
+    assert r.status_code == 202, r.text
+    status = wait_for_job(stack.client, stack.key, r.json()["job_id"])
+    assert status["status"] == "succeeded", status
+    return stack.client.get(f"/v1/jobs/{r.json()['job_id']}/result", headers=h(stack)).json()
+
+
+def test_a_confirmed_check_solves_the_model_it_showed_with_no_model_call(assisted):
+    payload = body()
+    preview = formulate(assisted, payload).json()
+    calls = assist_calls(assisted)
+    result = run(assisted, payload, preview["assist"], acknowledge_mismatches=True)
+    assert assist_calls(assisted) == calls  # confirming is not checking
+    f = result["formulation"]
+    assert [c["label"] for c in f["ir"]["constraints"]] == [c["label"] for c in preview["ir"]["constraints"]]
+    assert f["source"] == "llm" and f["prompt_version"] == "ASSIST_V1"
+    assert f["assist"] == preview["assist"] and f["review"]["acknowledged"] is True
+    assert TEXT_SCOPE_WARNING not in result["warnings"]
+    assert any("acknowledged before solving" in w for w in result["warnings"])
+    picked = result["solution"]["domain"]["selected"]
+    assert picked and "Frozen durian" not in picked and len(picked) <= 3  # both added rules hold
+    assert result["solution"]["feasible"] is True and result["solution"]["domain"]["within_capacity"] is True
+
+
+def test_mismatches_must_be_acknowledged(assisted):
+    payload = body()
+    preview = formulate(assisted, payload).json()
+    r = submit(assisted, payload, preview["assist"])
+    assert r.status_code == 422 and r.json()["error_code"] == "MISMATCH_NOT_ACKNOWLEDGED"
+    kinds = sorted(m["kind"] for m in r.json()["mismatches"])
+    assert kinds == ["data_finding", "question", "requirement"]
+
+
+def test_a_ready_check_needs_no_acknowledgement_and_says_none_was_given(assisted):
+    assisted.answers = [ready_answer()]
+    payload = body(READY_TEXT)
+    preview = formulate(assisted, payload).json()
+    assert preview["status"] == "ready"
+    result = run(assisted, payload, preview["assist"])
+    assert "acknowledged" not in result["formulation"]["review"] or result["formulation"]["review"]["acknowledged"] is False
+    assert not any("acknowledged before solving" in w for w in result["warnings"])
+
+
+def test_a_confirmation_that_changed_is_refused(assisted):
+    payload = body()
+    check = formulate(assisted, payload).json()["assist"]
+
+    def refused(edited: dict[str, Any], pl: dict[str, Any] | None = None) -> set[str]:
+        r = submit(assisted, pl or payload, edited, acknowledge_mismatches=True)
+        assert r.status_code == 422, r.text
+        assert r.json()["error_code"] == "FORMULATION_INVALID", r.json()
+        return {e["code"] for e in r.json()["errors"]}
+
+    edited = copy.deepcopy(check)
+    edited["side_constraints"][1]["k"]["value"] = 5
+    assert "NUMBER_NOT_IN_QUOTE" in refused(edited)
+    edited = copy.deepcopy(check)
+    edited["side_constraints"][0]["mentions"][0]["entity"] = "Textiles"
+    assert refused(edited) & {"RESTATEMENT_MISSING_ENTITY", "ENTITY_UNKNOWN"}
+    edited = copy.deepcopy(check)
+    edited["data_findings"] = []
+    assert "CONFLICT_WITHOUT_FINDING" in refused(edited)
+    edited = copy.deepcopy(check)
+    edited["prompt_version"] = "ASSIST_V0"
+    assert refused(edited) == {"ASSIST_VERSION"}
+    changed_data = body()
+    changed_data["data"]["capacity"] = 101
+    assert refused(check, changed_data) == {"ASSIST_DATA_CHANGED"}
+    assert refused(check, body(EXAMPLE_TEXT + " Also load quickly.")) == {"ASSIST_TEXT_CHANGED"}
+    r = submit(assisted, body(problem_type="generic"), check, acknowledge_mismatches=True)
+    assert r.status_code == 422  # another kind: the schema's data check or ASSIST_KIND refuses it
+
+
+def test_the_request_shape_rules(assisted):
+    payload = body()
+    check = formulate(assisted, payload).json()["assist"]
+    r = submit(assisted, body(problem_type="auto"), check)
+    assert r.status_code == 422 and r.json()["error_code"] == "VALIDATION_ERROR"
+    plain = {k: v for k, v in payload.items() if k != "options"}
+    r = assisted.client.post("/v1/jobs", json={**plain, "acknowledge_mismatches": True}, headers=h(assisted))
+    assert r.status_code == 422 and r.json()["error_code"] == "VALIDATION_ERROR"
+
+
+def test_the_pipeline_solves_a_confirmation_only_on_the_servers_marker(assisted):
+    payload = body()
+    check = formulate(assisted, payload).json()["assist"]
+    job = jobs_repo.insert_job(
+        assisted.tenant_id, "knapsack",
+        request={"problem_text": EXAMPLE_TEXT, "problem_type": "knapsack", "data": payload["data"],
+                 "options": {}, "confirmed_assist": check, "acknowledge_mismatches": True},
+        db_path=assisted.settings.db_path,
+    )
+    status = wait_for_job(assisted.client, assisted.key, job["id"])
+    assert status["status"] == "failed" and status["error"]["error_code"] == "VALIDATION_ERROR"
+
+
+def test_confirming_needs_no_key(assisted, client, tenants):
+    """A check made where a key exists solves on a server with none."""
+    payload = body()
+    check = formulate(assisted, payload).json()["assist"]
+    job = {k: v for k, v in payload.items() if k != "options"}
+    r = client.post("/v1/jobs", json={**job, "confirmed_assist": check, "acknowledge_mismatches": True},
+                    headers={"X-API-Key": tenants["a"]["api_key"]})
+    assert r.status_code == 202, r.text
+    status = wait_for_job(client, tenants["a"]["api_key"], r.json()["job_id"])
+    assert status["status"] == "succeeded", status
+
+
+def test_mcp_passes_a_confirmed_check_through(assisted):
+    payload = body()
+    check = formulate(assisted, payload).json()["assist"]
+    args = {k: v for k, v in payload.items() if k != "options"}
+    args.update(confirmed_assist=check, acknowledge_mismatches=True)
+    r = assisted.client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                            "params": {"name": "qopt_submit_job", "arguments": args}},
+                             headers=h(assisted))
+    assert r.status_code == 200 and not r.json()["result"].get("isError"), r.text

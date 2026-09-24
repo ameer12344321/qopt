@@ -19,6 +19,7 @@ from app.errors import (
 )
 from app.ir.sense import read_sense
 from app.observability import log_event
+from app.services import assist as assist_service
 from app.services import intake, traced
 from app.services.pipeline import PIPELINE_STAGES, STATUS_STAGES
 from app.store import datasets as datasets_repo
@@ -116,7 +117,52 @@ def submit_job(
             "formulated against; this dataset is a JSON object, not a table",
             details={"field": "confirmed_trace"},
         )
-    if table_ref:
+    if payload.confirmed_assist is not None:
+        # The customer's own template and data, read against their words by the
+        # language model and confirmed: re-checked here against exactly the data
+        # that will be solved (no model call), then built and written to disk.
+        # The pipeline takes this route only on the marker set below.
+        data = payload.data
+        assumptions: list[str] = []
+        provenance: dict[str, Any] = {}
+        data_source: dict[str, Any] = {"source": "inline"}
+        if payload.data_ref is not None:
+            data, assumptions, provenance = intake.build_from_ref(
+                payload.data_ref, tenant_id, payload.problem_type, settings
+            )
+            if payload.problem_type != "generic":
+                intake.validate_data_object(payload.problem_type, data, settings)
+            data_source = {"source": "dataset", "dataset_id": payload.data_ref.dataset_id}
+        else:
+            _validate_structured_data(payload, settings)
+        _check_objective_at_submit(payload)
+        confirmed_assist = assist_service.confirm_assist(
+            payload.problem_text, payload.problem_type, data, payload.confirmed_assist, settings,
+            acknowledge_mismatches=payload.acknowledge_mismatches, data_source=data_source,
+        )
+        prompt_version = confirmed_assist.outcome.prompt_version
+        data_bytes = intake.check_materialized_size(confirmed_assist.bundle, settings)
+        materialized, written = datasets_repo.write_materialized(
+            settings.materialized_dir, job_id, confirmed_assist.bundle
+        )
+        body.pop("data", None)
+        body["data_file"] = materialized
+        body["intake"] = {
+            **provenance,
+            "mode": "assist",
+            "assumptions": assumptions,
+            "data_bytes": data_bytes,
+            "materialized_bytes": written,
+        }
+        body["assist_review"] = confirmed_assist.review
+        body["assist_warnings"] = list(confirmed_assist.outcome.warnings)
+        log_event(
+            "job_assist_confirmed", tenant_id=tenant_id, job_id=job_id, kind=payload.problem_type,
+            n_rules=len(confirmed_assist.bundle.get("side_constraints") or []),
+            n_mismatches=confirmed_assist.n_mismatches,
+            acknowledged=bool(payload.acknowledge_mismatches),
+        )
+    elif table_ref:
         # A table becomes a model only through the formulation engine, and only
         # once the customer has confirmed what the engine made of their words.
         if payload.confirmed_trace is None:

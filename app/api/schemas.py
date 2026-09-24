@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.config import Settings, get_settings
 from app.ir.sense import ACCEPTED_PHRASING, read_sense
+from app.llm.assist import ConfirmedAssist
 from app.llm.trace import ConfirmedTrace
 from app.solvers.select import SOLVER_CHOICES
 from app.templates.registry import (
@@ -292,6 +293,42 @@ def _check_confirmed_trace(
         raise ValueError(f"confirmed_trace must serialize to at most {_fmt_bytes(MAX_TRACE_BYTES)}")
 
 
+CONFIRMED_ASSIST_DESCRIPTION = (
+    "The check POST /v1/formulate returned with options.assist (its `assist`), sent back "
+    "unchanged. Only with the named template (or 'generic') and the same data or data_ref "
+    "it was made against. It is re-checked against the same problem_text and data before "
+    "anything is solved: a changed text or dataset, another template or another prompt "
+    "version is refused. The job solves the model it describes: the data's model plus the "
+    "rules it added."
+)
+
+ACKNOWLEDGE_DESCRIPTION = (
+    "Set true only after the person who asked has seen the check's mismatches (its review's "
+    "text_vs_data, data_vs_text, not_added and questions) and chosen to solve anyway. "
+    "Without it a check with mismatches is refused (MISMATCH_NOT_ACKNOWLEDGED). The result "
+    "records it."
+)
+
+
+def _check_confirmed_assist(
+    check: Optional[ConfirmedAssist], problem_type: str, confirmed_trace: Any, acknowledge: bool
+) -> None:
+    if check is None:
+        if acknowledge:
+            raise ValueError("acknowledge_mismatches goes with a confirmed_assist, and none was sent")
+        return
+    if problem_type == "auto":
+        raise ValueError(
+            "confirmed_assist is only accepted with the template it was made for (problem_type) "
+            "or 'generic', never 'auto'"
+        )
+    if confirmed_trace is not None:
+        raise ValueError("send confirmed_trace or confirmed_assist, not both")
+    raw = json.dumps(check.model_dump(mode="json"), separators=(",", ":"))
+    if len(raw.encode("utf-8")) > MAX_TRACE_BYTES:
+        raise ValueError(f"confirmed_assist must serialize to at most {_fmt_bytes(MAX_TRACE_BYTES)}")
+
+
 class JobSubmit(_Closed):
     problem_text: str = Field(
         ..., max_length=MAX_PROBLEM_TEXT_CHARS, description=TEXT_FIELD_DESCRIPTION
@@ -303,6 +340,10 @@ class JobSubmit(_Closed):
     confirmed_trace: Optional[ConfirmedTrace] = Field(
         default=None, description=CONFIRMED_TRACE_DESCRIPTION
     )
+    confirmed_assist: Optional[ConfirmedAssist] = Field(
+        default=None, description=CONFIRMED_ASSIST_DESCRIPTION
+    )
+    acknowledge_mismatches: bool = Field(default=False, description=ACKNOWLEDGE_DESCRIPTION)
 
     _fill = model_validator(mode="before")(staticmethod(_fill_data_slot))
 
@@ -317,6 +358,8 @@ class JobSubmit(_Closed):
             _check_text(self.problem_text)
         if self.confirmed_trace is not None:
             _check_confirmed_trace(self.confirmed_trace, self.problem_type, self.data, self.data_ref)
+        _check_confirmed_assist(self.confirmed_assist, self.problem_type, self.confirmed_trace,
+                                self.acknowledge_mismatches)
         return self
 
 
