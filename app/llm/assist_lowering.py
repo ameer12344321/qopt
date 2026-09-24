@@ -1,0 +1,350 @@
+"""Lowering an assisted check into the IR, and what the customer is shown.
+
+The rules a check adds are resolved and lowered by the formulator's own code
+(``app/llm/trace_lowering.py``: ``resolve_side_constraints``, ``side_ir``):
+a mention resolves to exactly one row by its exact name, arithmetic that can
+never hold is refused, and each rule becomes an ordinary IR constraint over
+the template's own variables, labelled ``C<n>_<pattern>``.  The compiler
+turns it into a penalty with a proven weight like every other constraint;
+nothing here sets a weight.
+
+* ``resolve_assist`` -- the rules against the data: resolved entries (plain
+  JSON, what a confirmed job is materialised with), notes, and issues in the
+  checks' ``[{code, path, message}]`` shape so the repair round can fix them.
+* ``lower_assist_bundle`` -- the materialised bundle -> the typed formulation
+  and the validated IR: the template's model (or the customer's own generic
+  model) plus the rules.  Deterministic, so a job solves exactly the model
+  the customer was shown.
+* ``build_assist_review`` / ``assist_scope_warnings`` -- the review the
+  console renders and the result's warnings.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Optional
+
+from app.errors import DatasetInvalidError, FormulationInvalidError
+from app.ir.model import IR, Provenance
+from app.ir.validate import validate_ir
+from app.llm.assist import AssistCheck, mismatches
+from app.llm.assist_brief import SCALAR_FIELDS, AssistContext, resolve_pointer, template_sense
+from app.llm.formulator import parse_formulation
+from app.llm.trace import PATTERN_MEANINGS
+from app.llm.trace_lowering import (
+    VAR_NAMES,
+    ResolvedTrace,
+    resolve_side_constraints,
+    side_ir,
+)
+from app.templates.registry import TEMPLATE_IDS, get_template
+
+ASSIST_BUNDLE_VERSION = 1
+
+Issue = dict[str, str]
+
+
+# ---------------------------------------------------------------------------
+# rules against the data
+# ---------------------------------------------------------------------------
+
+
+def _var_fn(kind: str, variable_names: list[str]) -> Any:
+    if kind == "generic":
+        return lambda i: variable_names[i]
+    return VAR_NAMES[kind]
+
+
+def resolve_assist(ctx: AssistContext, check: AssistCheck) -> tuple[list[dict[str, Any]], list[str], list[Issue]]:
+    """``(entries, notes, issues)``: every rule resolved to its rows, with
+    arithmetic the data can never satisfy reported as issues."""
+    scs = list(check.side_constraints)
+    if not scs:
+        return [], [], []
+    names = list(ctx.names)
+    attrs = ctx.attribute_values
+
+    def rows() -> Any:
+        return ({a: attrs[a][i] for a in attrs} for i in range(len(names)))
+
+    resolved = ResolvedTrace(bundle={}, names=names)
+    issues: list[Issue] = []
+    try:
+        entries = resolve_side_constraints(scs, names, rows, resolved)
+    except FormulationInvalidError as exc:
+        return [], list(resolved.notes), list(exc.errors or [])
+    except DatasetInvalidError as exc:  # pragma: no cover - template attributes are always numbers
+        return [], list(resolved.notes), [{"code": "COLUMN_NOT_NUMERIC", "path": "side_constraints",
+                                           "message": str(exc.detail)}]
+    issues.extend(_infeasible_with_data(ctx, entries))
+    if ctx.kind == "generic":
+        # final labels now, so the review shows the label the IR will carry
+        entries = _unique_labels(entries, {str(c.get("label")) for c in ctx.data.get("constraints") or []})
+    return entries, list(resolved.notes), issues
+
+
+def _infeasible_with_data(ctx: AssistContext, entries: list[dict[str, Any]]) -> list[Issue]:
+    """Rules that, together with the template's own limit, leave no answer."""
+    issues: list[Issue] = []
+    n = len(ctx.names)
+    forced_on = sorted({r for e in entries if e["pattern"] == "include" for r in e["rows"]})
+    forced_off = sorted({r for e in entries if e["pattern"] == "exclude" for r in e["rows"]})
+    if ctx.kind == "knapsack":
+        capacity = float(ctx.data["capacity"])
+        weights = ctx.attribute_values["weight"]
+        total = sum(weights[r] for r in forced_on)
+        if total > capacity:
+            issues.append({
+                "code": "INFEASIBLE_WITH_DATA", "path": "side_constraints",
+                "message": (f"the items the rules require ({', '.join(repr(ctx.names[r]) for r in forced_on)}) "
+                            f"weigh {total:g} together, more than the data's capacity {capacity:g}; no answer "
+                            "can satisfy both, so mark the rule conflicts_with_data with a finding"),
+            })
+    if ctx.kind == "portfolio":
+        k = int(ctx.data["budget_k"])
+        if len(forced_on) > k:
+            issues.append({"code": "INFEASIBLE_WITH_DATA", "path": "side_constraints",
+                           "message": f"the rules require {len(forced_on)} assets, but the data holds exactly "
+                                      f"budget_k = {k}; mark the rule conflicts_with_data with a finding"})
+        if n - len(forced_off) < k:
+            issues.append({"code": "INFEASIBLE_WITH_DATA", "path": "side_constraints",
+                           "message": f"the rules exclude {len(forced_off)} of {n} assets, leaving fewer than "
+                                      f"budget_k = {k}; mark the rule conflicts_with_data with a finding"})
+        for e in entries:
+            if len(e["rows"]) != n or e["k"] is None:
+                continue
+            kk = int(e["k"])
+            bad = ((e["pattern"] == "at_least_k" and kk > k) or (e["pattern"] == "at_most_k" and kk < k)
+                   or (e["pattern"] == "exactly_k" and kk != k))
+            if bad:
+                issues.append({"code": "INFEASIBLE_WITH_DATA", "path": "side_constraints",
+                               "message": f"{e['id']} ({e['pattern']}, k = {kk}) over every asset cannot hold "
+                                          f"while the data holds exactly budget_k = {k}; the text and the data "
+                                          "disagree: mark it conflicts_with_data with a finding"})
+    return issues
+
+
+# ---------------------------------------------------------------------------
+# bundle -> IR
+# ---------------------------------------------------------------------------
+
+
+def build_assist_bundle(ctx: AssistContext, entries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Plain JSON: what a confirmed job is materialised with."""
+    return {
+        "assist_bundle": ASSIST_BUNDLE_VERSION,
+        "kind": ctx.kind,
+        "data": ctx.data,
+        "data_sha256": ctx.data_sha256,
+        "side_constraints": list(entries),
+    }
+
+
+def _unique_labels(entries: list[dict[str, Any]], taken: set[str]) -> list[dict[str, Any]]:
+    """A rule's label never collides with a constraint the model already
+    has (a custom model may use any label); the suffix is deterministic."""
+    out = []
+    for e in entries:
+        label = str(e["label"])
+        candidate = label
+        n = 2
+        while candidate in taken:
+            candidate = f"{label}_added" if n == 2 else f"{label}_added{n}"
+            n += 1
+        taken.add(candidate)
+        out.append({**e, "label": candidate} if candidate != label else e)
+    return out
+
+
+def lower_assist_bundle(bundle: dict[str, Any], *, prompt_version: str) -> tuple[Any, IR]:
+    """``(typed formulation, validated IR)``: the chosen model plus the rules."""
+    kind = str(bundle.get("kind"))
+    if bundle.get("assist_bundle") != ASSIST_BUNDLE_VERSION:
+        raise FormulationInvalidError(
+            "the built model does not belong to this check; run the check again",
+            stage="formulating",
+            errors=[{"code": "ASSIST_BUNDLE", "path": "(root)", "message": "bundle version does not match"}],
+        )
+    data = bundle["data"]
+    entries = list(bundle.get("side_constraints") or [])
+    added = bool(entries)
+    provenance = (Provenance(source="llm", prompt_version=prompt_version) if added
+                  else Provenance(source="template", prompt_version=None))
+    if kind in TEMPLATE_IDS:
+        formulation = parse_formulation({"kind": kind, "data": data, "assumptions": []})
+        ir = get_template(kind).build_ir(formulation.data)
+        var = VAR_NAMES.get(kind)
+    else:
+        body = dict(data)
+        body.setdefault("kind", "generic")
+        formulation = parse_formulation(body)
+        ir = formulation.to_ir(provenance.source, provenance.prompt_version)
+        var = _var_fn("generic", [v.name for v in formulation.variables])
+    if entries:
+        if var is None:  # pragma: no cover - the checks refuse rules on these kinds
+            raise FormulationInvalidError(
+                f"rules cannot be added to a {kind} model", stage="formulating",
+                errors=[{"code": "PATTERN_NOT_SUPPORTED", "path": "side_constraints",
+                         "message": f"{kind} takes no added rules"}],
+            )
+        entries = _unique_labels(entries, {c.label for c in ir.constraints})
+        constraints, _bonus = side_ir(entries, var, template_sense(kind, data))
+        ir = ir.model_copy(update={"constraints": list(ir.constraints) + constraints})
+    ir = ir.model_copy(update={"provenance": provenance})
+    return formulation, validate_ir(ir)
+
+
+# ---------------------------------------------------------------------------
+# what the customer is shown
+# ---------------------------------------------------------------------------
+
+
+def _requirement_quotes(check: AssistCheck) -> dict[str, str]:
+    return {r.id: r.quote for r in check.requirements}
+
+
+def build_assist_review(
+    ctx: AssistContext,
+    check: AssistCheck,
+    *,
+    prompt_version: str,
+    status: str,
+    entries: Optional[list[dict[str, Any]]] = None,
+    notes: Optional[list[str]] = None,
+    data_source: Optional[dict[str, Any]] = None,
+    acknowledged: Optional[bool] = None,
+) -> dict[str, Any]:
+    """The deterministic summary the customer reads before solving: what the
+    model already does, the rules added and the rows each covers, every
+    disagreement between the text and the data (both ways, with the data's
+    value as the server reads it), what is not added and why, and the
+    questions."""
+    quotes = _requirement_quotes(check)
+    var = _var_fn(ctx.kind, ctx.variable_names) if (ctx.kind in VAR_NAMES or ctx.kind == "generic") else None
+    names = ctx.names
+    added = []
+    for e in entries or []:
+        rows = list(e["rows"])
+        added.append({
+            "id": e["id"],
+            "requirement_id": e["requirement_id"],
+            "quote": quotes.get(e["requirement_id"]),
+            "pattern": e["pattern"],
+            "meaning": PATTERN_MEANINGS[e["pattern"]],
+            "ir_label": e["label"],
+            "n_rows": len(rows),
+            "rows": [names[r] for r in rows[:25]],
+            "k": e.get("k"),
+            "rhs": e.get("rhs"),
+            "coef_column": next((sc.coef_column for sc in check.side_constraints if sc.id == e["id"]), None),
+            "always_satisfied": bool(e["always_satisfied"]),
+        })
+    entity_mappings = []
+    for sc in check.side_constraints:
+        for m in sc.mentions:
+            hits = ctx.rows_by_name.get(m.entity) or []
+            row = hits[0] if len(hits) == 1 else None
+            entity_mappings.append({
+                "constraint_id": sc.id,
+                "quote": m.quote,
+                "entity": m.entity,
+                "variable": None if (row is None or var is None) else var(row),
+                "translated": m.quote.strip().casefold() != m.entity.strip().casefold(),
+            })
+    by_requirement: dict[str, list[dict[str, Any]]] = {}
+    data_vs_text = []
+    for f in check.data_findings:
+        value = resolve_pointer(ctx, f.data.field, f.data.entity)
+        item = {
+            "id": f.id,
+            "issue": f.issue,
+            "field": f.data.field,
+            "entity": f.data.entity,
+            "value": value,
+            "requirement_id": f.requirement_id,
+            "note": f.note,
+        }
+        data_vs_text.append(item)
+        if f.requirement_id:
+            by_requirement.setdefault(f.requirement_id, []).append(
+                {"field": f.data.field, "entity": f.data.entity, "value": value}
+            )
+    in_model, text_vs_data, not_added, background = [], [], [], []
+    for r in check.requirements:
+        if r.status == "in_model":
+            in_model.append({"requirement_id": r.id, "kind": r.kind, "quote": r.quote,
+                             "model_refs": list(r.model_refs)})
+        elif r.status in ("conflicts_with_data", "missing_from_data", "needs_answer"):
+            text_vs_data.append({"requirement_id": r.id, "kind": r.kind, "status": r.status,
+                                 "quote": r.quote, "reason": r.reason, "data": by_requirement.get(r.id, [])})
+        elif r.status == "not_added":
+            target = background if r.kind == "context" else not_added
+            target.append({"requirement_id": r.id, "kind": r.kind, "quote": r.quote, "reason": r.reason})
+    review: dict[str, Any] = {
+        "prompt_version": prompt_version,
+        "kind": ctx.kind,
+        "status": status,
+        "data": {"sha256": ctx.data_sha256, **(data_source or {})},
+        "added": added,
+        "entity_mappings": entity_mappings,
+        "in_model": in_model,
+        "text_vs_data": text_vs_data,
+        "data_vs_text": data_vs_text,
+        "not_added": not_added,
+        "background": background,
+        "questions": [q.model_dump(mode="json") for q in check.questions],
+        "restatement": check.restatement,
+        "notes": list(notes or []),
+        "mismatch_count": len(mismatches(check)),
+    }
+    if acknowledged is not None:
+        review["acknowledged"] = bool(acknowledged)
+    return review
+
+
+def _value_text(value: Any) -> str:
+    if isinstance(value, float) and value.is_integer():
+        return str(value)
+    if isinstance(value, (int, float, str)):
+        return str(value)
+    return re.sub(r"\s+", " ", str(value))[:120]
+
+
+def assist_scope_warnings(check: AssistCheck, ctx: AssistContext) -> list[str]:
+    """One warning per thing the customer was shown before solving: every
+    disagreement between the text and the data, every requirement not in the
+    model, every question.  The assisted route's successor of
+    TEXT_SCOPE_WARNING (background is left to the review)."""
+    out: list[str] = []
+    for r in check.requirements:
+        why = (r.reason or "").strip().rstrip(".")
+        if r.status == "conflicts_with_data":
+            out.append(f"the text and the data disagree ({r.kind} requirement {r.id}): \"{r.quote}\" - "
+                       f"{why or 'the data holds something else'}; the model uses the data")
+        elif r.status == "missing_from_data":
+            out.append(f"not in the data ({r.kind} requirement {r.id}): \"{r.quote}\" - {why or 'the data has no such thing'}")
+        elif r.status == "needs_answer":
+            out.append(f"waiting for an answer ({r.kind} requirement {r.id}): \"{r.quote}\" - "
+                       f"{why or 'the meaning is unclear'}; not in the model")
+        elif r.status == "not_added" and r.kind != "context":
+            out.append(f"not in the model ({r.kind} requirement {r.id}): \"{r.quote}\" - {why or 'not added'}")
+    for f in check.data_findings:
+        if f.issue != "not_in_text":
+            continue
+        where = f.data.field + (f" of {f.data.entity!r}" if f.data.entity else "")
+        value = resolve_pointer(ctx, f.data.field, f.data.entity)
+        shown = f" = {_value_text(value)}" if f.data.field in SCALAR_FIELDS[ctx.kind] else ""
+        out.append(f"the data sets {where}{shown}, which the text does not state: {f.note}")
+    for q in check.questions:
+        out.append(f"open question {q.id} for {q.requirement_id}: {q.question}")
+    return out
+
+
+__all__ = [
+    "ASSIST_BUNDLE_VERSION",
+    "assist_scope_warnings",
+    "build_assist_bundle",
+    "build_assist_review",
+    "lower_assist_bundle",
+    "resolve_assist",
+]

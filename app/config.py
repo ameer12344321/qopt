@@ -54,6 +54,14 @@ class Settings(BaseSettings):
     llm_max_tokens_explain: int = 1500
     llm_timeout_s: float = 90.0
     llm_fallbacks: bool = True
+    # The assisted check (options.assist, ASSIST_V1): its own per-request
+    # timeout, because the console runs it in the background
+    # (POST /v1/formulations) where no proxy cuts the request at 60 s.
+    assist_timeout_s: float = 180.0
+    # POST /v1/formulations: background dry runs, held in this process's
+    # memory for formulation_ttl_s after they finish.
+    formulation_workers: int = 2
+    formulation_ttl_s: int = 3600
 
     # Storage
     db_path: str = "./qopt.db"
