@@ -587,7 +587,18 @@ To be said plainly, because these are the sentences that get people in trouble:
     much, on every result where a reference ran.
 13. **We do not claim the LLM formulation route is validated.** It exists — an uploaded table, a model
     key, a traced formulation the customer confirms — but its QA suite (`qa/formulation_suite`) has
-    not been run, and the dashboard never uses it (every request it sends is `llm: "offline"`).
+    not been run, and the dashboard never uses it. **Nor do we claim the language model's check
+    (`options.assist`, ASSIST_V1) is validated.** The dashboard does use it, when its switch is on: the
+    model reads the customer's sentence against their data and adds rules to the model they
+    confirm. Code checks every reading before it is shown (quotes, row names, figures, every data
+    fact accounted for, and that a field said to carry a rule can carry it) and the compiler proves
+    each added rule's penalty, but whether the model read the sentence the way the customer meant it
+    is judged only by the customer, on the review, which states in the server's own words what the
+    model optimises and what carries each sentence. Some mislabels no code can catch: a rule filed
+    as background, a rule about no row in particular said to be carried by a whole-model limit, a
+    slot rule whose opposite reading the data happens to hold. It has had an honesty audit
+    (`docs/audits/honesty_audit_assist_v1.md`: seven findings, each fixed and pinned by a test), a
+    handful of live runs and no QA suite.
 
 ## What we do claim, and can show
 

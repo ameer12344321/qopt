@@ -189,6 +189,12 @@ QOPT/
 │   │   ├── trace.py                # TracedFormulation / ConfirmedTrace models = the `emit_formulation` tool schema; per-kind binding specs (MAPPING_SPECS + GENERIC_SPEC), the eleven side-constraint patterns, PATTERN_SUPPORT, PATTERN_MEANINGS
 │   │   ├── trace_checks.py         # check_trace: a trace against the text and the whole table (quotes, entities, numbers, coverage, columns, direction, patterns, references, restatement, units) → [{code, path, message}]
 │   │   ├── trace_lowering.py       # Checked trace → bundle (bindings through build_data, side constraints resolved to rows) → template IR + appended side constraints, or the generic row-selection IR; the deterministic review
+│   │   ├── assist.py               # The assisted check (ASSIST_V1): AssistCheck / ConfirmedAssist = the `emit_assist` tool schema (requirements with in_model / added / conflicts_with_data / missing_from_data / not_added / needs_answer, side constraints, data findings that point at the data, questions, restatement); mismatches() and the ready / mismatch status
+│   │   ├── assist_brief.py         # What the assisted check reads the data through: KIND_INFO per template (fields, what it enforces, linear attributes, patterns), the deterministic capped <data_brief>, the row-name index, the data facts to account for, allowed numbers, text/data SHA-256 hashes, resolve_pointer
+│   │   ├── assist_prompts.py       # ASSIST_SYSTEM_V1 + the <catalogue> (from KIND_INFO), the per-request <template>/<data_brief>/<entity_index> message; the worked example rendered by the same code
+│   │   ├── assist_checks.py        # check_assist: the trace checks' quote/entity/figure/coverage/prose rules plus both directions (in_model must be enforced and match the data's figure, conflicts need a finding, every data fact accounted for, rules the data rules out)
+│   │   ├── assist_lowering.py      # Rules resolved and lowered with trace_lowering's own code onto the chosen template's IR (or the customer's generic model); the review; one warning per disagreement
+│   │   ├── assist_engine.py        # formulate_assist: one forced `emit_assist` call with its own timeout, max-1-round repair loop feeding check_assist issues back
 │   │   ├── strict_schema.py        # Pydantic JSON schema → strict-tool vocabulary (anyOf, closed objects, every property required, unsupported keywords folded into descriptions and still enforced by pydantic)
 │   │   ├── explainer.py            # Decoded solution + quality → business narrative; numeral post-check (any number in prose must exist in the payload, else fall back to template renderer); server appends the simulation caveat; failures never fail the job
 │   │   └── offline.py              # Deterministic no-key path: keyword/regex router → template formulators with inline number extraction or bundled demo data; byte-identical outputs; helpful NO_LLM_AVAILABLE error otherwise
@@ -197,7 +203,8 @@ QOPT/
 │   │   ├── deps.py                 # FastAPI dependencies: require_tenant (X-API-Key → Tenant), require_admin (constant-time X-Admin-Key), per-tenant token-bucket rate limit, daily quota
 │   │   ├── schemas.py              # Public request/response pydantic models (JobSubmit, JobStatus, JobResult, FormulateRequest/Response, TemplateInfo, SolverInfo, UsageReport, admin models) — mirrors but decoupled from IR
 │   │   ├── routes_jobs.py          # POST /v1/jobs, GET /v1/jobs (paginated), GET /v1/jobs/{id}, GET /v1/jobs/{id}/result, GET /v1/jobs/{id}/artifacts (pro+), DELETE /v1/jobs/{id}
-│   │   ├── routes_formulate.py     # POST /v1/formulate synchronous dry run: formulate + validate + compile-preview, no solve; metered as LLM-only
+│   │   ├── routes_formulate.py     # POST /v1/formulate synchronous dry run: formulate + validate + compile-preview, no solve; metered as LLM-only; run_dry_run is shared with MCP and the background runner
+│   │   ├── routes_formulations.py  # POST /v1/formulations (202) + GET /v1/formulations/{id}: the same dry run in the background, for clients behind a proxy that cuts long requests
 │   │   ├── routes_templates.py     # GET /v1/templates, GET /v1/templates/{id}: catalog with data JSON Schemas, example payloads, size limits — the self-serve onboarding surface
 │   │   ├── routes_meta.py          # GET /healthz, /readyz, /metrics, GET /v1/solvers (with available_to_you), GET /v1/usage (JSON/CSV)
 │   │   └── routes_admin.py         # X-Admin-Key: tenant create (key shown once)/list/patch, rotate-key, cross-tenant usage export (JSON/CSV)
@@ -205,6 +212,8 @@ QOPT/
 │       ├── __init__.py             # Package marker
 │       ├── pipeline.py             # The orchestrator: runs stages 2–7 for one job with per-stage timing, artifact persistence, typed failure mapping, cancellation checks, deadline propagation; the only module knowing the whole flow
 │       ├── traced.py               # The traced route: POST /v1/formulate for an uploaded table under `auto` (entity index → formulate_traced → lowering → review) and POST /v1/jobs with confirmed_trace (re-checked with no model call, refused while a blocking question is open, lowered deterministically)
+│       ├── assist.py               # The assisted route: assist_dry_run (the check, lowered into the chosen model, stamped with the prompt version, template and hashes) and confirm_assist (POST /v1/jobs: version/template/text/data gates, re-check with no model call, mismatches refused unless acknowledged)
+│       ├── formulations.py         # FormulationRunner: background dry runs in memory, daemon threads fed by a queue, tenant-scoped, per-tenant in-flight cap, TTL, dedup window
 │       ├── worker.py               # Asyncio worker tasks (claim-next loop + wake event) running pipeline in a ThreadPoolExecutor (Windows-safe; no process pool); startup re-queue of stuck jobs with attempts guard; daily retention purge tick; graceful shutdown
 │       └── metering.py             # record(tenant_id, job_id, metric, qty) — the ONE write path for all billing data + metric name constants
 ├── app/main.py                     # FastAPI app factory: lifespan (migrate DB, seed+print demo tenant key on empty DB, re-queue, start workers), routers, RFC7807 exception handlers, request-id middleware wiring
@@ -237,6 +246,9 @@ QOPT/
 │   ├── test_entity_index.py        # Entity index + how it is shown: file-order values, caps flagged, mentioned values first, measures as ranges, input tags detected
 │   ├── test_trace_lowering.py      # Every side-constraint pattern over every scope, brute-forced against the feasibility audit; pair_bonus direction; the review
 │   ├── test_traced_api.py          # Over HTTP: formulate → confirmed_trace → solved exactly, no second model call; needs_answer; tampered or stale traces refused; CONFIRMATION_REQUIRED
+│   ├── test_assist_*.py            # The assisted check: brief, strict schema + prompt, checks, lowering (compiler-certified, reference-respected), engine, API (dry run, confirm, acknowledgement, marker gate)
+│   ├── test_formulations_async.py  # Background dry runs: same body as the sync route, failures, tenant isolation, dedup, in-flight cap, TTL
+│   ├── test_dashboard_llm.py       # The console's language-model switch under node: off = the old requests, on = assist, the solve decision, the check card and gate, the poller through the tunnel's errors
 │   ├── test_offline.py             # Offline router determinism (byte-identical IR across runs), inline number extraction, demo-data assumptions recorded, helpful unsupported-text error
 │   ├── test_api_e2e_offline.py     # Full HTTP lifecycle offline: 401/403, submit→poll→result per template, dry-run formulate, artifacts gating, cancel, pagination, RFC7807 shape, request-id echo
 │   └── test_auth_metering.py       # Tenant isolation (A cannot read B, 404), quota/rate-limit rejections, key rotation (old key dies), usage rollup math incl. CSV
@@ -318,6 +330,47 @@ deterministically, in this order:
    warning is recorded. The formulation engine reads uploaded tables; it never re-types a data
    object. Like routes 1–2, this route appends `TEXT_SCOPE_WARNING` (the prose sets the direction
    and nothing else).
+5. **Assisted path (ASSIST_V1, opt-in):** a named template (or `generic`) with its data or mapped
+   `data_ref`, and `options.assist: true` on the dry run. The template and the data are the
+   customer's and stay as they are; the language model reads `problem_text` against them in both
+   directions and adds the rules the text asks for — two requests (`app/services/assist.py`):
+   - `POST /v1/formulate` with `options.assist` (or the same body in the background through
+     `POST /v1/formulations`, § 5) — key configured and `options.llm != "offline"`, else
+     `NO_LLM_AVAILABLE`; `problem_type: "auto"` is refused — → the validation and objective check of
+     routes 1–2, then one `messages.create` call with the forced strict tool `emit_assist` (§ 4.3a).
+     The model sees the text, the chosen template, a deterministic and bounded brief of the data and
+     the index of its row names, and never types a value from the data: a finding points at
+     `{field, entity}` and the server shows the value. It traces every sentence to a requirement
+     (`in_model`, `added`, `conflicts_with_data`, `missing_from_data`, `not_added`, `needs_answer`),
+     expresses each rule it adds as one of route 3's selection or linear patterns (knapsack and
+     portfolio; the selection patterns on `generic`; none on tsp, maxcut and scheduling, where a
+     rule the text asks for is `not_added` with its reason), reports every data fact the text does
+     not state or contradicts, and writes a restatement. `check_assist` (§ 4.3a) checks the answer
+     against the text and the data; on failure ONE repair round, and a second failure is
+     `422 FORMULATION_INVALID`. The response carries `status` (`"ready"`, or `"mismatch"` when
+     anything is to be shown before solving), the check to confirm (`assist`, stamped with
+     `ASSIST_V1`, the template and SHA-256 hashes of the canonical text and data, and signed:
+     `server_mac`, an HMAC-SHA256 over the rest with the server's key), a deterministic `review`
+     and the model with the rules added.
+   - `POST /v1/jobs` with that check as `confirmed_assist` → no model call (it works without a
+     key): a changed prompt version, template, text or data is `422 FORMULATION_INVALID`
+     (`ASSIST_VERSION`, `ASSIST_KIND`, `ASSIST_TEXT_CHANGED`, `ASSIST_DATA_CHANGED`); every check
+     re-runs against exactly the data that will be solved (inline, or rebuilt from the mapping);
+     a check changed after it was issued, even consistently, is `ASSIST_SIGNATURE` (verified after
+     the re-run, so an edit that breaks a check is named by what it breaks);
+     a check with mismatches is `422 MISMATCH_NOT_ACKNOWLEDGED` unless the request carries
+     `acknowledge_mismatches: true`. Solving anyway solves the data's model plus the rules added,
+     and the result records the acknowledgement. The model is built and materialised at submit;
+     the pipeline takes this route (right after route 3) only on the server's own marker
+     (`intake.mode == "assist"`) and makes no formulation call.
+
+   Lowering (`app/llm/assist_lowering.py`) is route 3's own code: each rule resolves to its rows by
+   exact name, arithmetic that can never hold (alone, or against the data's own capacity or
+   `budget_k`) is refused before solving, and each rule is appended as an ordinary IR constraint
+   labelled `C<n>_<pattern>` whose penalty weight the compiler proves like every other.
+   `formulation.source` is `llm` with `prompt_version: "ASSIST_V1"` only when rules were added
+   (else `template`). This route never appends `TEXT_SCOPE_WARNING`; one warning per disagreement,
+   requirement not in the model and question takes its place.
 
 > **No demo-data fallback on any customer path.** Earlier revisions filled gaps from bundled demo
 > datasets and regex extraction when the text carried no numbers. That is removed: an answer computed
@@ -325,7 +378,11 @@ deterministically, in this order:
 > `scripts/demo.py` and the offline tests only.
 
 **Objective check (every route).** The direction stated in `problem_text` (`app/ir/sense.py`,
-deterministic, no LLM) is compared against `ir.original_sense or ir.sense`. A contradiction is
+deterministic, no LLM) is compared against `ir.original_sense or ir.sense`. Bound phrases are
+blanked before the direction is scored — "at least 3", "at most 2", and Bahasa Melayu "paling
+sedikit" / "paling banyak" before a number — because the superlative inside a bound is not a goal
+(two "at least" bounds once outvoted one "maximise"). The console's reader is generated from the
+same patterns. A contradiction is
 `422 OBJECTIVE_MISMATCH` — at submit for a named template, whose sense is declared statically as
 `ProblemTemplate.sense`, and in the pipeline for `auto`/`generic`. Never downgraded to a warning:
 solving the opposite objective and reporting it as "optimal" is the failure this spec exists to rule
@@ -707,6 +764,69 @@ route's template kinds are lowered through it.
 - Explainer call: plain text, `max_tokens=settings.llm_max_tokens_explain (1500)`, same model.
 - Token usage from `response.usage` metered on every call, both stages.
 
+### 4.3a Assisted check call (ASSIST_V1, `options.assist`)
+
+- One `client.messages.create(model, max_tokens=settings.llm_max_tokens_formulate,
+  system=[ASSIST_SYSTEM_V1, <catalogue>], messages=[{"role":"user","content":"<problem_text>…
+  </problem_text> <template>…</template> <data_brief>…</data_brief> <entity_index>…</entity_index>"}],
+  tools=[emit_assist], tool_choice={"type":"tool","name":"emit_assist"},
+  timeout=settings.assist_timeout_s (180))`. Made only by the dry run with `options.assist`
+  (§ 3 stage 2, route 5): inside `POST /v1/formulate`, or in the background of
+  `POST /v1/formulations`; twice with the repair round; a job never calls it. Sampling, thinking,
+  fallbacks, retries, the refusal guard and the error mapping are § 4.3's.
+- System prompt (`ASSIST_PROMPT_VERSION = "ASSIST_V1"`): two static cache-marked blocks.
+  `ASSIST_SYSTEM_V1` is § 4.3's procedure for a fixed base — the template and the data are the
+  customer's; it never chooses a template, binds a column or changes a figure; it traces every
+  sentence and adds the data → text direction — with the English and Malay phrase → pattern guide
+  and the "never" list (never a data value in a finding, never a number found in neither the text
+  nor the brief, never a penalty weight), and one worked example (the knapsack template's own data;
+  a truck said to carry 120 kg against a capacity of 100; an exclusion and an at-most-3) whose input
+  is rendered by the same code as every request. The `<catalogue>` is rendered from
+  `app/llm/assist_brief.py::KIND_INFO`: per template what its objective adds up, its fields
+  (`base.<field>`), what it already enforces, the attributes a linear rule may sum and the patterns
+  that can be added.
+- User message: `<problem_text>`; `<template>` — the kind, its direction and the data facts the
+  answer must account for (knapsack `capacity`; portfolio `budget_k` and `risk_aversion`;
+  scheduling `n_slots`, and `allowed_slots` / `conflicts` when they restrict anything; tsp the
+  closed route, which comes back to the city it starts from; `generic` each constraint shown); `<data_brief>` — the canonical data rendered deterministically, whole
+  numbers as whole numbers: its figures, up to 200 rows with their attributes, a TSP matrix in full
+  up to 20 cities (else its range), up to 400 edges or conflict pairs, up to 100 custom
+  constraints, every cut stated; `<entity_index>` — the row names, mentioned names first, checked
+  against the full list. Content is JSON-encoded with `<` escaped; a `problem_text` containing an
+  input tag (`<problem_text>`, `<template>`, `<data_brief>`, `<entity_index>`, `<catalogue>`, …)
+  is refused before any call.
+- The answer (`app/llm/assist.py`): requirements; side constraints (route 3's patterns without
+  `group` or `pair_bonus`); `data_findings` `{issue: not_in_text | contradicts_text, data: {field,
+  entity}, requirement_id, note}` — a pointer, never a value; non-blocking questions; the
+  restatement. `status` is `mismatch` when there is any finding, any conflicting, missing or
+  unanswered requirement, any requirement other than background not added, or any question; the
+  review's `mismatch_count` counts topics (a requirement with its findings and questions is one).
+- Server-side checks (`app/llm/assist_checks.py::check_assist`), run after the call and again, with
+  no model call, on every `confirmed_assist`: § 4.3's quote, entity, figure, coverage, pattern,
+  reference, status and prose rules (a prose number may come from the text or the data brief), plus
+  `REF_INVALID`, `HARD_IN_MODEL_NOT_ENFORCED` (a hard rule marked in_model cites a field the
+  template enforces — never the objective, never scheduling `conflicts`, which are only
+  penalised — and that field can carry that rule: a whole-model figure (`capacity`, `budget_k`,
+  `n_slots`, a custom constraint) not for a sentence about particular rows that states no figure,
+  and a custom constraint not for rows other than its own; the template's structure (every city,
+  task or node) not for a sentence about some of its rows; a task's allowed slots only when the
+  data keeps the tasks the sentence names to the slots it states, or out of all of them),
+  `BASE_FIGURE_MISMATCH` (an in_model limit whose sentence states another figure than the
+  data's), `CONFLICT_WITHOUT_FINDING`, `FALSE_CONFLICT` (a "conflict" whose figures all equal the
+  data's — a whole-model figure, or the row's own weight, value or expected return),
+  `DATA_FIELD_INVALID`, `DATA_ENTITY_UNKNOWN`, `FINDING_REQUIREMENT_INVALID`,
+  `DATA_FACT_UNACCOUNTED` (every data fact of `<template>` cited in the model or named in a
+  finding; a whole-model figure counts as cited only from a sentence that states that same figure,
+  the closed route only from one that says the route comes back, and an enforced fact only from a
+  hard requirement it carries), `ENTITY_NOT_BINARY`, `INFEASIBLE_WITH_DATA`,
+  `TOO_MANY_CONSTRAINTS`. The resolver runs inside the checks, so its issues get the repair round.
+  Row names are matched in a sentence as whole words in any case (one-letter names are skipped),
+  and a number inside a row name ("Crate 77") is not a stated figure. What the checks cannot read —
+  a rule filed as background, a rule about no row in particular cited to a whole-model figure, a
+  slot rule whose opposite reading the data happens to hold — is left to the review, which states
+  in the server's words what carries every in_model sentence.
+- Token usage metered like the dry run's (`job_id` NULL), failed checks included.
+
 ### 4.4 Result object (`GET /v1/jobs/{id}/result`, status `succeeded`)
 
 ```jsonc
@@ -821,9 +941,11 @@ use `X-Admin-Key`. Every response carries `X-Request-Id` (inbound honored, else 
 Stable codes → HTTP: `UNAUTHORIZED` 401 · `FORBIDDEN_TIER` 403 (disabled tenant, or a capability not
 installed here — the name is historical, never a plan) · `JOB_NOT_FOUND` 404
 (also foreign tenant's job) · `RESULT_NOT_READY` 409 · `JOB_NOT_CANCELLABLE` 409 · `VALIDATION_ERROR` 422
-· `FORMULATION_INVALID` 422 · `NO_LLM_AVAILABLE` 422 (`POST /v1/formulate` on an uploaded table under `auto` with no key or `options.llm: "offline"`) · `DATASET_INVALID` 422 ·
+· `FORMULATION_INVALID` 422 · `NO_LLM_AVAILABLE` 422 (`POST /v1/formulate` on an uploaded table under `auto`, or with `options.assist`, with no key or `options.llm: "offline"`) · `DATASET_INVALID` 422 ·
 `OBJECTIVE_MISMATCH` 422 · `CONFIRMATION_REQUIRED` 422 (an uploaded table under `auto` submitted without
 `confirmed_trace`) · `FORMULATION_NEEDS_ANSWER` 422 (a `confirmed_trace` with a blocking question open) ·
+`MISMATCH_NOT_ACKNOWLEDGED` 422 (a `confirmed_assist` with mismatches, sent without `acknowledge_mismatches`) ·
+`FORMULATION_NOT_FOUND` 404 (a background dry run that is unknown, another tenant's, expired or lost to a restart) ·
 `PROBLEM_TOO_LARGE_FOR_TIER` 422 ·
 `RATE_LIMITED` 429 (+`Retry-After`) · `QUOTA_EXCEEDED` 429 · `FORMULATION_LLM_ERROR` 503 (dry-run) /
 job-failure code · `COMPILE_ERROR`, `SOLVER_ERROR`, `SOLVER_TIMEOUT`, `INTERNAL` 500 (no stack traces ever).
@@ -837,7 +959,7 @@ job-failure code · `COMPILE_ERROR`, `SOLVER_ERROR`, `SOLVER_TIMEOUT`, `INTERNAL
  // REQUIRED. States what to optimize and in which direction; the direction is
  // read deterministically (app/ir/sense.py) and must match the model's own.
  "problem_type": "auto|tsp|knapsack|portfolio|maxcut|scheduling|generic",   // default "auto"
- "data": { …template data schema… },   // REQUIRED, complete; named problem_type → LLM skipped entirely
+ "data": { …template data schema… },   // REQUIRED, complete; named problem_type → no formulation call
  "options": {"solver": "auto|exact|annealer|tabu|pt|sb|sqa|qaoa|hardware",  // default auto; all open to every key
               "seed": 42, "time_limit_s": 60,                 // default 60, clamped to QOPT_MAX_TIME_LIMIT_S
               "num_reads": null, "shots": null, "qaoa_reps": 2,   // annealer restarts / tabu reads / sb or sqa replicas / pt replicas per temperature; qaoa shots (<= 1e6); 1..20
@@ -852,7 +974,8 @@ job-failure code · `COMPILE_ERROR`, `SOLVER_ERROR`, `SOLVER_TIMEOUT`, `INTERNAL
 ```
 Requires **both** `problem_text` and `data`; neither is optional and neither is inferred.
 `problem_text` ≤ 20 000 chars and must state a direction (`minimize`/`maximize` or a recognised
-superlative, English or Bahasa Melayu) — the nouns *maximum*/*minimum* deliberately do not count.
+superlative, English or Bahasa Melayu) — the nouns *maximum*/*minimum* deliberately do not count,
+nor does the *least* of "at least 3".
 `data` ≤ `QOPT_MAX_DATA_BYTES` (8 MB), must be a non-empty JSON object, and must carry the required
 top-level keys of a known dataset shape; under `problem_type: "auto"` that shape selects the
 template (the five signatures are pairwise distinct). That byte cap is a guard on the request
@@ -878,6 +1001,21 @@ and `prompt_version: "FORMULATOR_V4"`; `warnings[]` carries one line per require
 does not carry (every kind but background `context`) — `not in the model (<kind> requirement R<n>): "<quote>" - <reason>` — and
 one per non-blocking open question.
 
+**A confirmed assisted check (§ 3 stage 2, route 5).** A job with a named `problem_type` (or
+`generic`) and its `data` or mapped `data_ref` may carry `confirmed_assist`: the `assist` the dry
+run returned with `options.assist`, sent back unchanged (≤ 256 KB serialized; never with
+`problem_type: "auto"` or `confirmed_trace`, else `422 VALIDATION_ERROR`), and
+`acknowledge_mismatches` (default `false`; only with `confirmed_assist`). It is re-checked with no
+model call, so no key is needed: another prompt version, template, text or data →
+`422 FORMULATION_INVALID` (`ASSIST_VERSION`, `ASSIST_KIND`, `ASSIST_TEXT_CHANGED`,
+`ASSIST_DATA_CHANGED`), any check issue → the same code with `errors[]` paths prefixed
+`confirmed_assist.`, and a check changed after it was issued (its `server_mac` no longer matches)
+→ `ASSIST_SIGNATURE`; a check with mismatches and no acknowledgement →
+`422 MISMATCH_NOT_ACKNOWLEDGED` listing them as `mismatches`. The result's `formulation` carries
+`assist` and `review` (with `acknowledged`), and `source: "llm"` with `prompt_version: "ASSIST_V1"`
+only when rules were added; `warnings[]` carries one line per disagreement, requirement not in the
+model and question, plus one saying the mismatches were acknowledged.
+
 **`GET /v1/jobs/{id}` → 200** — `{job_id, status, stages: [{name, status, ms}], created_at, started_at,
 finished_at, error: null | {error_code, detail, stage}}`.
 
@@ -899,7 +1037,7 @@ the transparency/debug surface.
 
 ### Formulation dry run (pre-sales trust feature)
 
-**`POST /v1/formulate` → 200 (synchronous)** — body `{problem_text, problem_type?, data? | data_ref?, options:{llm}}`.
+**`POST /v1/formulate` → 200 (synchronous)** — body `{problem_text, problem_type?, data? | data_ref?, options:{llm, assist}}`.
 Runs formulate + validate + **compile preview** (deterministic, no solve):
 `{formulation: {kind, data?|model?}, ir: {…}, assumptions, warnings,
  compile_preview: {n_binary_vars, penalty_report}, usage: {llm_input_tokens, llm_output_tokens}}`.
@@ -916,6 +1054,31 @@ the dataset's id and sha256). While `needs_answer` there is no `formulation`, `i
 `NO_LLM_AVAILABLE`; `data_ref.mapping`/`options`, or a `problem_text` that contains an input tag →
 `VALIDATION_ERROR`. Tokens are metered with no job id; a formulation that fails the checks twice is
 `FORMULATION_INVALID` and still billed.
+
+With `options.assist: true` and a named `problem_type` (or `generic`) this is the assisted route's
+first step (§ 3 stage 2, route 5): the response adds `status` (`"ready"` | `"mismatch"`), `assist`
+(the `ConfirmedAssist` to send back as `confirmed_assist`) and `review` (built by code: the rules
+added with their meaning, rows and IR label, each quoted name's row with a `translated` flag,
+`optimises` (the direction and what the objective adds up, in the server's words), what the model
+already does with `carried_by` (each cited field in the server's words, with the data's value),
+`text_vs_data` and `data_vs_text` with the data's values as the server reads them (and, for a data
+fact, the fact in the server's words), what is not added and why, background, the questions, the
+restatement, `mismatch_count`),
+and the model shown carries the rules. Refusals before any model call: `problem_type: "auto"` or a
+`problem_text` that contains an input tag → `VALIDATION_ERROR`; no key or `options.llm: "offline"`
+→ `NO_LLM_AVAILABLE`. Without `options.assist` nothing changes.
+
+**`POST /v1/formulations` → 202** — the same body, the same dry run, run in the background for a
+client behind a proxy that cuts long requests (a dry run that calls the model can outlast one):
+`{formulation_id, status: "running", links: {self}, deduplicated}` and a `Location` header. The
+same body from the same tenant while a check is running, or within 120 s of it finishing, returns
+that check (`deduplicated: true`), so a resent POST is safe. Refusals that need no work come back at
+once (`VALIDATION_ERROR`, `NO_LLM_AVAILABLE`); at most 2 checks run per tenant (`429 RATE_LIMITED`).
+**`GET /v1/formulations/{id}` → 200** — `{formulation_id, status: running|done|failed, created_at,
+finished_at?, result?, error?}`: `result` is exactly the body `POST /v1/formulate` returns, `error`
+the problem+json it would have returned (with the POST's request id). Checks are held in memory,
+tenant-scoped, for `QOPT_FORMULATION_TTL_S` after they finish and lost when the server restarts:
+unknown, another tenant's, expired or lost → `404 FORMULATION_NOT_FOUND`.
 
 ### Catalog & account
 
@@ -1334,7 +1497,9 @@ ordinary tenant with no special status — like every other one, it can use ever
 `services/metering.py: record(tenant_id, job_id, metric, qty)` is the ONLY write path. Metrics:
 `llm_input_tokens`, `llm_output_tokens`, `solver_wall_ms`, `baseline_wall_ms`, `num_variables`,
 `num_reads`, `shots`, `job_succeeded`, `job_failed`. Written per stage (so failed jobs bill their LLM
-usage). Powers `/v1/usage`, admin export, and per-job `usage` in results. Retention: when
+usage). A dry run's tokens (the traced formulation, the assisted check) are written with no job id
+when it finishes, failures included; a background check lost to a restart before it finished is not
+metered. Powers `/v1/usage`, admin export, and per-job `usage` in results. Retention: when
 `settings.retention_days > 0`, a daily worker tick purges terminal jobs older than N days
 (usage_events are kept for billing).
 
@@ -1342,7 +1507,10 @@ usage). Powers `/v1/usage`, admin export, and per-job `usage` in results. Retent
 
 `ANTHROPIC_API_KEY` (optional → offline mode) · `QOPT_LLM_MODEL=claude-opus-5` ·
 `QOPT_LLM_MAX_TOKENS_FORMULATE=16000` · `QOPT_LLM_MAX_TOKENS_EXPLAIN=1500` · `QOPT_LLM_TIMEOUT_S=90` ·
-`QOPT_LLM_FALLBACKS=true` · `QOPT_DB_PATH=./qopt.db` · `QOPT_ADMIN_KEY` (required to serve admin routes)
+`QOPT_LLM_FALLBACKS=true` · `QOPT_ASSIST_TIMEOUT_S=180` (the assisted check's per-request timeout) ·
+`QOPT_ASSIST_SECRET` (the key checks are signed with; unset: a random key kept in
+`<data_dir>/assist_signing.key`, mode 0600; servers that confirm each other's checks share it) ·
+`QOPT_FORMULATION_WORKERS=2` · `QOPT_FORMULATION_TTL_S=3600` (background dry runs, § 5) · `QOPT_DB_PATH=./qopt.db` · `QOPT_ADMIN_KEY` (required to serve admin routes)
 · `QOPT_HOST=127.0.0.1` · `QOPT_PORT=8000` · `QOPT_WORKER_CONCURRENCY=2` · `QOPT_EXACT_MAX_VARS=18` ·
 `QOPT_QAOA_MAX_VARS=24` (the CPU/Aer path) · `QOPT_QAOA_MAX_VARS_GPU=30` (the GPU kernel, always
 subject to the memory guard) · `QOPT_AUTO_GPU_SB=false` (let `auto` route large models to `sb` on a
@@ -1372,6 +1540,8 @@ Trigger: key unset, or `options.llm == "offline"`. Behavior:
   `POST /v1/formulate` answers `422 NO_LLM_AVAILABLE`, pointing at `problem_type` +
   `data_ref.mapping`. A `confirmed_trace` made earlier still solves, because confirming makes no
   model call.
+- **The assisted check needs the model** (§ 3 stage 2, route 5): `options.assist` answers
+  `422 NO_LLM_AVAILABLE`; a `confirmed_assist` made earlier still solves, for the same reason.
 - Free text → deterministic keyword router (`route|cities|travel|visit`→tsp; `knapsack|pack|capacity|
   weight`→knapsack; `cut|partition|two groups`→maxcut; `portfolio|invest|asset|risk`→portfolio;
   `schedule|shift|slot|assign`→scheduling) → regex number/list extraction (e.g. "capacity 15") → else the
@@ -1404,7 +1574,8 @@ Trigger: key unset, or `options.llm == "offline"`. Behavior:
   `/metrics`; `/healthz` + `/readyz`. OPERATIONS.md documents the Postgres + external-queue growth path
   (repository layer and claim-next are the swap seams) and the data-privacy note (problem text reaches
   Anthropic in LLM mode, and for a traced formulation the table's profile, sample rows and distinct
-  text values too; offline mode for sensitive data; retention setting).
+  text values too, and for an assisted check the data brief — the rows' names and attributes up to
+  the caps, and the figures; offline mode for sensitive data; retention setting).
 
 ---
 
@@ -1433,6 +1604,15 @@ Trigger: key unset, or `options.llm == "offline"`. Behavior:
 | `test_entity_index.py` | values, counts and first rows in file order; numeric detection over every row; caps flagged and answered as "cannot tell"; names byte-identical to the mapping layer's; mentioned values first; measures as ranges and ID columns listed; the profile; input tags detected in any spelling |
 | `test_trace_lowering.py` | every side-constraint pattern over every scope (named rows, a group, every row) on knapsack and generic, brute-forced: the assignments the feasibility audit accepts are exactly the ones the pattern allows; pair_bonus in its own direction; a binding rule changes the optimum; impossible arithmetic refused before solving; size limits refused, never sampled; the review |
 | `test_traced_api.py` | over HTTP with a faked model: formulate returns trace + review + model; a blocking question holds it; failing the checks twice is refused and still billed; a confirmed trace solves exactly what was previewed with no second model call; tampered or stale confirmations refused; `CONFIRMATION_REQUIRED`; unmet requirements disclosed on the result; `auto` + a data object never calls the model; no key: formulate refused, a confirmed trace still solves |
+| `test_assist_brief.py` | the brief per template (names, the data facts to account for), deterministic with a hash blind to key order and to 100 vs 100.0, capped with the cap stated, no cell closing a tag, the numbers prose may use, pointers resolved |
+| `test_assist_schema.py` | the strict `emit_assist` tool (only supported keywords; no group, no bonus, a finding carries no value); the prompt's worked example passes every check; static cache-marked blocks carrying the rendered example; the catalogue; reserved tags; the stamp |
+| `test_assist_checks.py` | every assisted-check code has a case: in_model enforced and figure-matched, a penalised field never enforcing, a field never carrying a rule it cannot (a whole-model figure for particular rows, the structure for some rows, allowed slots the data does not hold, a custom constraint for other variables, a number inside a row name), conflicts with their finding and never false (a row's own figure included), findings on real fields and rows, every data fact accounted for (a figure only where the text states it, the closed route, custom constraints), rules only where the template takes them, impossible rules refused, prose numbers |
+| `test_assist_lowering.py` | the rules as labelled constraints over the template's own variables; the compiler certifies them and the exact reference respects them; no rule = the template's model; portfolio against its budget; generic labels never reused; the review's server-resolved values; what is optimised and what carries each in_model sentence in the server's words; warning lines with the server's values |
+| `test_assist_formulator.py` | one forced call with its own timeout and nothing else; the repair round; a second failure refused with its tokens; refusal and rate limit mapped; no key, no call |
+| `test_assist_api.py` | over HTTP with a faked model: the stamped check, review and model; ready vs mismatch; no `options.assist` = no change and no call; refusals first; failing twice refused and billed; a mapped upload hashes like the inline data; a confirmed check solves what it showed with no model call; mismatches must be acknowledged; changed confirmations refused; the marker gate; no key needed to confirm; MCP pass-through; a self-consistent edit refused by the signature, the key file private and kept, a shared `assist_secret` across servers |
+| `test_formulations_async.py` | the background body equals the sync one (plain and assisted); failures carry the same problem body and request id; instant refusals; tenant 404; dedup; the per-tenant cap; expiry and eviction; an unexpected failure is an opaque `INTERNAL` |
+| `test_dashboard_llm.py` | under node: off builds exactly the old requests; on asks for `auto` + `assist`; the switch's states; the solve decision; the check card on a real response; every rule's wording; the result lines; the markup and privacy line; the poller through 502/504/0 and a restart |
+| `test_honesty_assist.py` | the honesty audit of the assisted route (claims A1–A8; `docs/audits/honesty_audit_assist_v1.md`): no weight from the model or the client; solved exactly as previewed (single and coordinated edits refused); the acknowledgement server-side on REST and MCP; the data → text direction (AF-1, AF-2, AF-3, AF-7); the data's values from the server (AF-4); default routes byte-identical; added rules respected whoever answers, against a brute-force oracle and a fuzz; provenance; the direction reader and bounds (AF-6) |
 | `test_offline.py` | router determinism (byte-identical), number extraction, demo-data assumption, unsupported-text guidance |
 | `test_api_e2e_offline.py` | full lifecycle per template over TestClient; dry-run formulate; artifacts open to every tenant; cancel; pagination; RFC7807 + request-id |
 | `test_auth_metering.py` | 401/403/404 isolation, quota + rate limit, rotation kills old key, usage rollup + CSV |
@@ -1445,7 +1625,8 @@ suite of ≥ 20 natural-language problems with known-correct models, run against
 a live key, IR diffs human-reviewed. Semantically-wrong-but-valid formulations are the one defect
 class no downstream check can catch; this suite is the ship gate for marketing the LLM path. The
 suite under `qa/formulation_suite/` predates FORMULATOR_V4 (it grades the old `{kind, data}` shape and
-sends no uploaded table), so it has to be rebuilt before it can gate the traced route.
+sends no uploaded table), so it has to be rebuilt before it can gate the traced route — and the
+assisted check (ASSIST_V1) has had only a handful of live smoke runs, so it needs the same gate.
 
 ---
 

@@ -26,7 +26,9 @@ predate fields the contract has gained since (the re-captured examples show them
 - Jobs: [submit](#post-v1jobs) · [status](#get-v1jobsjob_id) · [result](#get-v1jobsjob_idresult) ·
   [artifacts](#get-v1jobsjob_idartifacts) · [list](#get-v1jobs) · [cancel](#delete-v1jobsjob_id)
 - [Dry run: `POST /v1/formulate`](#post-v1formulate) ·
-  [an uploaded table under `auto`: formulate, confirm, solve](#an-uploaded-table-under-auto-formulate-confirm-solve)
+  [an uploaded table under `auto`: formulate, confirm, solve](#an-uploaded-table-under-auto-formulate-confirm-solve) ·
+  [the language model's check: `options.assist`](#the-language-models-check-optionsassist-check-confirm-solve) ·
+  [in the background: `POST /v1/formulations`](#in-the-background-post-v1formulations)
 - Catalog and account: [templates](#get-v1templates) · [solvers](#get-v1solvers) · [usage](#get-v1usage)
 - Health and ops: [`/healthz`](#get-healthz) · [`/readyz`](#get-readyz) · [`/metrics`](#get-metrics)
 - [Admin](#admin) · [Versioning](#versioning)
@@ -173,15 +175,17 @@ errors add extension members (`job_status`, `cap_kind`, `setting`, `supported`, 
 | `UNAUTHORIZED` | 401 | missing, unknown or revoked `X-API-Key`; missing or wrong `X-Admin-Key` |
 | `FORBIDDEN_TIER` | 403 | the tenant is disabled, or the capability is not installed on this deployment (the `hardware` slot with no adapter). Never a plan — the name is historical |
 | `JOB_NOT_FOUND` | 404 | unknown job id — **and** another tenant's job, which is indistinguishable |
+| `FORMULATION_NOT_FOUND` | 404 | `GET /v1/formulations/{id}` for an id that is unknown, another tenant's, expired (`QOPT_FORMULATION_TTL_S` after it finished) or lost when the server restarted — run the check again |
 | `RESULT_NOT_READY` | 409 | `/result` or `/artifacts` on a job that is not ready |
 | `JOB_NOT_CANCELLABLE` | 409 | `DELETE` on a job that is no longer `queued` |
 | `VALIDATION_ERROR` | 422 | request body, query or path failed validation |
-| `FORMULATION_INVALID` | 422 | the formulation failed the schema or the semantic lint; or, for an uploaded table under `auto`, failed the server-side checks again after the one repair round, or a `confirmed_trace` no longer matches its text and table (paths prefixed `confirmed_trace.`) (carries `errors[]`) |
-| `NO_LLM_AVAILABLE` | 422 | `POST /v1/formulate` on an uploaded table under `problem_type: "auto"` when the server has no `ANTHROPIC_API_KEY` or the request sent `options.llm: "offline"`: reading a table from your words takes the formulation model. Name the template and map the columns yourself (`problem_type` + `data_ref.mapping`) to go without it. |
+| `FORMULATION_INVALID` | 422 | the formulation failed the schema or the semantic lint; or, for an uploaded table under `auto`, failed the server-side checks again after the one repair round, or a `confirmed_trace` no longer matches its text and table (paths prefixed `confirmed_trace.`); or the language model's check (`options.assist`) failed the checks again after the one repair round, or a `confirmed_assist` no longer matches its prompt version, template, text or data (paths prefixed `confirmed_assist.`) (carries `errors[]`) |
+| `NO_LLM_AVAILABLE` | 422 | `POST /v1/formulate` on an uploaded table under `problem_type: "auto"`, or with `options.assist`, when the server has no `ANTHROPIC_API_KEY` or the request sent `options.llm: "offline"`: reading a table, or checking your text against your data, takes the language model. Name the template and map the columns yourself (`problem_type` + `data_ref.mapping`), or drop `options.assist`, to go without it. |
 | `DATASET_INVALID` | 422 | `data` was recognised by shape but fails that template's schema (carries `errors[]` with exact field paths) |
 | `OBJECTIVE_MISMATCH` | 422 | the direction stated in `problem_text` is the opposite of the model's; nothing is queued or billed |
 | `CONFIRMATION_REQUIRED` | 422 | `POST /v1/jobs` with an uploaded table under `auto` and no `confirmed_trace`: formulate it first and confirm the restatement. Extension members `dataset_id`, `next` (`"POST /v1/formulate"`) and `llm_available` |
 | `FORMULATION_NEEDS_ANSWER` | 422 | a `confirmed_trace` still has a blocking question open; `blocking_questions` lists them. Answer them in `problem_text` and formulate again |
+| `MISMATCH_NOT_ACKNOWLEDGED` | 422 | `POST /v1/jobs` with a `confirmed_assist` whose check found places where your text and your data do not match, sent without `acknowledge_mismatches: true`; `mismatches` lists them. Show them to whoever asked; solving anyway solves the data's model plus the rules added |
 | `PROBLEM_TOO_LARGE_FOR_TIER` | 422 | binary variables exceed `QOPT_MAX_VARS` — estimated from the dataset at submit (`details.estimated: true`) and recomputed exactly after compile — (`cap_kind: "deployment"`), a backend's own cap (`"backend"`), or the free GPU memory (`"gpu_memory"` — qaoa: the 2ⁿ statevector, the detail names the GiB figure and the largest n the card affords; sb: the (n+1)² coupling matrix; pt: the coupling matrix plus the floor state of one replica per temperature, naming the largest n the card affords). Never a plan — the name is historical |
 | `RATE_LIMITED` | 429 | per-minute token bucket exhausted (sends `Retry-After`) |
 | `QUOTA_EXCEEDED` | 429 | daily job quota exhausted (no `Retry-After`) |
@@ -377,7 +381,8 @@ model that gets built. A contradiction is **`422 OBJECTIVE_MISMATCH`** and nothi
 **The fast path** — a named `problem_type` plus `data` — skips LLM formulation entirely, spends no
 formulation tokens, works in every mode, and is the recommended production integration. With a model
 key configured the explanation still calls Claude unless you send `options.llm: "offline"` or
-`options.explain: false`.
+`options.explain: false`. Checking the text against the data with the language model is opt-in
+(`options.assist` on the dry run, [below](#the-language-models-check-optionsassist-check-confirm-solve)).
 
 > **The prose sets the direction; the dataset sets everything else.** On the structured routes (a named
 > `problem_type`, `generic`, or `auto` with a data object, which its own keys route) the model is
@@ -400,7 +405,10 @@ key configured the explanation still calls Claude unless you send `options.llm: 
 > "generic"` with your own `constraints`.** Or upload the table and state the rule in words under
 > `auto`: that route reads every sentence and carries no such warning, because it lists each
 > requirement it left out by name instead
-> ([below](#an-uploaded-table-under-auto-formulate-confirm-solve)).
+> ([below](#an-uploaded-table-under-auto-formulate-confirm-solve)). Or keep your template and data
+> and ask the language model to check your words against them (`options.assist`,
+> [below](#the-language-models-check-optionsassist-check-confirm-solve)): it says where the text and
+> the data disagree, in both directions, and adds the rules it can to the model you confirm.
 
 Captured request and response (2026-09-24):
 
@@ -661,9 +669,17 @@ Reading the result:
   `confirmed_trace` ([an uploaded table under `auto`](#an-uploaded-table-under-auto-formulate-confirm-solve)):
   the trace exactly as you confirmed it and the review you confirmed it against. A `generic` model
   built that way also names the chosen rows in `solution.domain.selected_labels`.
+- **`formulation.assist` and `formulation.review`** appear only on a job solved from a
+  `confirmed_assist` ([the language model's check](#the-language-models-check-optionsassist-check-confirm-solve)):
+  the check exactly as you confirmed it, and its review with `acknowledged: true` when its
+  mismatches were acknowledged. `formulation.source` is `"llm"` (with `prompt_version: "ASSIST_V1"`)
+  only when the check added rules; otherwise the model is the template's own and the source is
+  `"template"`.
 - `warnings[]` is deduplicated and always worth logging — it carries the time-limit clamp, the
   ignored-`problem_text` notice, baseline and exact-reference swap-ins, every compiler caveat and, on a confirmed trace,
-  one `not in the model (…)` line per requirement the model does not carry.
+  one `not in the model (…)` line per requirement the model does not carry; on a confirmed check, one
+  line per disagreement, requirement not in the model and question, and one saying the mismatches were
+  acknowledged.
 
 **Failed → `200`** with a closure body (not an error response — the request succeeded; the job did
 not). Captured 2026-09-24 from the knapsack request above with `options.solver: "hardware"`:
@@ -947,8 +963,9 @@ confirmation — `POST /v1/formulate` first, then this call with its trace as
 JSON-RPC 2.0, same `X-API-Key`, same tenant scope — every tool wraps a `/v1`
 route. Tools: `qopt_list_templates`, `qopt_upload_dataset`,
 `qopt_list_datasets`, `qopt_get_dataset`, `qopt_preview_mapping`,
-`qopt_formulate` (`POST /v1/formulate`), `qopt_submit_job` (takes
-`confirmed_trace`), `qopt_job_status`, `qopt_job_result`. `qopt_formulate` and
+`qopt_formulate` (`POST /v1/formulate`, `options.assist` included), `qopt_submit_job` (takes
+`confirmed_trace`, `confirmed_assist` and `acknowledge_mismatches`), `qopt_job_status`,
+`qopt_job_result`. `qopt_formulate` and
 `qopt_submit_job` arguments that do not form a valid request come back as a tool
 error with `VALIDATION_ERROR` and the `errors[]` list. Disable with
 `QOPT_MCP_ENABLED=false`. See
@@ -960,12 +977,14 @@ The synchronous dry run: formulate, validate and compile-preview, with **no solv
 pre-sales trust feature — inspect the exact model before paying for solver time. Auth: `X-API-Key`.
 → `200`. Metered as LLM tokens only.
 
-Body: `{problem_text, problem_type?, data? | data_ref?, options: {llm}}` — same input rules as
+Body: `{problem_text, problem_type?, data? | data_ref?, options: {llm, assist}}` — same input rules as
 `POST /v1/jobs`, including the ignored-`problem_text` rule: sending prose alongside `problem_type` +
 `data` is accepted, the prose does not shape the model, and the same warning is returned in the
 top-level `warnings` array of this response. An uploaded table under `problem_type: "auto"` is the
 exception: it is read from your words, and the response adds three keys — see
-[below](#an-uploaded-table-under-auto-formulate-confirm-solve).
+[below](#an-uploaded-table-under-auto-formulate-confirm-solve). So is `options.assist: true`: your
+template and data are checked against your words by the language model, and the response adds
+`status`, `assist` and `review` — see [below](#the-language-models-check-optionsassist-check-confirm-solve).
 
 ```http
 POST /v1/formulate
@@ -1158,7 +1177,8 @@ background `context`) is a line in `warnings[]` (from the harness):
 
 Step 1 is synchronous: the request stays open for the model call — two with the repair round — and
 the client timeout per call is `QOPT_LLM_TIMEOUT_S` (90 s). A proxy that cuts requests at 60 s can
-time out first; retry the call.
+time out first: send the same body to [`POST /v1/formulations`](#in-the-background-post-v1formulations)
+instead, which runs it in the background.
 
 Captured refusals from a server with no key — step 1, then step 2 without a confirmation:
 
@@ -1182,6 +1202,287 @@ HTTP/1.1 422 Unprocessable Entity
  "error_code": "CONFIRMATION_REQUIRED", "stage": null,
  "request_id": "8ab22ab7-8090-41cf-bda3-606dc807fe95"}
 ```
+
+### The language model's check (`options.assist`): check, confirm, solve
+
+For a named `problem_type` (or `generic`) with your own `data` or mapped `data_ref`: instead of
+reading `problem_text` for its direction only, the language model reads it against your data, in
+both directions, and nothing is solved until you confirm what it found. Your template and your data
+stay exactly as they are: the check never picks another template, never changes a figure, and never
+sets a penalty weight — the rules it adds become ordinary constraints whose penalties the compiler
+proves like every other.
+
+1. **Check.** `POST /v1/formulate` (or, behind a proxy that cuts long requests,
+   [`POST /v1/formulations`](#in-the-background-post-v1formulations)) with `options.assist: true`.
+   One model call (two with the repair round); the answer is checked by the server against your
+   text and your data before you see it. The response adds:
+   - `status` — `"ready"` when your text and your data agree, `"mismatch"` when there is anything to
+     look at before solving;
+   - `assist` — the check to confirm: every sentence of your text as a requirement with its status
+     (`in_model` · `added` · `conflicts_with_data` · `missing_from_data` · `not_added` ·
+     `needs_answer`), the rules added (`side_constraints`), the findings about your data
+     (`data_findings`: `not_in_text` or `contradicts_text`, each pointing at a field and a row — the
+     model never types a value from your data), questions and a restatement, stamped by the server
+     with what it was made against and signed with the server's key (`server_mac`, an HMAC-SHA256
+     over everything else):
+   ```json
+   {
+    "prompt_version": "ASSIST_V1",
+    "kind": "knapsack",
+    "data_sha256": "900c03a1b48916e14987d9f48c2aeb55e0dc588f0610a04fc1427010aa2f9e20",
+    "text_sha256": "876ee9a0073b683f8a303a5336a5ff6da7eb561e0956496895902494219493fe",
+    "server_mac": "dd4beb2f4b2a7c9f4118468b7c426b7a20b0a37beda4f35fe44879c42114022f"
+   }
+   ```
+   - `review` — built by code, not by the model, for a person to read before solving: the values from
+     your data are read by the server, `optimises` says in the server's words what the model
+     optimises, and each sentence already in the model lists what carries it (`carried_by`, with the
+     data's value) — compare them with your own words;
+   - the model with the rules added, in `formulation`, `ir` and `compile_preview`.
+2. **Confirm and solve.** `POST /v1/jobs` with the same `problem_type`, `problem_text` and
+   `data`/`data_ref`, the `assist` object unchanged as `confirmed_assist`, and — when `status` was
+   `"mismatch"` and the person who asked has seen the mismatches and chosen to solve anyway —
+   `"acknowledge_mismatches": true`. No model call: the check is re-run against exactly the data that
+   will be solved, so a confirmation works on a server without a key, and a changed text, dataset,
+   template or prompt version is refused — as is a check changed after it was issued, even a
+   consistent change: its signature no longer matches. Servers that confirm each other's checks
+   share one `QOPT_ASSIST_SECRET` ([OPERATIONS.md](OPERATIONS.md)).
+
+What the rules can be depends on the template: knapsack and portfolio take `not_together`,
+`include`, `exclude`, `requires`, `at_least_k`, `at_most_k`, `exactly_k`, `at_least_one`,
+`linear_le` and `linear_ge` (over `weight`/`value`, or `expected_return`); a `generic` model takes
+the eight selection rules over its yes/no variables; tsp, maxcut and scheduling take none yet — a
+rule your text asks for there comes back `not_added` with its reason, and the check still compares
+your text with your data both ways.
+
+Captured from the test harness with a faked model (not a live model) — the knapsack template's own
+example data, and the text `"Choose items to load to maximise the total value. The truck can carry
+120 kg. Do not load the frozen durian, and load at most 3 items. Delivery is on Monday."`:
+
+```jsonc
+// POST /v1/formulate  {"problem_type": "knapsack", "problem_text": "…", "data": {…}, "options": {"assist": true}}
+// → 200; "status": "mismatch"; "ir", "formulation" and "compile_preview" carry the constraints
+//   capacity, C1_exclude and C2_at_most_k (15 binary variables); the review:
+{
+ "prompt_version": "ASSIST_V1",
+ "kind": "knapsack",
+ "status": "mismatch",
+ "optimises": {
+  "direction": "maximize",
+  "what": "the total value of the items taken"
+ },
+ "data": {
+  "sha256": "900c03a1b48916e14987d9f48c2aeb55e0dc588f0610a04fc1427010aa2f9e20",
+  "source": "inline"
+ },
+ "added": [
+  {
+   "id": "C1",
+   "requirement_id": "R3",
+   "quote": "Do not load the frozen durian",
+   "pattern": "exclude",
+   "meaning": "no row of S is chosen",
+   "ir_label": "C1_exclude",
+   "n_rows": 1,
+   "rows": [
+    "Frozen durian"
+   ],
+   "k": null,
+   "rhs": null,
+   "coef_column": null,
+   "always_satisfied": false
+  },
+  {
+   "id": "C2",
+   "requirement_id": "R4",
+   "quote": "load at most 3 items",
+   "pattern": "at_most_k",
+   "meaning": "at most k rows of S are chosen",
+   "ir_label": "C2_at_most_k",
+   "n_rows": 6,
+   "rows": [
+    "Electronic components",
+    "Frozen durian",
+    "Palm oil samples",
+    "Textiles",
+    "Rubber gloves",
+    "Herbal supplements"
+   ],
+   "k": 3,
+   "rhs": null,
+   "coef_column": null,
+   "always_satisfied": false
+  }
+ ],
+ "entity_mappings": [
+  {
+   "constraint_id": "C1",
+   "quote": "frozen durian",
+   "entity": "Frozen durian",
+   "variable": "x_1",
+   "translated": false
+  }
+ ],
+ "in_model": [
+  {
+   "requirement_id": "R1",
+   "kind": "objective",
+   "quote": "Choose items to load to maximise the total value",
+   "model_refs": [
+    "objective"
+   ],
+   "carried_by": [
+    {
+     "ref": "objective",
+     "what": "the objective: the total value of the items taken"
+    }
+   ]
+  }
+ ],
+ "text_vs_data": [
+  {
+   "requirement_id": "R2",
+   "kind": "hard",
+   "status": "conflicts_with_data",
+   "quote": "The truck can carry 120 kg",
+   "reason": "The text says 120 kg; the data's capacity is 100.",
+   "data": [
+    {
+     "field": "capacity",
+     "entity": null,
+     "value": 100.0
+    }
+   ]
+  }
+ ],
+ "data_vs_text": [
+  {
+   "id": "D1",
+   "issue": "contradicts_text",
+   "field": "capacity",
+   "entity": null,
+   "value": 100.0,
+   "fact": "the capacity",
+   "requirement_id": "R2",
+   "note": "The text says the truck carries 120 kg, but the data's capacity is 100."
+  }
+ ],
+ "not_added": [],
+ "background": [
+  {
+   "requirement_id": "R5",
+   "kind": "context",
+   "quote": "Delivery is on Monday.",
+   "reason": "Background; it states no rule."
+  }
+ ],
+ "questions": [
+  {
+   "id": "Q1",
+   "requirement_id": "R2",
+   "question": "Which capacity is right: 120 kg, as the text says, or 100, as the data says?"
+  }
+ ],
+ "restatement": "Choose items to load so that their total value is as large as possible. The data limits the total weight to 100, but the text says the truck carries 120 kg; if you solve anyway, the model keeps the data's 100. Frozen durian is never loaded, and at most 3 items are loaded. Delivery on Monday is background and changes nothing.",
+ "notes": [],
+ "mismatch_count": 1
+}
+```
+
+Its warnings take the place of the structured routes' scope notice:
+
+```json
+[
+ "the text and the data disagree (hard requirement R2): \"The truck can carry 120 kg\" - The text says 120 kg; the data's capacity is 100; the data holds capacity = 100; the model uses the data",
+ "open question Q1 for R2: Which capacity is right: 120 kg, as the text says, or 100, as the data says?"
+]
+```
+
+Sending it to `POST /v1/jobs` without the acknowledgement:
+
+```http
+HTTP/1.1 422 Unprocessable Entity
+
+{
+ "mismatches": [
+  {
+   "kind": "data_finding",
+   "id": "D1",
+   "issue": "contradicts_text",
+   "field": "capacity",
+   "entity": null,
+   "note": "The text says the truck carries 120 kg, but the data's capacity is 100."
+  },
+  {
+   "kind": "requirement",
+   "id": "R2",
+   "status": "conflicts_with_data",
+   "quote": "The truck can carry 120 kg",
+   "reason": "The text says 120 kg; the data's capacity is 100."
+  },
+  {
+   "kind": "question",
+   "id": "Q1",
+   "requirement_id": "R2",
+   "question": "Which capacity is right: 120 kg, as the text says, or 100, as the data says?"
+  }
+ ],
+ "type": "https://qopt.dev/errors/MISMATCH_NOT_ACKNOWLEDGED",
+ "title": "The text and the data do not match",
+ "status": 422,
+ "detail": "The check found 1 thing(s) where the text and the data do not match, and they were not acknowledged. Show them to the customer; to solve anyway, send acknowledge_mismatches: true (the model then uses the data, plus the rules added).",
+ "error_code": "MISMATCH_NOT_ACKNOWLEDGED",
+ "stage": "formulating",
+ "request_id": "46ff329d-1cc8-4c15-9448-945bbb24bdca"
+}
+```
+
+With `"acknowledge_mismatches": true` the job solves the data's model (capacity 100) plus the two
+rules, and the result's `formulation.review.acknowledged` is `true`.
+
+| Case | Answer |
+|---|---|
+| `options.assist` with `problem_type: "auto"`, or a `problem_text` containing an input tag (`<problem_text>`, `<template>`, `<data_brief>`, `<entity_index>`, `<catalogue>`, …) | `422 VALIDATION_ERROR`, before any model call |
+| no key on the server, or `options.llm: "offline"` | `422 NO_LLM_AVAILABLE`, before any model call |
+| the answer fails the checks after the one repair round | `422 FORMULATION_INVALID` with `errors[]`; the tokens are billed |
+| `confirmed_assist` with `problem_type: "auto"` or with `confirmed_trace`; `acknowledge_mismatches` without `confirmed_assist`; a check over 256 KB | `422 VALIDATION_ERROR` |
+| a `confirmed_assist` from another prompt version, for another template, with other text or other data, or edited so that a check fails | `422 FORMULATION_INVALID`, `errors[].path` prefixed `confirmed_assist.` (`ASSIST_VERSION`, `ASSIST_KIND`, `ASSIST_TEXT_CHANGED`, `ASSIST_DATA_CHANGED`, or the check's own code) |
+| a `confirmed_assist` changed after it was issued in a way every check accepts, or issued by a server with another key | `422 FORMULATION_INVALID` with `ASSIST_SIGNATURE` at `confirmed_assist.server_mac` |
+| a check with mismatches, not acknowledged | `422 MISMATCH_NOT_ACKNOWLEDGED` with `mismatches` |
+
+What the check sends to Anthropic is listed in [OPERATIONS.md](OPERATIONS.md) (Data privacy).
+
+### In the background: `POST /v1/formulations`
+
+The same body as `POST /v1/formulate`, the same dry run, run in the background — for a client behind
+a proxy that cuts requests (a dev tunnel answers 504 after 60 s, and a dry run that calls the
+language model can take longer). Auth: `X-API-Key`.
+
+**`POST /v1/formulations` → `202`**, with a `Location` header:
+
+```json
+{"formulation_id": "6f6d6cc742de48fda1c946497a0618ad", "status": "running", "links": {"self": "/v1/formulations/6f6d6cc742de48fda1c946497a0618ad"}, "deduplicated": false}
+```
+
+The same body from the same account while its check is running, or within 120 s of it finishing,
+returns that check with `"deduplicated": true`, so resending a POST that a proxy dropped is safe.
+Refusals that need no work come back at once (`422 VALIDATION_ERROR`, `422 NO_LLM_AVAILABLE`), and
+at most 2 checks run per account at a time (`429 RATE_LIMITED` with `Retry-After`).
+
+**`GET /v1/formulations/{formulation_id}` → `200`** — poll it:
+
+```json
+{"formulation_id": "6f6d6cc742de48fda1c946497a0618ad", "status": "running", "created_at": "2026-09-24T06:43:53Z"}
+```
+```jsonc
+{"formulation_id": "6f6d6cc742de48fda1c946497a0618ad", "status": "done", "created_at": "2026-09-24T06:43:53Z", "finished_at": "2026-09-24T06:43:57Z", "result": { … exactly the body POST /v1/formulate returns … }}
+```
+
+A failed check comes back with `"status": "failed"` and `"error"`: the problem+json body the
+synchronous route would have returned, with the POST's request id. Checks are kept in the server's
+memory, for your account only, for `QOPT_FORMULATION_TTL_S` (3600 s) after they finish, and are lost
+when the server restarts: an unknown, expired or lost id — or another account's — is
+`404 FORMULATION_NOT_FOUND`; run the check again.
 
 ---
 
@@ -1506,7 +1807,9 @@ restarts, tabu reads or simulated-bifurcation replicas actually used), `shots`, 
   produced the model, so a formulation can be traced to its prompt and diffed after a prompt
   revision (a model's answer is not deterministic; the confirmed trace is what replays exactly). A
   `confirmed_trace` is accepted only under the prompt version that produced it: after a revision,
-  formulate again (`FORMULATION_INVALID`, issue code `TRACE_VERSION`).
+  formulate again (`FORMULATION_INVALID`, issue code `TRACE_VERSION`). The language model's check
+  carries its own version (`assist.prompt_version`, currently `"ASSIST_V1"`), and a
+  `confirmed_assist` is likewise accepted only under it (`ASSIST_VERSION`).
 - `error_code` values are stable. Titles and `detail` prose are not — never match on them.
 - This document is the contract. `/openapi.json` is generated and is a convenience, not the source of
   truth; in particular it does not enumerate the `401`/`403`/`404`/`409`/`429`/`5xx` responses that

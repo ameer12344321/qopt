@@ -62,7 +62,10 @@ Two reasons, both practical:
 2. **Timeouts.** A VS Code dev tunnel hangs up every request after 60 s and the
    limit is not configurable. An upload made of 8 MB requests never has a single
    request long enough to hit it. A one-shot upload of a large file would die
-   halfway; a chunked one cannot.
+   halfway; a chunked one cannot. The same holds for a dry run that calls the
+   language model (an uploaded table under `auto`, or `options.assist`): send it
+   to `POST /v1/formulations`, which answers at once and runs it in the
+   background, and poll `GET /v1/formulations/{id}` (see [API.md](API.md)).
 
 ### Resuming
 

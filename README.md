@@ -183,8 +183,17 @@ The backend serves a self-contained testing dashboard at **`http://127.0.0.1:800
 redirects there). It is one static HTML file (`app/dashboard/index.html`, no build step, no CDN, no
 frameworks) that talks to the same `/v1` routes from the same origin. It ships with a built-in key for
 this deployment's console tenant, visible in the page source, so anyone who can load the page can use
-that tenant; a key you paste in instead is kept in the browser's `localStorage`. It never triggers the
-LLM: every job and dry run it sends sets `options.llm: "offline"`.
+that tenant; a key you paste in instead is kept in the browser's `localStorage`. A **language-model
+switch** in its header (on by default, kept per browser, shown unavailable on a server without a key)
+decides `options.llm` on every request: off sends `"offline"` everywhere, so nothing reaches the
+model; on, each Preview is the language model's check of the objective sentence against the data
+(`options.assist`, run in the background through `POST /v1/formulations` so a tunnel's 60 s cut
+never sees it), which lists where the text and the data disagree in both directions and the rules
+it added from the text, and says in the server's own words what the model optimises and what
+already carries each sentence; each Solve confirms exactly that check (it is signed, and re-checked
+with no model call) — asking "Solve anyway?" first when it found a mismatch — and has Claude write
+the explanation. A line under the header says what
+is sent to Anthropic while it is on.
 
 What it covers: connection test and the access card (`/healthz`, `/readyz`, `/v1/solvers`,
 `/v1/usage`); the template catalog with a validated data editor and client-side CSV/JSON upload with
@@ -243,11 +252,11 @@ in (`{"status":"ok","mode":"offline","version":"1.0.0"}`).
 | | Offline mode | LLM mode |
 |---|---|---|
 | Trigger | no `ANTHROPIC_API_KEY`, or `options.llm: "offline"` | key configured **and** `options.llm != "offline"` |
-| Formulation | none from text: the dataset's shape picks the template, its values are used verbatim, and the sentence only sets the direction, which is checked against the model; text without data is refused with `422 VALIDATION_ERROR` | for an uploaded table under `auto`: one forced strict tool call traces every sentence of your request to a requirement, binds the template's fields to your columns and turns extra rules into side constraints; code checks it against your text and the table (one repair round), and you confirm its restatement before anything is solved (`POST /v1/formulate`, then `POST /v1/jobs` with `confirmed_trace`). **Not yet validated:** the formulation QA suite (`qa/formulation_suite`) has not been run |
+| Formulation | none from text: the dataset's shape picks the template, its values are used verbatim, and the sentence only sets the direction, which is checked against the model; text without data is refused with `422 VALIDATION_ERROR` | for an uploaded table under `auto`: one forced strict tool call traces every sentence of your request to a requirement, binds the template's fields to your columns and turns extra rules into side constraints; code checks it against your text and the table (one repair round), and you confirm its restatement before anything is solved (`POST /v1/formulate`, then `POST /v1/jobs` with `confirmed_trace`). For a template you name, on request (`options.assist`): the model reads your sentence against your data in both directions, reports every disagreement and adds the rules it can (knapsack, portfolio, generic) for you to confirm (`confirmed_assist`, with `acknowledge_mismatches` to solve anyway). **Not yet validated:** the formulation QA suite (`qa/formulation_suite`) has not been run, and the check has had only a handful of live runs |
 | Data matching no template | `422 VALIDATION_ERROR` at submit; no job is created | `POST /v1/formulate` asks a question (`status: "needs_answer"`) or, after the repair round, answers `422 FORMULATION_INVALID`; nothing is queued until you confirm |
 | Explanations | each template's deterministic renderer | Claude prose, with every number in it checked against the machine payload and a check that it names the method that produced the answer (and, when a classical method's answer replaced the solver's, gives the solver's own answer); on any miss the prose is discarded and the deterministic renderer is used instead |
 | Compiler, solvers, feasibility audit, baseline, certificate | identical | identical |
-| Your problem text leaves the machine | never | yes — for a traced formulation with a summary of the uploaded table (column names and types, the row count, five sample rows, the distinct values of its text and ID-like columns, each numeric column's range), and for an explanation with the result payload; see the privacy note in [`docs/OPERATIONS.md`](docs/OPERATIONS.md) |
+| Your problem text leaves the machine | never | yes — for a traced formulation with a summary of the uploaded table (column names and types, the row count, five sample rows, the distinct values of its text and ID-like columns, each numeric column's range), for a check (`options.assist`) with a capped brief of your data (its figures and up to 200 rows), and for an explanation with the result payload; see the privacy note in [`docs/OPERATIONS.md`](docs/OPERATIONS.md) |
 
 **The fast path needs no LLM to formulate.** Sending `problem_type` plus `data` skips formulation
 entirely and spends no formulation tokens; with a model key configured the explanation still calls

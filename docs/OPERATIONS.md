@@ -26,13 +26,34 @@ is the annotated template. The table below is verified against `app/config.py`.
 | `QOPT_LLM_MAX_TOKENS_EXPLAIN` | `1500` | per explanation call |
 | `QOPT_LLM_TIMEOUT_S` | `90` | client timeout; the SDK also retries twice on 429/5xx |
 | `QOPT_LLM_FALLBACKS` | `true` | request Anthropic server-side fallbacks; any rejection silently falls back to the plain call |
+| `QOPT_ASSIST_TIMEOUT_S` | `180` | per-request timeout of the language model's check (`options.assist`); the SDK retries apply too |
+| `QOPT_FORMULATION_WORKERS` | `2` | threads running background dry runs (`POST /v1/formulations`) |
+| `QOPT_FORMULATION_TTL_S` | `3600` | how long a finished background dry run is kept (in memory; a restart loses it) |
+| `QOPT_ASSIST_SECRET` | *(unset)* | the key a check is signed with (`server_mac`) and verified with at `POST /v1/jobs`; unset, a random key is made once in `<QOPT_DATA_DIR>/assist_signing.key` (mode 0600) and kept |
 
 `QOPT_LLM_MAX_TOKENS_FORMULATE` defaults to `16000` in `app/config.py` (raised from `8192`): a traced
 formulation (FORMULATOR_V4) quotes every sentence and writes a restatement, so it runs longer. It is a
 ceiling, not a target. The formulation call is made only by `POST /v1/formulate` for an uploaded
 table under `problem_type: "auto"`, synchronously: the request stays open for one model call, two
 with the repair round. Behind a proxy that cuts requests at 60 s (the VS Code dev tunnel does), a
-slow call can time out at the proxy; retry it, or call the server directly.
+slow call can time out at the proxy: send the same body to `POST /v1/formulations`, which runs the dry
+run in the background and is polled with `GET /v1/formulations/{id}`, or call the server directly.
+
+The language model's check (`options.assist` on a named template's dry run, ASSIST_V1) is one more
+call of the same size, made the same way, with its own timeout (`QOPT_ASSIST_TIMEOUT_S`). The
+console runs it through `POST /v1/formulations`, so the tunnel never sees it. The pre-release live
+runs (earlier drafts of ASSIST_V1, a handful of checks, not a benchmark) took about 8 to 19 s per
+check, and about 24 to 30 s when the repair round ran. Background dry runs live in the server's
+memory: at most 2 per tenant run at once, a finished one is kept for `QOPT_FORMULATION_TTL_S`, and a
+restart loses them (the client runs the check again; a check abandoned by a restart is not metered).
+
+Every check is signed with the server's key, and `POST /v1/jobs` refuses one that no longer matches
+(`ASSIST_SIGNATURE`). With `QOPT_ASSIST_SECRET` unset, the key is made on first use in
+`<QOPT_DATA_DIR>/assist_signing.key` (mode 0600, readable by the server's user only) and kept across
+restarts, so an issued check stays confirmable. Two servers that confirm each other's checks need
+the same `QOPT_ASSIST_SECRET`. Deleting the file or changing the secret refuses every check issued
+before (the customer runs the check again); a running server reads the key once, so restart it
+after rotating. Back the file up with the data directory; it is not needed to read old results.
 
 ### Storage
 
@@ -503,19 +524,39 @@ of each numeric column (a numeric ID column — whole, distinct numbers under a 
 trace (`POST /v1/jobs` with `confirmed_trace`) makes no formulation call, and a job whose `data` is a
 JSON object never reaches the formulation model.
 
+**The language model's check also sends a brief of the customer's data.** When a dry run asks for
+it (`options.assist`, ASSIST_V1), the check call sends the `problem_text` and, from the data of the
+template the customer chose: its figures (capacity; budget_k and risk_aversion; n_slots), up to 200
+rows with their names and per-row attributes (an item's weight and value, an asset's expected
+return, a task's allowed slots), the size and the range of variances of a covariance matrix, a TSP
+distance matrix in full up to 20 cities (else its size and range), up to 400 edges or conflict
+pairs, and for a custom model its variables' names and meanings, up to 200 objective terms and up
+to 100 constraints (20 terms each); up to 200 row names are listed again as the index, the ones the
+text mentions first. Nothing else from the data is sent by that call. `options.llm: "offline"`
+refuses it (`NO_LLM_AVAILABLE`) instead of sending anything, and confirming the check
+(`POST /v1/jobs` with `confirmed_assist`) makes no model call.
+
+**The bundled console has a language-model switch.** It starts on, in the header, and is kept per
+browser: while it is on, every Preview is such a check and every solve sends its result for the
+explanation, and a line under the header says so. Switched off, the console sends
+`options.llm: "offline"` on every request and nothing leaves the machine through it.
+
 **For sensitive data, run offline.** Leave `ANTHROPIC_API_KEY` unset — `GET /healthz` will report
 `"mode": "offline"` — and nothing leaves the machine. `anthropic` is imported lazily and only from
 `app/llm/client.py`, so with no key there is no client and no network call at all. The full pipeline,
 all five templates, the compiler, the solvers, the feasibility audit, the baseline and the
-deterministic explanations work identically offline; only the formulation engine is unavailable: an
-uploaded table under `problem_type: "auto"` is refused with `NO_LLM_AVAILABLE` (name the template and
-map its columns instead), while a trace confirmed earlier still solves.
+deterministic explanations work identically offline; only the formulation engine and the check are
+unavailable: an uploaded table under `problem_type: "auto"`, or a dry run with `options.assist`, is
+refused with `NO_LLM_AVAILABLE` (name the template and map its columns, or drop the option), while a
+trace or a check confirmed earlier still solves.
 
 Per-request control without turning the key off: send `"options": {"llm": "offline"}`. There is no
 per-tenant LLM switch any more — the plan flag that used to provide one is gone, so if a customer
 must never reach Anthropic, either run a deployment without a key for them or make the offline option
-part of your integration. Either way, the **fast path** (`problem_type` + `data`) never touches the
-LLM in any mode.
+part of your integration. Either way, the **fast path** (`problem_type` + `data`) never uses the
+LLM to build the model; with a key it calls it for the explanation unless the request sends
+`options.llm: "offline"` or `options.explain: false`, and for a check only when it sends
+`options.assist`.
 
 **At rest, problem data is not encrypted.** `jobs.request_json`, `ir_json`, `artifacts_json` and
 `result_json` are stored as plaintext JSON in the SQLite file. Protect it with filesystem and volume
